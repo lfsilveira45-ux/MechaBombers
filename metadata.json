@@ -1,0 +1,6 @@
+{
+  "name": "MechaBombers",
+  "description": "MechaBombers — Batalhas táticas arcade com robôs mecha, arenas temáticas em 3D HD, montáveis biológicos e combate explosivo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

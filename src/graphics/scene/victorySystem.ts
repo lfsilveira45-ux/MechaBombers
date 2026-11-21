@@ -1,0 +1,674 @@
+import * as THREE from 'three';
+import { GameState } from '../../game/logic';
+import { PlayerStats } from '../../game/types';
+import { setRobotVisorExpression } from '../models';
+
+const sharedVictoryLavaGeom = new THREE.SphereGeometry(0.08, 8, 8);
+const sharedVictoryLavaMats = [
+  new THREE.MeshBasicMaterial({ color: 0xff4500 }),
+  new THREE.MeshBasicMaterial({ color: 0xfbbf24 }),
+];
+const fuseLightningMatCyan = new THREE.LineBasicMaterial({
+  color: 0x00ffff,
+  transparent: true,
+  opacity: 0.9,
+  blending: THREE.AdditiveBlending,
+});
+const fuseLightningMatYellow = new THREE.LineBasicMaterial({
+  color: 0xfacc15,
+  transparent: true,
+  opacity: 0.9,
+  blending: THREE.AdditiveBlending,
+});
+
+for (const item of [
+  sharedVictoryLavaGeom,
+  ...sharedVictoryLavaMats,
+  fuseLightningMatCyan,
+  fuseLightningMatYellow,
+] as Array<{ userData: Record<string, any> }>) {
+  item.userData.isSharedCache = true;
+}
+
+interface VictoryLavaJet {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+}
+
+export class VictorySystem {
+  private victoryEffectsGroup: THREE.Group;
+  private activeVictoryLava: VictoryLavaJet[] = [];
+  private victoryLavaMeshPool: THREE.Mesh[] = [];
+  private victoryLavaStructPool: VictoryLavaJet[] = [];
+
+  constructor(victoryEffectsGroup: THREE.Group) {
+    this.victoryEffectsGroup = victoryEffectsGroup;
+  }
+
+  public hasActiveEffects(): boolean {
+    return this.victoryEffectsGroup.children.length > 0 || this.activeVictoryLava.length > 0;
+  }
+
+  public clearVictoryEffects(): void {
+    while (this.victoryEffectsGroup.children.length > 0) {
+      const child = this.victoryEffectsGroup.children[0];
+      this.victoryEffectsGroup.remove(child);
+      if (!child.userData.isSharedResource && !child.userData.isSharedCache) {
+        child.traverse((obj) => {
+          const anyObj = obj as THREE.Mesh;
+          if (
+            anyObj.geometry &&
+            !obj.userData.isSharedResource &&
+            !anyObj.geometry.userData?.isSharedCache
+          ) {
+            anyObj.geometry.dispose();
+          }
+          if (anyObj.material && !obj.userData.keepMaterial && !obj.userData.isSharedResource) {
+            const mat = anyObj.material;
+            if (Array.isArray(mat)) {
+              for (let i = 0; i < mat.length; i++) {
+                if (mat[i] && !mat[i].userData?.isSharedCache) mat[i].dispose();
+              }
+            } else if (!mat.userData?.isSharedCache) {
+              mat.dispose();
+            }
+          }
+        });
+      }
+    }
+    this.activeVictoryLava = [];
+  }
+
+  public updateLavaJets(deltaTime: number): void {
+    for (let i = this.activeVictoryLava.length - 1; i >= 0; i--) {
+      const lava = this.activeVictoryLava[i];
+      lava.life -= deltaTime;
+      lava.vy -= 9.8 * deltaTime;
+      lava.mesh.position.x += lava.vx * deltaTime;
+      lava.mesh.position.y += lava.vy * deltaTime;
+      lava.mesh.position.z += lava.vz * deltaTime;
+
+      if (lava.life <= 0 || lava.mesh.position.y <= 0.18) {
+        this.victoryEffectsGroup.remove(lava.mesh);
+        if (this.victoryLavaMeshPool.length < 32) {
+          this.victoryLavaMeshPool.push(lava.mesh);
+        }
+        const last = this.activeVictoryLava.pop()!;
+        if (i < this.activeVictoryLava.length) {
+          this.activeVictoryLava[i] = last;
+        }
+        if (this.victoryLavaStructPool.length < 32) {
+          this.victoryLavaStructPool.push(lava);
+        }
+      }
+    }
+  }
+
+  public updateCelebration(
+    winner: PlayerStats,
+    pMesh: THREE.Group,
+    state: GameState,
+    _deltaTime: number,
+    time: number
+  ): void {
+    pMesh.visible = true;
+    setRobotVisorExpression(pMesh, 'victory');
+
+    const victoryElapsed = Math.max(0, 3.0 - (state.roundStateTimer || 0));
+    const t = Math.min(3.0, victoryElapsed);
+
+    let vParts = pMesh.userData.cachedVictoryParts as
+      | {
+          head?: THREE.Object3D;
+          leftArm?: THREE.Object3D;
+          rightArm?: THREE.Object3D;
+          leftLeg?: THREE.Object3D;
+          rightLeg?: THREE.Object3D;
+          clampClaw?: THREE.Object3D;
+          clawProngs: Array<THREE.Object3D | undefined>;
+        }
+      | undefined;
+    if (!vParts) {
+      vParts = {
+        head: pMesh.getObjectByName('head'),
+        leftArm: pMesh.getObjectByName('leftArm'),
+        rightArm: pMesh.getObjectByName('rightArm'),
+        leftLeg: pMesh.getObjectByName('leftLeg'),
+        rightLeg: pMesh.getObjectByName('rightLeg'),
+        clampClaw: pMesh.getObjectByName('clamp_claw'),
+        clawProngs: [
+          pMesh.getObjectByName('clawProng_0'),
+          pMesh.getObjectByName('clawProng_1'),
+          pMesh.getObjectByName('clawProng_2'),
+        ],
+      };
+      pMesh.userData.cachedVictoryParts = vParts;
+    }
+    const { head, leftArm, rightArm, leftLeg, rightLeg } = vParts;
+
+    pMesh.scale.set(1, 1, 1);
+    if (head) {
+      head.position.set(0, 0.84, 0);
+      head.rotation.set(0, 0, 0);
+    }
+    if (leftArm) {
+      leftArm.position.set(-0.32, 0.56, 0);
+      leftArm.rotation.set(0, 0, 0);
+      leftArm.scale.set(1, 1, 1);
+    }
+    if (rightArm) {
+      rightArm.position.set(0.32, 0.56, 0);
+      rightArm.rotation.set(0, 0, 0);
+      rightArm.scale.set(1, 1, 1);
+    }
+    if (leftLeg) {
+      leftLeg.position.set(-0.16, 0.34, 0);
+      leftLeg.rotation.set(0, 0, 0);
+      leftLeg.scale.set(1, 1, 1);
+    }
+    if (rightLeg) {
+      rightLeg.position.set(0.16, 0.34, 0);
+      rightLeg.rotation.set(0, 0, 0);
+      rightLeg.scale.set(1, 1, 1);
+    }
+
+    switch (winner.character) {
+      case 'vektor': {
+        const tremor = Math.sin(time * 65) * 0.08;
+        pMesh.position.set(winner.x + tremor, 0, winner.y);
+        pMesh.rotation.set(0, 0, Math.sin(time * 50) * 0.04);
+
+        if (leftArm) leftArm.rotation.set(-0.35, 0, -0.45 + Math.sin(time * 70) * 0.12);
+        if (rightArm) rightArm.rotation.set(-0.35, 0, 0.45 - Math.sin(time * 70) * 0.12);
+
+        let aura = this.victoryEffectsGroup.getObjectByName('vektor_aura') as THREE.Group;
+        if (!aura) {
+          aura = new THREE.Group();
+          aura.name = 'vektor_aura';
+
+          const cylMat = new THREE.MeshBasicMaterial({
+            color: 0x00d2ff,
+            transparent: true,
+            opacity: 0.55,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending,
+          });
+          const cyl = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.48, 0.52, 1.35, 24, 1, true),
+            cylMat
+          );
+          cyl.position.y = 0.65;
+          aura.add(cyl);
+
+          const ringMat = new THREE.MeshBasicMaterial({
+            color: 0x38bdf8,
+            transparent: true,
+            opacity: 0.8,
+            blending: THREE.AdditiveBlending,
+          });
+          const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.03, 8, 24), ringMat);
+          ring1.rotation.x = Math.PI / 2;
+          ring1.position.y = 0.45;
+          ring1.name = 'ring1';
+          aura.add(ring1);
+
+          const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.50, 0.03, 8, 24), ringMat);
+          ring2.rotation.x = Math.PI / 2;
+          ring2.position.y = 0.85;
+          ring2.name = 'ring2';
+          aura.add(ring2);
+
+          this.victoryEffectsGroup.add(aura);
+        }
+
+        aura.position.set(pMesh.position.x, 0, pMesh.position.z);
+        const pulse = 1.0 + Math.sin(time * 30) * 0.12;
+        aura.scale.set(pulse, 1.0, pulse);
+        const r1 = aura.getObjectByName('ring1');
+        if (r1) r1.position.y = 0.35 + Math.sin(time * 15) * 0.2;
+        const r2 = aura.getObjectByName('ring2');
+        if (r2) r2.position.y = 0.85 - Math.sin(time * 15) * 0.2;
+        break;
+      }
+
+      case 'bastion': {
+        pMesh.position.set(winner.x, Math.abs(Math.sin(time * 7)) * 0.06, winner.y);
+        pMesh.rotation.set(0, 0, 0);
+
+        if (leftArm) leftArm.rotation.set(-Math.PI * 0.85, 0, -0.2);
+        if (rightArm) rightArm.rotation.set(-Math.PI * 0.85, 0, 0.2);
+        if (head) head.rotation.set(-0.35, 0, 0);
+
+        if (this.activeVictoryLava.length < 24) {
+          for (let i = 0; i < 2; i++) {
+            const lavaMat = sharedVictoryLavaMats[Math.random() > 0.4 ? 0 : 1];
+            let mesh = this.victoryLavaMeshPool.pop();
+            if (!mesh) {
+              mesh = new THREE.Mesh(sharedVictoryLavaGeom, lavaMat);
+              mesh.userData.isSharedResource = true;
+            } else {
+              mesh.material = lavaMat;
+            }
+            const s = 0.75 + Math.random() * 0.5;
+            mesh.scale.set(s, s, s);
+            const side = i === 0 ? -0.32 : 0.32;
+            mesh.position.set(
+              winner.x + side + (Math.random() - 0.5) * 0.12,
+              1.24,
+              winner.y + (Math.random() - 0.5) * 0.12
+            );
+            this.victoryEffectsGroup.add(mesh);
+
+            const vx = (Math.random() - 0.5) * 1.6;
+            const vy = 3.6 + Math.random() * 2.2;
+            const vz = (Math.random() - 0.5) * 1.6;
+            const life = 0.5 + Math.random() * 0.25;
+            const lStruct = this.victoryLavaStructPool.pop();
+            if (lStruct) {
+              lStruct.mesh = mesh;
+              lStruct.vx = vx;
+              lStruct.vy = vy;
+              lStruct.vz = vz;
+              lStruct.life = life;
+              this.activeVictoryLava.push(lStruct);
+            } else {
+              this.activeVictoryLava.push({ mesh, vx, vy, vz, life });
+            }
+          }
+        }
+        break;
+      }
+
+      case 'sprout': {
+        let plant = this.victoryEffectsGroup.getObjectByName('sprout_plant') as THREE.Group;
+        if (!plant) {
+          plant = new THREE.Group();
+          plant.name = 'sprout_plant';
+
+          const stalkMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.4 });
+          const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.22, 1.4, 16), stalkMat);
+          stalk.name = 'stalk';
+          stalk.position.y = 0.7;
+          plant.add(stalk);
+
+          const leafMat = new THREE.MeshStandardMaterial({
+            color: 0x22c55e,
+            roughness: 0.3,
+            side: THREE.DoubleSide,
+          });
+          for (let l = 0; l < 4; l++) {
+            const leafGeom = new THREE.SphereGeometry(0.24, 12, 8);
+            leafGeom.scale(1.2, 0.12, 0.5);
+            const leaf = new THREE.Mesh(leafGeom, leafMat);
+            const angle = (l * Math.PI) / 2;
+            leaf.position.set(Math.cos(angle) * 0.22, 0.3 + l * 0.28, Math.sin(angle) * 0.22);
+            leaf.rotation.set(0.2, angle, 0.4);
+            plant.add(leaf);
+          }
+
+          const flowerMat = new THREE.MeshStandardMaterial({
+            color: 0xfacc15,
+            roughness: 0.2,
+            metalness: 0.2,
+          });
+          const flowerCore = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.42, 0.36, 0.14, 24),
+            flowerMat
+          );
+          flowerCore.position.y = 1.35;
+          flowerCore.name = 'flowerCore';
+          plant.add(flowerCore);
+
+          const petalMat = new THREE.MeshStandardMaterial({
+            color: 0x4ade80,
+            roughness: 0.3,
+            side: THREE.DoubleSide,
+          });
+          for (let p = 0; p < 6; p++) {
+            const pAngle = (p * Math.PI * 2) / 6;
+            const petal = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 8), petalMat);
+            petal.scale.set(0.6, 0.1, 1.4);
+            petal.position.set(Math.cos(pAngle) * 0.4, 1.35, Math.sin(pAngle) * 0.4);
+            petal.rotation.set(0, -pAngle + Math.PI / 2, 0.2);
+            plant.add(petal);
+          }
+
+          this.victoryEffectsGroup.add(plant);
+        }
+
+        plant.position.set(winner.x, 0, winner.y);
+        const growProgress = Math.min(1.0, t / 1.1);
+        const easeGrow = Math.sin(growProgress * Math.PI * 0.5);
+        plant.scale.set(1.0, easeGrow, 1.0);
+
+        const currentElev = 1.35 * easeGrow;
+        pMesh.position.set(winner.x, currentElev, winner.y);
+        pMesh.rotation.set(0, 0, Math.sin(time * 3.5) * 0.04);
+
+        if (leftArm) leftArm.rotation.set(-2.2, 0, -0.4 + Math.sin(time * 6) * 0.15);
+        if (rightArm) rightArm.rotation.set(-2.2, 0, 0.4 - Math.sin(time * 6) * 0.15);
+        break;
+      }
+
+      case 'prism': {
+        pMesh.rotation.set(0, 0, 0);
+        pMesh.position.set(winner.x, 0, winner.y);
+
+        if (leftArm) {
+          leftArm.position.set(-0.16, 0.54, 0.18);
+          leftArm.rotation.set(-0.75, 0.85, -0.35);
+        }
+        if (rightArm) {
+          rightArm.position.set(0.16, 0.52, 0.22);
+          rightArm.rotation.set(-0.75, -0.85, 0.35);
+        }
+        if (leftLeg) {
+          leftLeg.position.set(-0.2, 0.34, 0);
+          leftLeg.rotation.set(0, 0, 0);
+        }
+        if (rightLeg) {
+          rightLeg.position.set(0.2, 0.34, 0);
+          rightLeg.rotation.set(0, 0, 0);
+        }
+        if (head) {
+          head.rotation.set(-0.06, 0, 0);
+        }
+        break;
+      }
+
+      case 'fuse': {
+        pMesh.position.set(winner.x + Math.sin(time * 45) * 0.02, 0, winner.y);
+        pMesh.rotation.set(0, 0, 0);
+
+        if (leftArm) leftArm.rotation.set(-Math.PI * 0.9, 0, -0.15);
+        if (rightArm) rightArm.rotation.set(-Math.PI * 0.9, 0, 0.15);
+        if (head) head.rotation.set(-0.55, 0, 0);
+
+        const arcCount = 6;
+        let lightningGroup = this.victoryEffectsGroup.getObjectByName(
+          'fuse_lightning'
+        ) as THREE.Group;
+        if (!lightningGroup) {
+          lightningGroup = new THREE.Group();
+          lightningGroup.name = 'fuse_lightning';
+          lightningGroup.userData.lastSnapTime = -999;
+
+          const lines: THREE.Line[] = [];
+          for (let a = 0; a < arcCount; a++) {
+            const posArr = new Float32Array(5 * 3);
+            const posAttr = new THREE.BufferAttribute(posArr, 3);
+            posAttr.setUsage(THREE.DynamicDrawUsage);
+            const geom = new THREE.BufferGeometry();
+            geom.setAttribute('position', posAttr);
+            const line = new THREE.Line(geom, fuseLightningMatCyan);
+            line.userData.keepMaterial = true;
+            lightningGroup.add(line);
+            lines.push(line);
+          }
+          lightningGroup.userData.lines = lines;
+          this.victoryEffectsGroup.add(lightningGroup);
+        }
+
+        if (time - (lightningGroup.userData.lastSnapTime as number) >= 0.045) {
+          lightningGroup.userData.lastSnapTime = time;
+          const lines = lightningGroup.userData.lines as THREE.Line[];
+          const useCyan = Math.random() > 0.3;
+          const activeMat = useCyan ? fuseLightningMatCyan : fuseLightningMatYellow;
+
+          for (let a = 0; a < arcCount; a++) {
+            const line = lines[a];
+            line.material = activeMat;
+            const posAttr = line.geometry.getAttribute('position') as THREE.BufferAttribute;
+            const arr = posAttr.array as Float32Array;
+
+            const targetAngle = (a * Math.PI * 2) / arcCount + (Math.random() - 0.5) * 0.4;
+            const targetDist = 0.8 + Math.random() * 1.5;
+            const endX = winner.x + Math.cos(targetAngle) * targetDist;
+            const endZ = winner.y + Math.sin(targetAngle) * targetDist;
+            const startY = 0.65 + (Math.random() - 0.5) * 0.4;
+
+            arr[0] = winner.x;
+            arr[1] = startY;
+            arr[2] = winner.y;
+
+            const segs = 4;
+            for (let s = 1; s < segs; s++) {
+              const frac = s / segs;
+              const idx = s * 3;
+              arr[idx] = winner.x + (endX - winner.x) * frac + (Math.random() - 0.5) * 0.28;
+              arr[idx + 1] = startY * (1 - frac) + 0.05 + Math.random() * 0.15;
+              arr[idx + 2] = winner.y + (endZ - winner.y) * frac + (Math.random() - 0.5) * 0.28;
+            }
+
+            arr[12] = endX;
+            arr[13] = 0.02;
+            arr[14] = endZ;
+
+            posAttr.needsUpdate = true;
+            line.geometry.computeBoundingSphere();
+          }
+        }
+        break;
+      }
+
+      case 'aegis': {
+        pMesh.rotation.set(0, 0, 0);
+        pMesh.position.set(winner.x, 0, winner.y);
+
+        if (leftArm) {
+          leftArm.position.set(-0.34, 0.66, 0.04);
+          leftArm.rotation.set(-Math.PI * 0.85, -0.15, -0.2);
+        }
+        if (rightArm) {
+          rightArm.position.set(0.36, 0.56, 0);
+          rightArm.rotation.set(-1.15, 0, 0.35);
+        }
+        if (head) {
+          head.rotation.set(-0.25, -0.18, 0);
+        }
+        break;
+      }
+
+      case 'hopper': {
+        pMesh.rotation.set(0, 0, 0);
+
+        if (t < 0.7) {
+          const hopT = t / 0.7;
+          if (hopT < 0.25) {
+            const sq = 0.55;
+            if (leftLeg) leftLeg.scale.set(1, sq, 1);
+            if (rightLeg) rightLeg.scale.set(1, sq, 1);
+            pMesh.position.set(winner.x, -0.1, winner.y);
+          } else {
+            const jumpFrac = (hopT - 0.25) / 0.75;
+            const h = Math.sin(jumpFrac * Math.PI) * 0.65;
+            pMesh.position.set(winner.x, h, winner.y);
+            const stretch = 1.0 + Math.sin(jumpFrac * Math.PI) * 0.3;
+            if (leftLeg) leftLeg.scale.set(1, stretch, 1);
+            if (rightLeg) rightLeg.scale.set(1, stretch, 1);
+          }
+          if (leftArm) leftArm.rotation.set(-0.8, 0, -0.3);
+          if (rightArm) rightArm.rotation.set(-0.8, 0, 0.3);
+        } else if (t < 1.5) {
+          const hopT = (t - 0.7) / 0.8;
+          if (hopT < 0.22) {
+            const sq = 0.42;
+            if (leftLeg) leftLeg.scale.set(1, sq, 1);
+            if (rightLeg) rightLeg.scale.set(1, sq, 1);
+            pMesh.position.set(winner.x, -0.15, winner.y);
+          } else {
+            const jumpFrac = (hopT - 0.22) / 0.78;
+            const h = Math.sin(jumpFrac * Math.PI) * 1.35;
+            pMesh.position.set(winner.x, h, winner.y);
+            const stretch = 1.0 + Math.sin(jumpFrac * Math.PI) * 0.45;
+            if (leftLeg) leftLeg.scale.set(1, stretch, 1);
+            if (rightLeg) rightLeg.scale.set(1, stretch, 1);
+          }
+          if (leftArm) leftArm.rotation.set(-1.2, 0, -0.4);
+          if (rightArm) rightArm.rotation.set(-1.2, 0, 0.4);
+        } else if (t < 2.45) {
+          const hopT = (t - 1.5) / 0.95;
+          if (hopT < 0.2) {
+            const sq = 0.28;
+            if (leftLeg) leftLeg.scale.set(1, sq, 1);
+            if (rightLeg) rightLeg.scale.set(1, sq, 1);
+            pMesh.position.set(winner.x, -0.2, winner.y);
+            pMesh.rotation.x = 0;
+          } else {
+            const jumpFrac = (hopT - 0.2) / 0.8;
+            const h = Math.sin(jumpFrac * Math.PI) * 2.2;
+            pMesh.position.set(winner.x, h, winner.y);
+            pMesh.rotation.x = -jumpFrac * Math.PI * 2;
+            const stretch = 1.0 + Math.sin(jumpFrac * Math.PI) * 0.55;
+            if (leftLeg) leftLeg.scale.set(1, stretch, 1);
+            if (rightLeg) rightLeg.scale.set(1, stretch, 1);
+          }
+          if (leftArm) leftArm.rotation.set(-1.6, 0, -0.3);
+          if (rightArm) rightArm.rotation.set(-1.6, 0, 0.3);
+        } else {
+          pMesh.rotation.set(0, 0, 0);
+          pMesh.position.set(winner.x, 0, winner.y);
+          if (leftLeg) leftLeg.scale.set(1, 1, 1);
+          if (rightLeg) rightLeg.scale.set(1, 1, 1);
+          if (leftArm) leftArm.rotation.set(-2.2, 0, -0.6);
+          if (rightArm) rightArm.rotation.set(-2.2, 0, 0.6);
+          if (head) head.rotation.set(-0.2, 0, 0);
+        }
+        break;
+      }
+
+      case 'echo': {
+        if (t < 2.1) {
+          const spinFrac = t / 2.1;
+          pMesh.rotation.set(0, spinFrac * Math.PI * 8, 0);
+          pMesh.position.set(winner.x, 0.1 + Math.sin(t * 14) * 0.04, winner.y);
+
+          if (leftArm) leftArm.rotation.set(-2.2, 0, 0.35);
+          if (rightArm) rightArm.rotation.set(-2.2, 0, -0.35);
+
+          if (rightLeg) {
+            rightLeg.position.set(0.16, 0.44, 0.08);
+            rightLeg.rotation.set(0.5, 0, 0.45);
+          }
+          if (leftLeg) {
+            leftLeg.position.set(-0.16, 0.34, 0);
+            leftLeg.rotation.set(0, 0, 0);
+          }
+        } else {
+          pMesh.rotation.set(0, 0, 0);
+          pMesh.position.set(winner.x, 0, winner.y);
+
+          if (leftArm) leftArm.rotation.set(-1.2, 0.4, -0.5);
+          if (rightArm) rightArm.rotation.set(-0.4, -0.4, 0.6);
+          if (head) head.rotation.set(-0.15, 0.1, 0);
+          if (rightLeg) {
+            rightLeg.position.set(0.16, 0.34, -0.12);
+            rightLeg.rotation.set(-0.35, 0, 0);
+          }
+          if (leftLeg) {
+            leftLeg.position.set(-0.16, 0.34, 0.06);
+            leftLeg.rotation.set(0.1, 0, 0);
+          }
+        }
+        break;
+      }
+
+      case 'clamp': {
+        pMesh.rotation.set(0, 0, 0);
+        pMesh.position.set(winner.x, 0, winner.y);
+
+        if (rightArm) {
+          rightArm.position.set(0.36, 0.64, 0);
+          rightArm.rotation.set(-Math.PI * 0.72, 0.2, 0.35);
+        }
+
+        const clampClaw = vParts.clampClaw;
+        if (clampClaw) {
+          clampClaw.rotation.set(0.45 + Math.sin(time * 6) * 0.18, -0.15, 0.1);
+        }
+
+        for (let p = 0; p < 3; p++) {
+          const prong = vParts.clawProngs[p];
+          if (prong) {
+            prong.rotation.z = 0.14 + Math.sin(time * 10) * 0.26;
+          }
+        }
+
+        if (leftArm) {
+          leftArm.position.set(-0.36, 0.56, 0);
+          leftArm.rotation.set(0.35, 0, -0.35);
+        }
+        if (head) {
+          head.rotation.set(-0.1, 0, Math.sin(time * 4) * 0.15);
+        }
+        break;
+      }
+
+      case 'nova': {
+        const hoverHeight = Math.min(1.6, t * 1.4);
+
+        if (t < 1.1) {
+          pMesh.rotation.set(Math.cos(t * 10) * 0.14, 0, Math.sin(t * 12) * 0.2);
+          pMesh.position.set(winner.x, hoverHeight, winner.y);
+
+          if (leftArm) leftArm.rotation.set(-0.8 + Math.sin(time * 12) * 0.3, 0, -0.6);
+          if (rightArm) rightArm.rotation.set(-0.8 - Math.sin(time * 12) * 0.3, 0, 0.6);
+        } else {
+          pMesh.rotation.set(0.12, 0, 0);
+          pMesh.position.set(winner.x, 1.6 + Math.sin(time * 6) * 0.05, winner.y);
+
+          if (rightArm) rightArm.rotation.set(-1.45, 0.1, 0.2);
+          if (leftArm) leftArm.rotation.set(0.35, 0, -0.3);
+          if (head) head.rotation.set(-0.25, 0, 0);
+        }
+
+        let thrusters = this.victoryEffectsGroup.getObjectByName('nova_thrusters') as THREE.Group;
+        if (!thrusters) {
+          thrusters = new THREE.Group();
+          thrusters.name = 'nova_thrusters';
+
+          for (const side of [-0.16, 0.16]) {
+            const plume = new THREE.Group();
+            plume.name = `plume_${side}`;
+
+            const flameGeom = new THREE.ConeGeometry(0.12, 0.48, 12);
+            const flameMat = new THREE.MeshBasicMaterial({
+              color: 0xff6600,
+              transparent: true,
+              opacity: 0.85,
+              blending: THREE.AdditiveBlending,
+            });
+            const flame = new THREE.Mesh(flameGeom, flameMat);
+            flame.rotation.x = Math.PI;
+            flame.position.y = -0.24;
+            plume.add(flame);
+
+            const coreMat = new THREE.MeshBasicMaterial({
+              color: 0xffea00,
+              transparent: true,
+              opacity: 0.95,
+              blending: THREE.AdditiveBlending,
+            });
+            const core = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.36, 10), coreMat);
+            core.rotation.x = Math.PI;
+            core.position.y = -0.18;
+            plume.add(core);
+
+            plume.position.set(side, 0, 0);
+            thrusters.add(plume);
+          }
+
+          this.victoryEffectsGroup.add(thrusters);
+        }
+
+        thrusters.position.set(winner.x, pMesh.position.y + 0.02, winner.y);
+        const plumeFlicker = 1.0 + Math.sin(time * 40) * 0.28;
+        thrusters.scale.set(1.0, plumeFlicker, 1.0);
+        break;
+      }
+    }
+  }
+}
