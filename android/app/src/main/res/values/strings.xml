@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MechaBombers</string>
+    <string name="title_activity_main">MechaBombers</string>
+    <string name="package_name">com.mechabombers.game</string>
+    <string name="custom_url_scheme">com.mechabombers.game</string>
+</resources>
