@@ -29,10 +29,27 @@ import {
   getCharCarbonRoughnessTex,
   getCharCrystalNormalTex,
   getBastionHornTextures,
+  getBastionFlowingLavaTexture,
   createCharacterLedDiscHalo,
   createCharacterLedOrbHalo,
   createCleanVisorGlassMaterial,
+  createPureBlackVisorScreenMaterial,
 } from './characterMaterials';
+
+export interface BastionLavaUniforms {
+  uLavaTime: { value: number };
+  uLavaSurge: { value: number };
+}
+
+export interface BastionEnergyMaterials {
+  magmaOrange: THREE.MeshStandardMaterial;
+  magmaYellow: THREE.MeshStandardMaterial;
+  coreGlass: THREE.MeshPhysicalMaterial;
+  hornBronze: THREE.MeshPhysicalMaterial;
+  lavaFlowTex: THREE.CanvasTexture;
+  lavaCoreTex: THREE.CanvasTexture;
+  lavaUniforms: BastionLavaUniforms;
+}
 
 export interface BastionPBRMaterials {
   brownPrimary: THREE.MeshPhysicalMaterial;
@@ -49,6 +66,153 @@ export interface BastionPBRMaterials {
   coreGlass: THREE.MeshPhysicalMaterial;
   visorScreen: THREE.MeshStandardMaterial;
   visorGlass: THREE.MeshPhysicalMaterial;
+  lavaFlowTex: THREE.CanvasTexture;
+  lavaCoreTex: THREE.CanvasTexture;
+  lavaUniforms: BastionLavaUniforms;
+}
+
+const BASTION_LAVA_GLSL_NOISE = /* glsl */ `
+float bastionLavaHash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float bastionLavaNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = bastionLavaHash(i);
+  float b = bastionLavaHash(i + vec2(1.0, 0.0));
+  float c = bastionLavaHash(i + vec2(0.0, 1.0));
+  float d = bastionLavaHash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float bastionLavaFbm(vec2 p) {
+  float v = 0.0;
+  float amp = 0.52;
+  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+  for (int i = 0; i < 3; i++) {
+    v += amp * bastionLavaNoise(p);
+    p = rot * p * 2.05 + vec2(1.7, 9.2);
+    amp *= 0.5;
+  }
+  return v;
+}
+`;
+
+function attachFlowingLavaShader(
+  mat: THREE.MeshStandardMaterial,
+  uniforms: BastionLavaUniforms,
+  variant: 'fissure' | 'core'
+): void {
+  const isCore = variant === 'core';
+  mat.customProgramCacheKey = () => `bastion_flowing_lava_v1_${variant}`;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uLavaTime = uniforms.uLavaTime;
+    shader.uniforms.uLavaSurge = uniforms.uLavaSurge;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vBastionLavaPos;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vBastionLavaPos = position;`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uLavaTime;
+        uniform float uLavaSurge;
+        varying vec3 vBastionLavaPos;
+        ${BASTION_LAVA_GLSL_NOISE}`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        {
+          float scale = ${isCore ? '22.0' : '18.5'};
+          float spd = ${isCore ? '1.35' : '0.92'};
+          vec2 lp = vec2(
+            vBastionLavaPos.x * scale + vBastionLavaPos.z * scale * 0.62,
+            vBastionLavaPos.y * scale - vBastionLavaPos.z * scale * 0.48
+          );
+          vec2 flowDir = vec2(sin(lp.y * 0.42 + uLavaTime * 0.8) * 0.48, -uLavaTime * spd);
+          vec2 q = vec2(
+            bastionLavaFbm(lp + flowDir + vec2(0.0, uLavaTime * 0.25)),
+            bastionLavaFbm(lp + flowDir * 0.75 + vec2(5.2, -uLavaTime * 0.22))
+          );
+          float n = bastionLavaFbm(lp + flowDir + 2.35 * q);
+          float ridge = 1.0 - abs(bastionLavaNoise(lp * 1.45 + q * 2.6 - uLavaTime * 0.35) * 2.0 - 1.0);
+          float heat = clamp(mix(n, ridge * ridge, ${isCore ? '0.52' : '0.44'}) * (1.28 + uLavaSurge * 0.22), 0.0, 1.35);
+
+          float crustMask = smoothstep(${isCore ? '0.12' : '0.20'}, ${isCore ? '0.36' : '0.48'}, heat);
+          vec3 cCrust = vec3(0.14, 0.025, 0.004);
+          vec3 cDeep = vec3(0.92, 0.14, 0.01);
+          vec3 cOrange = vec3(1.0, 0.48, 0.03);
+          vec3 cGold = vec3(1.0, 0.86, 0.22);
+          vec3 cWhite = vec3(1.0, 0.98, 0.82);
+
+          vec3 lavaCol = mix(cDeep, cOrange, smoothstep(0.22, 0.52, heat));
+          lavaCol = mix(lavaCol, cGold, smoothstep(0.50, 0.78, heat));
+          lavaCol = mix(lavaCol, cWhite, smoothstep(0.80, 1.08, heat));
+          float pulse = 0.92 + 0.10 * sin(uLavaTime * 3.8 + lp.x * 0.7 + lp.y * 0.9);
+          vec3 finalLava = mix(cCrust, lavaCol * pulse, crustMask);
+
+          diffuseColor.rgb = mix(diffuseColor.rgb * 0.35, finalLava, 0.78);
+          totalEmissiveRadiance = finalLava * emissive;
+        }`
+      );
+  };
+}
+
+function attachHornMagmaPulseShader(
+  mat: THREE.MeshPhysicalMaterial,
+  uniforms: BastionLavaUniforms
+): void {
+  mat.customProgramCacheKey = () => 'bastion_horn_lava_pulse_v1';
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uLavaTime = uniforms.uLavaTime;
+    shader.uniforms.uLavaSurge = uniforms.uLavaSurge;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vBastionHornPos;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vBastionHornPos = position;`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uLavaTime;
+        uniform float uLavaSurge;
+        varying vec3 vBastionHornPos;
+        ${BASTION_LAVA_GLSL_NOISE}`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        {
+          vec2 hp = vec2(vBastionHornPos.x * 16.0 + vBastionHornPos.z * 11.0, vBastionHornPos.y * 16.0 - uLavaTime * 1.15);
+          float hFlow = bastionLavaFbm(hp + bastionLavaFbm(hp * 0.7 + uLavaTime * 0.3));
+          float flowBand = smoothstep(0.24, 0.82, hFlow);
+          vec3 hornHeat = mix(vec3(0.75, 0.28, 0.04), vec3(1.55, 1.25, 0.72), flowBand + uLavaSurge * 0.25);
+          totalEmissiveRadiance *= hornHeat;
+        }`
+      );
+  };
 }
 
 function createBastionMaterials(): BastionPBRMaterials {
@@ -58,62 +222,74 @@ function createBastionMaterials(): BastionPBRMaterials {
   const carbonRough = getCharCarbonRoughnessTex();
   const crystalNormal = getCharCrystalNormalTex();
   const hornTex = getBastionHornTextures();
+  const baseLavaTex = getBastionFlowingLavaTexture();
+  const lavaFlowTex = baseLavaTex.clone();
+  lavaFlowTex.repeat.set(3.2, 3.2);
+  lavaFlowTex.needsUpdate = true;
+  const lavaCoreTex = baseLavaTex.clone();
+  lavaCoreTex.repeat.set(4.0, 4.0);
+  lavaCoreTex.needsUpdate = true;
+  const lavaUniforms: BastionLavaUniforms = {
+    uLavaTime: { value: 0 },
+    uLavaSurge: { value: 0 },
+  };
 
-  // Forged dark volcanic bronze metallic armor (#5C372C)
+  // Forged near-black volcanic obsidian-bronze metallic armor (#1A110E)
   const brownPrimary = new THREE.MeshPhysicalMaterial({
-    color: 0x5c372c,
+    color: 0x1a110e,
+    metalness: 0.48,
+    roughness: 0.36,
+    roughnessMap: armorRough,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    clearcoat: 0.40,
+    clearcoatRoughness: 0.24,
+    envMapIntensity: 1.12,
+  });
+
+  // Slightly lighter forged obsidian-bronze bevel variation (#241713)
+  const brownHighlight = new THREE.MeshPhysicalMaterial({
+    color: 0x241713,
+    metalness: 0.50,
+    roughness: 0.34,
+    roughnessMap: armorRough,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.42, 0.42),
+    clearcoat: 0.44,
+    clearcoatRoughness: 0.22,
+    envMapIntensity: 1.15,
+  });
+
+  // Secondary deep near-black armor & inner plates (#110B09)
+  const brownSecondary = new THREE.MeshPhysicalMaterial({
+    color: 0x110b09,
     metalness: 0.44,
     roughness: 0.42,
     roughnessMap: armorRough,
     normalMap: armorNormal,
-    normalScale: new THREE.Vector2(0.45, 0.45),
+    normalScale: new THREE.Vector2(0.42, 0.42),
     clearcoat: 0.28,
-    clearcoatRoughness: 0.28,
-    envMapIntensity: 1.05,
+    clearcoatRoughness: 0.30,
+    envMapIntensity: 0.95,
   });
 
-  // Slightly lighter forged plate variation (#6B4134)
-  const brownHighlight = new THREE.MeshPhysicalMaterial({
-    color: 0x6b4134,
-    metalness: 0.46,
-    roughness: 0.38,
-    roughnessMap: armorRough,
-    normalMap: armorNormal,
-    normalScale: new THREE.Vector2(0.42, 0.42),
-    clearcoat: 0.32,
-    clearcoatRoughness: 0.24,
-    envMapIntensity: 1.10,
-  });
-
-  // Secondary deep armor & inner plates (#3A241E)
-  const brownSecondary = new THREE.MeshPhysicalMaterial({
-    color: 0x3a241e,
-    metalness: 0.38,
-    roughness: 0.46,
-    roughnessMap: armorRough,
-    normalMap: armorNormal,
-    normalScale: new THREE.Vector2(0.42, 0.42),
-    clearcoat: 0.18,
-    clearcoatRoughness: 0.36,
-    envMapIntensity: 0.90,
-  });
-
-  // Forged bronze horn segments with glowing magma vein cracks
+  // Forged dark horn segments with intensely glowing magma vein cracks
   const hornBronze = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     map: hornTex.map,
     emissive: 0xffffff,
     emissiveMap: hornTex.emissiveMap,
-    emissiveIntensity: 1.65,
-    metalness: 0.42,
-    roughness: 0.38,
+    emissiveIntensity: 3.10,
+    metalness: 0.46,
+    roughness: 0.34,
     roughnessMap: armorRough,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.36, 0.36),
-    clearcoat: 0.32,
-    clearcoatRoughness: 0.24,
-    envMapIntensity: 1.05,
+    clearcoat: 0.40,
+    clearcoatRoughness: 0.22,
+    envMapIntensity: 1.10,
   });
+  attachHornMagmaPulseShader(hornBronze, lavaUniforms);
 
   // Structural internal skeleton, joints, fists (#181B22)
   const graphite = new THREE.MeshStandardMaterial({
@@ -148,31 +324,37 @@ function createBastionMaterials(): BastionPBRMaterials {
     envMapIntensity: 1.25,
   });
 
-  // Deep rich volcanic orange fissures & vents (#FF6200)
+  // Intense radiant flowing volcanic lava for fissures & vents
   const magmaOrange = new THREE.MeshStandardMaterial({
-    color: 0xff6200,
-    emissive: 0xff5200,
-    emissiveIntensity: 2.05,
-    roughness: 0.20,
+    color: 0xffffff,
+    map: lavaFlowTex,
+    emissive: 0xffffff,
+    emissiveMap: lavaFlowTex,
+    emissiveIntensity: 3.65,
+    roughness: 0.16,
     metalness: 0.04,
     toneMapped: false,
   });
+  attachFlowingLavaShader(magmaOrange, lavaUniforms, 'fissure');
 
-  // Warm incandescent gold-yellow core & filament (#FFD84A)
+  // Incandescent flowing molten gold-yellow core & filament
   const magmaYellow = new THREE.MeshStandardMaterial({
-    color: 0xffda4a,
-    emissive: 0xffb218,
-    emissiveIntensity: 2.55,
-    roughness: 0.14,
+    color: 0xffffff,
+    map: lavaCoreTex,
+    emissive: 0xffffff,
+    emissiveMap: lavaCoreTex,
+    emissiveIntensity: 4.50,
+    roughness: 0.10,
     metalness: 0.04,
     toneMapped: false,
   });
+  attachFlowingLavaShader(magmaYellow, lavaUniforms, 'core');
 
   // Translucent faceted volcanic crystal glaze for shoulder spikes
   const crystalOuter = new THREE.MeshPhysicalMaterial({
-    color: 0xffa018,
-    emissive: 0xff5500,
-    emissiveIntensity: 0.55,
+    color: 0xffae1a,
+    emissive: 0xff6600,
+    emissiveIntensity: 1.45,
     roughness: 0.06,
     metalness: 0.08,
     clearcoat: 0.95,
@@ -181,39 +363,27 @@ function createBastionMaterials(): BastionPBRMaterials {
     normalScale: new THREE.Vector2(0.55, 0.55),
     flatShading: true,
     transparent: true,
-    opacity: 0.68,
-    envMapIntensity: 1.30,
+    opacity: 0.74,
+    envMapIntensity: 1.35,
+    toneMapped: false,
   });
 
   // Translucent molten amber dome over central chest reactor sphere
   const coreGlass = new THREE.MeshPhysicalMaterial({
-    color: 0xff9a14,
-    emissive: 0xff6a00,
-    emissiveIntensity: 1.35,
-    roughness: 0.14,
+    color: 0xffa81a,
+    emissive: 0xff7800,
+    emissiveIntensity: 2.35,
+    roughness: 0.12,
     metalness: 0.04,
-    clearcoat: 0.78,
-    clearcoatRoughness: 0.10,
+    clearcoat: 0.82,
+    clearcoatRoughness: 0.08,
     transparent: true,
-    opacity: 0.68,
+    opacity: 0.72,
     toneMapped: false,
   });
 
   const visorTex = getRobotVisorTexture('bastion', 'idle');
-  const visorScreen = new THREE.MeshStandardMaterial({
-    map: visorTex,
-    emissiveMap: visorTex,
-    emissive: 0xffffff,
-    emissiveIntensity: 3.1,
-    color: 0x020306,
-    roughness: 0.62,
-    metalness: 0.0,
-    side: THREE.DoubleSide,
-    toneMapped: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
+  const visorScreen = createPureBlackVisorScreenMaterial(visorTex, 3.45);
 
   const visorGlass = createCleanVisorGlassMaterial(0x060408);
 
@@ -232,6 +402,9 @@ function createBastionMaterials(): BastionPBRMaterials {
     coreGlass,
     visorScreen,
     visorGlass,
+    lavaFlowTex,
+    lavaCoreTex,
+    lavaUniforms,
   };
 }
 
@@ -473,7 +646,7 @@ function buildHead(mats: BastionPBRMaterials): LimbAssembly {
     markDetail(browFissureCore);
     head.add(browFissureCore);
 
-    const browFissureHalo = createCharacterLedDiscHalo(0xff6600, 0.072, 0.30, `brow_fissure_halo_${s > 0 ? 'R' : 'L'}`);
+    const browFissureHalo = createCharacterLedDiscHalo(0xff6e00, 0.082, 0.48, `brow_fissure_halo_${s > 0 ? 'R' : 'L'}`);
     browFissureHalo.position.set(s * 0.124, 0.118, 0.268);
     browFissureHalo.rotation.set(0.18, s * 0.36, s * 0.44);
     head.add(browFissureHalo);
@@ -665,7 +838,7 @@ function buildHead(mats: BastionPBRMaterials): LimbAssembly {
     markDetail(slotHot);
     head.add(slotHot);
 
-    const slotHalo = createCharacterLedDiscHalo(0xff6a00, 0.038, 0.32, `respirator_halo_${g + 1}`);
+    const slotHalo = createCharacterLedDiscHalo(0xff7200, 0.046, 0.48, `respirator_halo_${g + 1}`);
     slotHalo.position.set(g * 0.052, -0.104, 0.296);
     slotHalo.rotation.x = 0.06;
     head.add(slotHalo);
@@ -827,7 +1000,7 @@ function buildHead(mats: BastionPBRMaterials): LimbAssembly {
     markDetail(hornHairlineCrack);
     hornGroup.add(hornHairlineCrack);
 
-    const hornCrackHalo = createCharacterLedOrbHalo(0xff6600, 0.068, 0.24, `horn_halo_${s > 0 ? 'R' : 'L'}`);
+    const hornCrackHalo = createCharacterLedOrbHalo(0xff6e00, 0.080, 0.40, `horn_halo_${s > 0 ? 'R' : 'L'}`);
     hornCrackHalo.position.set(s * 0.215, 0.055, 0.050);
     hornGroup.add(hornCrackHalo);
     ex.add(hornCrackHalo);
@@ -944,7 +1117,7 @@ function buildTorso(mats: BastionPBRMaterials): LimbAssembly {
     markDetail(chestVeinBranch);
     torso.add(chestVeinBranch);
 
-    const chestFissureHalo = createCharacterLedDiscHalo(0xff6600, 0.082, 0.24, `chest_fissure_halo_${s > 0 ? 'R' : 'L'}`);
+    const chestFissureHalo = createCharacterLedDiscHalo(0xff6e00, 0.098, 0.44, `chest_fissure_halo_${s > 0 ? 'R' : 'L'}`);
     chestFissureHalo.position.set(s * 0.158, 0.048, 0.184);
     chestFissureHalo.rotation.set(-0.08, -s * 0.18, 0);
     torso.add(chestFissureHalo);
@@ -1114,7 +1287,7 @@ function buildTorso(mats: BastionPBRMaterials): LimbAssembly {
   coreGroup.add(coreDomeGlass);
   ex.add(coreDomeGlass);
 
-  const coreLedHalo = createCharacterLedOrbHalo(0xff8400, 0.165, 0.44, 'chest_reactor_halo');
+  const coreLedHalo = createCharacterLedOrbHalo(0xff8c00, 0.195, 0.65, 'chest_reactor_halo');
   coreLedHalo.position.z = 0.036;
   coreGroup.add(coreLedHalo);
   ex.add(coreLedHalo);
@@ -1170,6 +1343,11 @@ function buildTorso(mats: BastionPBRMaterials): LimbAssembly {
     ventGlow.rotation.set(-0.38, 0, -s * 0.24);
     markDetail(ventGlow, `back_exhaust_glow_${s > 0 ? 'R' : 'L'}`);
     torso.add(ventGlow);
+
+    const ventHalo = createCharacterLedOrbHalo(0xff7200, 0.068, 0.42, `back_exhaust_halo_${s > 0 ? 'R' : 'L'}`);
+    ventHalo.position.set(s * 0.160, 0.144, -0.240);
+    torso.add(ventHalo);
+    ex.add(ventHalo);
   }
 
   // 5. Pelvis / Waist Armored Codpiece & Hip Skirt Guards with Tight Orange V-Fissure
@@ -1396,6 +1574,11 @@ function buildArm(mats: BastionPBRMaterials, side: 'left' | 'right'): LimbAssemb
   markDetail(underVent);
   pauldronGroup.add(underVent);
 
+  const pauldronVentHalo = createCharacterLedOrbHalo(0xff7200, 0.072, 0.38, `pauldron_vent_halo_${side}`);
+  pauldronVentHalo.position.set(s * 0.050, -0.060, 0.048);
+  pauldronGroup.add(pauldronVentHalo);
+  ex.add(pauldronVentHalo);
+
   // Front-Lower Pauldron Circular Pivot Hub Cap
   const pauldronHubHousing = new THREE.Mesh(
     new THREE.CylinderGeometry(0.030, 0.033, 0.024, 12),
@@ -1461,7 +1644,7 @@ function buildArm(mats: BastionPBRMaterials, side: 'left' | 'right'): LimbAssemb
     ex.add(crystalInnerCore);
     spikeWrap.add(crystalInnerCore);
 
-    const spikeHalo = createCharacterLedOrbHalo(0xff9200, 0.088, 0.28, `shoulder_spike_halo_${side}_${k}`);
+    const spikeHalo = createCharacterLedOrbHalo(0xff9800, 0.100, 0.44, `shoulder_spike_halo_${side}_${k}`);
     spikeHalo.position.y = sc.h * 0.55;
     spikeWrap.add(spikeHalo);
     ex.add(spikeHalo);
@@ -1549,7 +1732,7 @@ function buildArm(mats: BastionPBRMaterials, side: 'left' | 'right'): LimbAssemb
   markDetail(wristInnerGold);
   forearmGroup.add(wristInnerGold);
 
-  const wristHalo = createCharacterLedOrbHalo(0xff6a00, 0.125, 0.24, `wrist_halo_${side}`);
+  const wristHalo = createCharacterLedOrbHalo(0xff7200, 0.142, 0.40, `wrist_halo_${side}`);
   wristHalo.position.set(s * 0.018, -0.056, 0.044);
   forearmGroup.add(wristHalo);
   ex.add(wristHalo);
@@ -1820,7 +2003,7 @@ function buildLeg(mats: BastionPBRMaterials, side: 'left' | 'right'): LimbAssemb
   markDetail(kneeGlowCore, `knee_light_${side}`);
   kneeJointGroup.add(kneeGlowCore);
 
-  const kneeHalo = createCharacterLedDiscHalo(0xff6a00, 0.058, 0.34, `knee_halo_${side}`);
+  const kneeHalo = createCharacterLedDiscHalo(0xff7200, 0.068, 0.50, `knee_halo_${side}`);
   kneeHalo.position.set(0, -0.024, 0.100);
   kneeHalo.rotation.x = -0.16;
   kneeJointGroup.add(kneeHalo);
@@ -1912,6 +2095,11 @@ function buildLeg(mats: BastionPBRMaterials, side: 'left' | 'right'): LimbAssemb
   rearCalfPlate.rotation.x = 0.12;
   shinGroup.add(rearCalfPlate);
 
+  const shinFissureHalo = createCharacterLedOrbHalo(0xff7200, 0.078, 0.36, `shin_fissure_halo_${side}`);
+  shinFissureHalo.position.set(s * 0.014, 0.0, 0.106);
+  shinGroup.add(shinFissureHalo);
+  ex.add(shinFissureHalo);
+
   leg.add(shinGroup);
 
   // 4. Heavy Wide Colossus Boot (Sole bottom flush strictly at local -0.340 -> world y = 0.000)
@@ -1988,6 +2176,12 @@ function buildLeg(mats: BastionPBRMaterials, side: 'left' | 'right'): LimbAssemb
   markDetail(instepCore);
   boot.add(instepCore);
 
+  const instepHalo = createCharacterLedDiscHalo(0xff7600, 0.084, 0.42, `boot_instep_halo_${side}`);
+  instepHalo.position.set(0, 0.048, 0.076);
+  instepHalo.rotation.x = -Math.PI * 0.32;
+  boot.add(instepHalo);
+  ex.add(instepHalo);
+
   // Sloped Toe Armor Bridge overhanging the toe vent cleanly
   const toeBridge = new THREE.Mesh(
     getCachedBeveledPlate(
@@ -2024,7 +2218,7 @@ function buildLeg(mats: BastionPBRMaterials, side: 'left' | 'right'): LimbAssemb
   markDetail(toeVentCore);
   boot.add(toeVentCore);
 
-  const toeHalo = createCharacterLedDiscHalo(0xff6a00, 0.088, 0.34, `boot_toe_halo_${side}`);
+  const toeHalo = createCharacterLedDiscHalo(0xff7200, 0.100, 0.50, `boot_toe_halo_${side}`);
   toeHalo.position.set(0, -0.004, 0.160);
   boot.add(toeHalo);
   ex.add(toeHalo);
@@ -2048,7 +2242,7 @@ function buildLeg(mats: BastionPBRMaterials, side: 'left' | 'right'): LimbAssemb
   markDetail(ankleGlowRing, `ankle_ring_${side}`);
   boot.add(ankleGlowRing);
 
-  const ankleHalo = createCharacterLedDiscHalo(0xff6a00, 0.054, 0.30, `ankle_halo_${side}`);
+  const ankleHalo = createCharacterLedDiscHalo(0xff7200, 0.064, 0.44, `ankle_halo_${side}`);
   ankleHalo.rotation.y = s * Math.PI / 2;
   ankleHalo.position.set(s * 0.130, 0.022, -0.026);
   boot.add(ankleHalo);
@@ -2091,7 +2285,50 @@ export function buildBastionModel(charDef: CharacterDef): THREE.Group {
     magmaOrange: mats.magmaOrange,
     magmaYellow: mats.magmaYellow,
     coreGlass: mats.coreGlass,
-  };
+    hornBronze: mats.hornBronze,
+    lavaFlowTex: mats.lavaFlowTex,
+    lavaCoreTex: mats.lavaCoreTex,
+    lavaUniforms: mats.lavaUniforms,
+  } satisfies BastionEnergyMaterials;
 
   return finalized;
+}
+
+/**
+ * Animates Bastion's flowing lava currents, horn magma veins, and thermal glow across gameplay, spotlight, and victory.
+ */
+export function updateBastionLavaFlow(
+  bastionMats: Partial<BastionEnergyMaterials> | undefined,
+  time: number,
+  surgeStrength = 0,
+  skipEmissiveReset = false
+): void {
+  if (!bastionMats) return;
+
+  if (bastionMats.lavaUniforms) {
+    bastionMats.lavaUniforms.uLavaTime.value = time;
+    bastionMats.lavaUniforms.uLavaSurge.value = surgeStrength;
+  }
+  if (bastionMats.lavaFlowTex) {
+    bastionMats.lavaFlowTex.offset.set((time * 0.14) % 1, (-time * 0.26) % 1);
+  }
+  if (bastionMats.lavaCoreTex) {
+    bastionMats.lavaCoreTex.offset.set((-time * 0.21) % 1, (-time * 0.38) % 1);
+  }
+
+  if (!skipEmissiveReset) {
+    const lavaWave = Math.sin(time * (surgeStrength > 0.35 ? 9.5 : 2.6)) * 0.5 + 0.5;
+    if (bastionMats.magmaOrange) {
+      bastionMats.magmaOrange.emissiveIntensity = 3.55 + lavaWave * 0.65 + surgeStrength * 1.35;
+    }
+    if (bastionMats.magmaYellow) {
+      bastionMats.magmaYellow.emissiveIntensity = 4.35 + lavaWave * 0.85 + surgeStrength * 1.55;
+    }
+    if (bastionMats.coreGlass) {
+      bastionMats.coreGlass.emissiveIntensity = 2.25 + lavaWave * 0.45 + surgeStrength * 0.90;
+    }
+    if (bastionMats.hornBronze) {
+      bastionMats.hornBronze.emissiveIntensity = 2.95 + lavaWave * 0.55 + surgeStrength * 1.05;
+    }
+  }
 }

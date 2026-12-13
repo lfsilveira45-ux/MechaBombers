@@ -1244,7 +1244,19 @@ export class BotTacticalBrain {
       return;
     }
 
-    // Final fallback: 1 safe unoccupied step
+    // Final fallback: 1 safe unoccupied step (avoid immediate 180-degree back-and-forth oscillation)
+    const oppDir: Direction =
+      plan.lastMoveDir === 'up'
+        ? 'down'
+        : plan.lastMoveDir === 'down'
+        ? 'up'
+        : plan.lastMoveDir === 'left'
+        ? 'right'
+        : plan.lastMoveDir === 'right'
+        ? 'left'
+        : 'none';
+
+    let fallbackReverse: { x: number; y: number } | null = null;
     for (let i = 0; i < 4; i++) {
       const d = dirs[i];
       const nx = botCellX + d.dx;
@@ -1253,10 +1265,24 @@ export class BotTacticalBrain {
         hazardMap.isWalkableTile(state, nx, ny, bot, false, cols, rows) &&
         dangerGrid[ny * GRID_STRIDE + nx] >= SAFE_TIME
       ) {
-        plan.pathQueue = [{ x: nx, y: ny }];
-        plan.claimedTargetKey = CLAIM_TILE | (ny * GRID_STRIDE + nx);
+        if (d.dir !== oppDir) {
+          plan.pathQueue = [{ x: nx, y: ny }];
+          plan.claimedTargetKey = CLAIM_TILE | (ny * GRID_STRIDE + nx);
+          return;
+        }
+        fallbackReverse = { x: nx, y: ny };
+      }
+    }
+
+    if (fallbackReverse) {
+      if (subtileSafe && Math.random() < 0.55) {
+        plan.waitTimer = 0.35 + Math.random() * 0.45;
+        plan.pathQueue = [];
+        bot.isMoving = false;
         return;
       }
+      plan.pathQueue = [fallbackReverse];
+      plan.claimedTargetKey = CLAIM_TILE | (fallbackReverse.y * GRID_STRIDE + fallbackReverse.x);
     }
   }
 
@@ -1343,10 +1369,11 @@ export class BotTacticalBrain {
     const dx = Math.round(targetEnemy.x) - botCellX;
     const dy = Math.round(targetEnemy.y) - botCellY;
 
+    let enemyFaceDir: Direction | null = null;
     if (Math.abs(dx) > Math.abs(dy)) {
-      bot.direction = dx > 0 ? 'right' : 'left';
+      enemyFaceDir = dx > 0 ? 'right' : 'left';
     } else if (Math.abs(dy) > 0) {
-      bot.direction = dy > 0 ? 'down' : 'up';
+      enemyFaceDir = dy > 0 ? 'down' : 'up';
     }
 
     const tdx = targetEnemy.x - bot.x;
@@ -1359,6 +1386,7 @@ export class BotTacticalBrain {
       bot.curseEffect !== 'block_abilities' &&
       (distSqToTarget <= 1.8225 || this.hasBombInFront(state, bot))
     ) {
+      if (enemyFaceDir) bot.direction = enemyFaceDir;
       if (punchForward(state, bot.id)) {
         bot.abilityCooldown = 0.4;
         return true;

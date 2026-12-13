@@ -141,15 +141,28 @@ export const CHARACTER_NEON_COLORS: Record<string, string> = {
 
 export const CHARACTER_EYE_COLORS: Record<string, string> = {
   vektor: '#00efff',   // Luminous Tech Cyan
-  bastion: '#ff7200',  // Volcanic Magma Orange
-  sprout: '#4cff1f',   // Luminous Botanical Lime
-  prism: '#00dfff',    // Luminous Crystalline Cyan (contrasting purple/pink armor)
-  fuse: '#ffb000',     // High-Voltage Luminous Amber Yellow
+  bastion: '#ff6a00',  // Volcanic Magma Orange
+  sprout: '#39ff14',   // Luminous Botanical Lime
+  prism: '#00e5ff',    // Luminous Crystalline Cyan (contrasting purple/pink armor)
+  fuse: '#ffbf00',     // High-Voltage Luminous Amber Yellow
   aegis: '#00e5ff',    // Bright Cyan
-  hopper: '#ff33c8',   // Neon Magenta-Pink
-  echo: '#00dfff',     // Sonar Cyan
+  hopper: '#ff24c8',   // Neon Magenta-Pink
+  echo: '#00e5ff',     // Sonar Cyan
   clamp: '#00e5ff',    // Industrial Cyan
   nova: '#ff2814',     // Fierce Fiery Crimson-Orange
+};
+
+const CHARACTER_EYE_CORE_COLORS: Record<string, string> = {
+  vektor: '#9cfbff',
+  bastion: '#ffc633',
+  sprout: '#b4ff8a',
+  prism: '#9cf8ff',
+  fuse: '#fff08a',
+  aegis: '#9cf8ff',
+  hopper: '#ff94e6',
+  echo: '#9cf8ff',
+  clamp: '#9cf8ff',
+  nova: '#ff8c47',
 };
 
 export function getCharacterNeonColor(charId: string): string {
@@ -161,60 +174,27 @@ export function getCharacterVisorEyeColor(charId: string): string {
 }
 
 /**
- * 5.5 High-Definition Stylized Robot Visor Screen Face Generator
- * Faithfully matches the 10-hero reference artwork:
- * - Deep glossy black curved OLED visor screen with subtle top reflection
- * - Exact signature eye colors & shapes per hero:
- *   * Fuse: Digital segmented orange readout eyes (`[0] : [0]`)
- *   * Bastion & Nova: Fierce angled predatory combat visor eyes
- *   * Vektor, Sprout, Prism, Aegis, Hopper, Echo, Clamp: Iconic wide glowing LED lens eyes
+ * 5.5 High-Definition Stylized Robot Visor Screen Face Generator (512x512 native)
+ * - Pure pitch-black (#000000) background with zero simulated reflections or hazy ambient spill
+ * - Razor-sharp, luminous, vibrantly colored emissive eyes matching each hero's signature color
  */
 export function getRobotVisorTexture(charId: string, expression: VisorExpression = 'idle'): THREE.CanvasTexture {
-  return createCachedTexture(`robot_visor_v2_${charId}_${expression}`, 256, 256, (ctx, actualW, actualH) => {
-    const w = 512;
-    const h = 512;
-    ctx.save();
-    ctx.scale(actualW / w, actualH / h);
+  const tex = createCachedTexture(`robot_visor_v3_${charId}_${expression}`, 512, 512, (ctx, w, h) => {
     const cx = w / 2;
     const cy = h / 2;
 
-    // 1. Deep Glossy Black Glass Visor Surface
-    ctx.fillStyle = '#02040a';
+    // 1. Pure Pitch-Black Visor Surface (zero reflection, zero haze)
+    ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, w, h);
-
-    const glassCurvature = ctx.createRadialGradient(cx, cy * 0.85, 36, cx, cy, 270);
-    glassCurvature.addColorStop(0, 'rgba(15, 23, 42, 0.42)');
-    glassCurvature.addColorStop(0.7, 'rgba(2, 6, 23, 0.88)');
-    glassCurvature.addColorStop(1, '#000000');
-    ctx.fillStyle = glassCurvature;
-    ctx.fillRect(0, 0, w, h);
-
-    // Curved top glass highlight sheen
-    const sheen = ctx.createLinearGradient(0, 20, 0, 110);
-    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
-    sheen.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
-    ctx.fillStyle = sheen;
-    ctx.beginPath();
-    ctx.ellipse(cx, 56, w * 0.42, 34, 0, 0, Math.PI * 2);
-    ctx.fill();
 
     const eyeColor = getCharacterVisorEyeColor(charId);
-
-    // Subtle colored ambient spill across visor surface
-    const ambientGlow = ctx.createRadialGradient(cx, cy, 16, cx, cy, 210);
-    ambientGlow.addColorStop(0, eyeColor);
-    ambientGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.save();
-    ctx.globalAlpha = 0.22;
-    ctx.fillStyle = ambientGlow;
-    ctx.fillRect(0, 0, w, h);
-    ctx.restore();
+    const coreColor = CHARACTER_EYE_CORE_COLORS[charId] || '#9cf8ff';
 
     const lx = cx - 76;
     const rx = cx + 76;
     const ey = cy - 10;
 
-    // Rounded rectangular / trapezoidal mecha LED eye
+    // Razor-sharp mecha LED eye with crisp saturated character color & bright core
     const drawHeroEye = (
       ex: number,
       eyPos: number,
@@ -222,7 +202,7 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
       eh: number,
       er: number,
       rot = 0,
-      slantCut = 0 // > 0 cuts top inner corner down for fierce look
+      slantCut = 0
     ) => {
       ctx.save();
       ctx.translate(ex, eyPos);
@@ -234,7 +214,6 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
       const pathFn = () => {
         ctx.beginPath();
         if (slantCut !== 0) {
-          // Fierce slanted eye polygon with rounded feel
           const innerSign = ex < cx ? 1 : -1;
           if (innerSign > 0) {
             ctx.moveTo(-hw + er, -hh);
@@ -263,42 +242,31 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
         ctx.closePath();
       };
 
-      // Atmospheric bloom via multi-pass translucent scale halos (zero shadowBlur overhead)
-      ctx.fillStyle = eyeColor;
-      ctx.save();
-      ctx.scale(1.26, 1.28);
-      ctx.globalAlpha = 0.16;
-      pathFn();
-      ctx.fill();
-      ctx.restore();
-
-      ctx.save();
-      ctx.scale(1.13, 1.15);
-      ctx.globalAlpha = 0.32;
-      pathFn();
-      ctx.fill();
-      ctx.restore();
-
-      const coreColor = charId === 'bastion' ? '#ffd43b' : charId === 'nova' ? '#ff9f60' : '#ffffff';
-
-      // Saturated body with subtle gradient
-      const coreGrad = ctx.createLinearGradient(0, -hh, 0, hh);
-      coreGrad.addColorStop(0, coreColor);
-      coreGrad.addColorStop(0.28, eyeColor);
-      coreGrad.addColorStop(1, eyeColor);
-      ctx.fillStyle = coreGrad;
+      // Saturated primary eye body (crisp hard edge, 100% character color)
+      const bodyGrad = ctx.createLinearGradient(0, -hh, 0, hh);
+      bodyGrad.addColorStop(0, coreColor);
+      bodyGrad.addColorStop(0.24, eyeColor);
+      bodyGrad.addColorStop(1, eyeColor);
+      ctx.fillStyle = bodyGrad;
       ctx.globalAlpha = 1.0;
       pathFn();
       ctx.fill();
 
-      // Inner crisp bright core
+      // Razor-sharp inner high-intensity emissive core preserving character color
       ctx.save();
-      ctx.scale(0.64, 0.74);
-      ctx.fillStyle = charId === 'nova' ? '#ffdcb4' : coreColor;
-      ctx.globalAlpha = charId === 'bastion' ? 0.92 : charId === 'nova' ? 0.96 : 0.78;
+      ctx.scale(0.68, 0.72);
+      ctx.fillStyle = coreColor;
+      ctx.globalAlpha = 0.62;
       pathFn();
       ctx.fill();
       ctx.restore();
+
+      // Crisp specular-like emissive rim accent inside the eye silhouette
+      ctx.strokeStyle = coreColor;
+      ctx.lineWidth = 2.5;
+      ctx.globalAlpha = 0.85;
+      pathFn();
+      ctx.stroke();
 
       ctx.restore();
     };
@@ -309,24 +277,14 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
       ctx.lineJoin = 'round';
 
       ctx.strokeStyle = color;
-      ctx.lineWidth = lineWidth * 2.15;
-      ctx.globalAlpha = 0.20;
-      pathFn();
-      ctx.stroke();
-
-      ctx.lineWidth = lineWidth * 1.5;
-      ctx.globalAlpha = 0.42;
-      pathFn();
-      ctx.stroke();
-
-      ctx.lineWidth = lineWidth;
+      ctx.lineWidth = lineWidth * 1.15;
       ctx.globalAlpha = 1.0;
       pathFn();
       ctx.stroke();
 
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = Math.max(3, lineWidth * 0.34);
-      ctx.globalAlpha = 0.92;
+      ctx.strokeStyle = coreColor;
+      ctx.lineWidth = Math.max(3, lineWidth * 0.48);
+      ctx.globalAlpha = 0.82;
       pathFn();
       ctx.stroke();
 
@@ -342,35 +300,24 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
       const eyeY = ey + 6;
 
       for (const sx of [lx + 2, rx - 2]) {
-        // Soft luminous outer halo
         ctx.save();
+        // Crisp amber segmented frame
         ctx.fillStyle = eyeColor;
-        ctx.globalAlpha = 0.22;
-        ctx.beginPath();
-        ctx.roundRect(sx - boxW / 2 - 6, eyeY - boxH / 2 - 18, boxW + 12, boxH + 36, 10);
-        ctx.fill();
-
-        ctx.globalAlpha = 0.42;
-        ctx.beginPath();
-        ctx.roundRect(sx - boxW / 2 - 3, eyeY - boxH / 2 - 9, boxW + 6, boxH + 18, 8);
-        ctx.fill();
-
-        // Main amber segmented frame
         ctx.globalAlpha = 1.0;
         ctx.beginPath();
         ctx.roundRect(sx - boxW / 2, eyeY - boxH / 2, boxW, boxH, 7);
         ctx.fill();
 
-        // Bright warm core edge highlight
-        ctx.fillStyle = '#fff1a8';
+        // Bright warm inner edge highlight
+        ctx.fillStyle = coreColor;
         ctx.globalAlpha = 0.72;
         ctx.beginPath();
         ctx.roundRect(sx - boxW / 2 + 2.5, eyeY - boxH / 2 + 7, boxW - 5, boxH - 14, 5);
         ctx.fill();
 
-        // Inner dark screen cutout with uniform-thickness borders on 3D mesh
+        // Pure pitch-black inner screen cutout
         ctx.globalAlpha = 1.0;
-        ctx.fillStyle = '#03050c';
+        ctx.fillStyle = '#000000';
         ctx.beginPath();
         ctx.roundRect(
           sx - boxW / 2 + wallX,
@@ -383,23 +330,18 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
         ctx.restore();
       }
 
-      // Center digital colon dots `:` (oval in UV so round in 3D view)
+      // Center digital colon dots `:` (crisp, zero blurry halo)
       ctx.save();
       for (const dy of [-28, 28]) {
         ctx.fillStyle = eyeColor;
-        ctx.globalAlpha = 0.30;
-        ctx.beginPath();
-        ctx.ellipse(cx, eyeY + dy, 9, 28, 0, 0, Math.PI * 2);
-        ctx.fill();
-
         ctx.globalAlpha = 1.0;
         ctx.beginPath();
-        ctx.ellipse(cx, eyeY + dy, 5.5, 16, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx, eyeY + dy, 5.8, 17, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = '#fff5bd';
+        ctx.fillStyle = coreColor;
         ctx.beginPath();
-        ctx.ellipse(cx, eyeY + dy, 3, 9, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx, eyeY + dy, 3.2, 9.5, 0, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -415,7 +357,7 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
         if (isFuse) {
           drawFuseDigitalDisplay(false);
         } else if (isBastion) {
-          // Fierce aggressive triangular volcanic magma eyes (#FF7200 + #FFD43B core)
+          // Fierce aggressive triangular volcanic magma eyes (#FF6A00 + #FFC633 core)
           drawHeroEye(lx - 6, ey + 2, 102, 80, 9, 0.20, 48);
           drawHeroEye(rx + 6, ey + 2, 102, 80, 9, -0.20, 48);
         } else if (isNova) {
@@ -435,19 +377,19 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
           drawHeroEye(lx + 6, ey + 6, 82, 92, 11, 0.16, 40);
           drawHeroEye(rx - 6, ey + 6, 82, 92, 11, -0.16, 40);
         } else if (charId === 'vektor') {
-          // Reference-faithful bold angled luminous cyan hero visor eyes (taller for ~1.95:1 panoramic UV)
+          // Bold angled luminous cyan hero visor eyes
           drawHeroEye(lx + 4, ey + 6, 84, 108, 16, 0.08, 36);
           drawHeroEye(rx - 4, ey + 6, 84, 108, 16, -0.08, 36);
         } else if (charId === 'aegis') {
-          // Determined noble guardian rectangular-trapezoid cyan cyber-eyes compensated for visor UV
+          // Determined noble guardian rectangular-trapezoid cyan cyber-eyes
           drawHeroEye(lx + 6, ey + 5, 82, 88, 15, 0.08, 22);
           drawHeroEye(rx - 6, ey + 5, 82, 88, 15, -0.08, 22);
         } else if (charId === 'echo') {
-          // Crisp luminous cyan horizontal cyber lenses compensated for Echo's panoramic visor UV
+          // Crisp luminous cyan horizontal cyber lenses
           drawHeroEye(lx + 4, ey + 5, 80, 90, 14, 0.04, 12);
           drawHeroEye(rx - 4, ey + 5, 80, 90, 14, -0.04, 12);
         } else {
-          // Clamp: focused horizontal cyan cyber-optics compensated for panoramic visor UV
+          // Clamp: focused horizontal cyan cyber-optics
           drawHeroEye(lx + 4, ey + 6, 82, 54, 14, 0, 0);
           drawHeroEye(rx - 4, ey + 6, 82, 54, 14, 0, 0);
         }
@@ -608,7 +550,7 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
             ctx.lineTo(sx - 22, sy);
             ctx.lineTo(sx - 7, sy - 7);
             ctx.closePath();
-          }, '#ffffff', 7);
+          }, coreColor, 6.5);
         };
         const starY = isNova ? ey + 19 : ey;
         drawStarCore(lx, starY);
@@ -653,8 +595,9 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
         break;
       }
     }
-    ctx.restore();
   });
+  tex.anisotropy = 8;
+  return tex;
 }
 
 export const ALL_VISOR_EXPRESSIONS: readonly VisorExpression[] = [

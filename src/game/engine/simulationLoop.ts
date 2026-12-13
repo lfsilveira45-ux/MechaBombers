@@ -97,9 +97,9 @@ function hasOtherGroundedBombAt(bombs: BombEntity[], excludeId: string, x: numbe
   for (let i = 0; i < bombs.length; i++) {
     const b = bombs[i];
     if (
-      b.id !== excludeId &&
       !b.isFlying &&
       !b.isHeld &&
+      b.id !== excludeId &&
       Math.round(b.x) === x &&
       Math.round(b.y) === y
     ) {
@@ -819,15 +819,18 @@ export function updateGame(state: GameState, deltaTime: number) {
         eff.radius += deltaTime * 6.2;
         const fdx = eff.dx ?? 0;
         const fdy = eff.dy ?? 1;
+        const maxRSq = eff.radius * eff.radius;
         for (let pi = 0; pi < playersCount; pi++) {
           const other = playersArr[pi];
           if (!other.isAlive || other.id === eff.ownerId) continue;
           if (other.umbraWarp && (other.umbraWarp.phase === 'suck' || other.umbraWarp.phase === 'emerge')) continue;
           const ox = other.x - eff.x;
           const oy = other.y - eff.y;
-          const dist = Math.hypot(ox, oy);
+          const distSq = ox * ox + oy * oy;
+          if (distSq > maxRSq) continue;
+          const dist = Math.sqrt(distSq);
           const forwardDot = dist > 0.01 ? (ox / dist) * fdx + (oy / dist) * fdy : 1;
-          if ((forwardDot > 0.25 || dist < 1.1) && dist <= eff.radius && dist > eff.radius - 1.1) {
+          if ((forwardDot > 0.25 || dist < 1.1) && dist > eff.radius - 1.1) {
             const pushAngle = Math.atan2(oy || fdy, ox || fdx);
             const nextX = Math.max(1, Math.min(cols - 2, other.x + Math.cos(pushAngle) * 0.45));
             const nextY = Math.max(1, Math.min(rows - 2, other.y + Math.sin(pushAngle) * 0.45));
@@ -842,15 +845,18 @@ export function updateGame(state: GameState, deltaTime: number) {
       } else if (eff.type === 'borealis_frost') {
         const fdx = eff.dx ?? 0;
         const fdy = eff.dy ?? 1;
+        const maxRSq = eff.radius * eff.radius;
         for (let pi = 0; pi < playersCount; pi++) {
           const other = playersArr[pi];
           if (!other.isAlive || other.id === eff.ownerId) continue;
           if (other.umbraWarp && (other.umbraWarp.phase === 'suck' || other.umbraWarp.phase === 'emerge')) continue;
           const ox = other.x - eff.x;
           const oy = other.y - eff.y;
-          const dist = Math.hypot(ox, oy);
+          const distSq = ox * ox + oy * oy;
+          if (distSq > maxRSq) continue;
+          const dist = Math.sqrt(distSq);
           const forwardDot = dist > 0.01 ? (ox / dist) * fdx + (oy / dist) * fdy : 1;
-          if (dist <= eff.radius && (forwardDot > 0.35 || dist <= 1.1)) {
+          if (forwardDot > 0.35 || dist <= 1.1) {
             const wasFrozen = other.frozenTimer && other.frozenTimer > 0;
             other.frozenTimer = 4.0;
             other.isMoving = false;

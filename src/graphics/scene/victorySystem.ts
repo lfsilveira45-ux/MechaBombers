@@ -4,6 +4,10 @@ import { PlayerStats } from '../../game/types';
 import { setRobotVisorExpression, updateFuseLightningArcs } from '../models';
 import { applyHopperSpringLeg, HOPPER_SPRING_HEIGHT } from '../characters/robotShared';
 import {
+  type BastionEnergyMaterials,
+  updateBastionLavaFlow,
+} from '../characters/bastionModel';
+import {
   type ClampEnergyMaterials,
   type ClampRigRefs,
   updateClampCranePistons,
@@ -135,10 +139,19 @@ export class VictorySystem {
     let vParts = pMesh.userData.cachedVictoryParts as
       | {
           head?: THREE.Object3D;
+          torso?: THREE.Object3D;
           leftArm?: THREE.Object3D;
           rightArm?: THREE.Object3D;
           leftLeg?: THREE.Object3D;
           rightLeg?: THREE.Object3D;
+          leftHorn?: THREE.Object3D;
+          rightHorn?: THREE.Object3D;
+          sproutTop?: THREE.Object3D;
+          leafStem?: THREE.Object3D;
+          leftLeaf?: THREE.Object3D;
+          rightLeaf?: THREE.Object3D;
+          aegisKiteShield?: THREE.Object3D;
+          aegisShield?: THREE.Object3D;
           dishGroup?: THREE.Object3D;
           echoSonarWaveGroup?: THREE.Object3D;
           echoSonarGroundRing?: THREE.Object3D;
@@ -148,13 +161,23 @@ export class VictorySystem {
         }
       | undefined;
     if (!vParts) {
+      const headObj = pMesh.getObjectByName('head');
       vParts = {
-        head: pMesh.getObjectByName('head'),
+        head: headObj,
+        torso: pMesh.getObjectByName('torso'),
         leftArm: pMesh.getObjectByName('leftArm'),
         rightArm: pMesh.getObjectByName('rightArm'),
         leftLeg: pMesh.getObjectByName('leftLeg'),
         rightLeg: pMesh.getObjectByName('rightLeg'),
-        dishGroup: pMesh.getObjectByName('dishGroup'),
+        leftHorn: headObj?.getObjectByName('leftHorn'),
+        rightHorn: headObj?.getObjectByName('rightHorn'),
+        sproutTop: headObj?.getObjectByName('sproutTop'),
+        leafStem: headObj?.getObjectByName('leafStem'),
+        leftLeaf: headObj?.getObjectByName('leftLeaf'),
+        rightLeaf: headObj?.getObjectByName('rightLeaf'),
+        aegisKiteShield: pMesh.getObjectByName('aegisKiteShield'),
+        aegisShield: pMesh.getObjectByName('aegisShield'),
+        dishGroup: headObj?.getObjectByName('dishGroup'),
         echoSonarWaveGroup: pMesh.getObjectByName('echoSonarWaveGroup'),
         echoSonarGroundRing: pMesh.getObjectByName('echoSonarGroundRing'),
         echoSonarChestWave: pMesh.getObjectByName('echoSonarChestWave'),
@@ -167,9 +190,13 @@ export class VictorySystem {
       };
       pMesh.userData.cachedVictoryParts = vParts;
     }
-    const { head, leftArm, rightArm, leftLeg, rightLeg } = vParts;
+    const { head, torso, leftArm, rightArm, leftLeg, rightLeg } = vParts;
 
     pMesh.scale.set(1, 1, 1);
+    if (torso) {
+      torso.rotation.set(0, 0, 0);
+      torso.scale.set(1, 1, 1);
+    }
     if (head) {
       head.position.set(0, 0.84, 0);
       head.rotation.set(0, 0, 0);
@@ -194,15 +221,35 @@ export class VictorySystem {
       rightLeg.rotation.set(0, 0, 0);
       rightLeg.scale.set(1, 1, 1);
     }
+    if (vParts.leftHorn) vParts.leftHorn.rotation.set(0, 0, 0);
+    if (vParts.rightHorn) vParts.rightHorn.rotation.set(0, 0, 0);
+    if (vParts.sproutTop) vParts.sproutTop.rotation.set(0, 0, 0);
+    if (vParts.leafStem) vParts.leafStem.rotation.set(0, 0, 0);
+    if (vParts.leftLeaf) vParts.leftLeaf.rotation.set(0, 0, 0);
+    if (vParts.rightLeaf) vParts.rightLeaf.rotation.set(0, 0, 0);
+    if (vParts.aegisKiteShield) vParts.aegisKiteShield.rotation.set(0.04, -0.42, 0);
 
     switch (winner.character) {
       case 'vektor': {
-        const tremor = Math.sin(time * 65) * 0.08;
-        pMesh.position.set(winner.x + tremor, 0, winner.y);
-        pMesh.rotation.set(0, 0, Math.sin(time * 50) * 0.04);
-
-        if (leftArm) leftArm.rotation.set(-0.35, 0, -0.45 + Math.sin(time * 70) * 0.12);
-        if (rightArm) rightArm.rotation.set(-0.35, 0, 0.45 - Math.sin(time * 70) * 0.12);
+        // Supersonic Spin Arrival -> Overdrive Fist-Pump & Cyber Aura
+        if (t < 0.72) {
+          const spinFrac = t / 0.72;
+          const arc = Math.sin(spinFrac * Math.PI);
+          pMesh.position.set(winner.x, arc * 0.42, winner.y);
+          pMesh.rotation.set(0.10, spinFrac * Math.PI * 6, 0);
+          if (leftArm) leftArm.rotation.set(-1.35, 0.25, -0.45);
+          if (rightArm) rightArm.rotation.set(-1.35, -0.25, 0.45);
+          if (leftLeg) leftLeg.rotation.set(0.45 * arc, 0, -0.10);
+          if (rightLeg) rightLeg.rotation.set(-0.35 * arc, 0, 0.10);
+        } else {
+          const tremor = Math.sin(time * 55) * 0.04;
+          const fist = Math.sin(time * 14);
+          pMesh.position.set(winner.x + tremor, Math.abs(Math.sin(time * 12)) * 0.05, winner.y);
+          pMesh.rotation.set(0.04, Math.sin(time * 4) * 0.14, Math.sin(time * 36) * 0.03);
+          if (leftArm) leftArm.rotation.set(-1.85 + fist * 0.45, 0.12, -0.32);
+          if (rightArm) rightArm.rotation.set(-1.85 - fist * 0.45, -0.12, 0.32);
+          if (head) head.rotation.set(-0.10, Math.sin(time * 7) * 0.14, 0);
+        }
 
         let aura = this.victoryEffectsGroup.getObjectByName('vektor_aura') as THREE.Group;
         if (!aura) {
@@ -255,12 +302,41 @@ export class VictorySystem {
       }
 
       case 'bastion': {
-        pMesh.position.set(winner.x, Math.abs(Math.sin(time * 7)) * 0.06, winner.y);
-        pMesh.rotation.set(0, 0, 0);
+        // Volcanic Titan Gauntlet Slam -> Magma Roar & Flowing Lava Surge
+        const bastionMats = pMesh.userData.bastionEnergyMats as BastionEnergyMaterials | undefined;
+        if (bastionMats) {
+          updateBastionLavaFlow(bastionMats, time, 1.35, false);
+        }
 
-        if (leftArm) leftArm.rotation.set(-Math.PI * 0.85, 0, -0.2);
-        if (rightArm) rightArm.rotation.set(-Math.PI * 0.85, 0, 0.2);
-        if (head) head.rotation.set(-0.35, 0, 0);
+        if (t < 0.45) {
+          const raise = Math.sin((t / 0.45) * Math.PI * 0.5);
+          pMesh.position.set(winner.x, raise * 0.12, winner.y);
+          pMesh.rotation.set(0, 0, 0);
+          if (torso) torso.scale.set(1 + raise * 0.05, 1 + raise * 0.06, 1 + raise * 0.05);
+          if (leftArm) leftArm.rotation.set(-raise * 2.35, 0, -0.32);
+          if (rightArm) rightArm.rotation.set(-raise * 2.35, 0, 0.32);
+          if (head) head.rotation.set(-0.18 * raise, 0, 0);
+        } else if (t < 0.70) {
+          const slam = (t - 0.45) / 0.25;
+          const squash = Math.sin(slam * Math.PI);
+          pMesh.position.set(winner.x, -squash * 0.06, winner.y);
+          pMesh.rotation.set(0.10 * squash, 0, 0);
+          if (torso) torso.scale.set(1 + squash * 0.10, 1 - squash * 0.08, 1 + squash * 0.10);
+          if (leftArm) leftArm.rotation.set(-2.35 + slam * 2.65, 0, -0.32);
+          if (rightArm) rightArm.rotation.set(-2.35 + slam * 2.65, 0, 0.32);
+          if (head) head.rotation.set(0.16 * squash, 0, 0);
+        } else {
+          const tremor = Math.sin(time * 28) * 0.02;
+          const roarBounce = Math.abs(Math.sin(time * 7)) * 0.055;
+          pMesh.position.set(winner.x + tremor * 0.4, roarBounce, winner.y);
+          pMesh.rotation.set(-0.08, 0, tremor);
+          if (torso) torso.scale.set(1.05, 1.04 + roarBounce * 0.4, 1.05);
+          if (leftArm) leftArm.rotation.set(-Math.PI * 0.82 + Math.sin(time * 9) * 0.12, 0, -0.38);
+          if (rightArm) rightArm.rotation.set(-Math.PI * 0.82 + Math.sin(time * 9) * 0.12, 0, 0.38);
+          if (head) head.rotation.set(-0.36, tremor * 1.6, 0);
+          if (vParts.leftHorn) vParts.leftHorn.rotation.set(tremor * 0.8, 0, -0.05);
+          if (vParts.rightHorn) vParts.rightHorn.rotation.set(tremor * 0.8, 0, 0.05);
+        }
 
         if (this.activeVictoryLava.length < 24) {
           for (let i = 0; i < 2; i++) {
@@ -366,47 +442,117 @@ export class VictorySystem {
 
         const currentElev = 1.35 * easeGrow;
         pMesh.position.set(winner.x, currentElev, winner.y);
-        pMesh.rotation.set(0, 0, Math.sin(time * 3.5) * 0.04);
+        pMesh.rotation.set(0, Math.sin(time * 2.4) * 0.14, Math.sin(time * 3.8) * 0.05);
 
-        if (leftArm) leftArm.rotation.set(-2.2, 0, -0.4 + Math.sin(time * 6) * 0.15);
-        if (rightArm) rightArm.rotation.set(-2.2, 0, 0.4 - Math.sin(time * 6) * 0.15);
+        if (leftArm) leftArm.rotation.set(-2.2, 0, -0.4 + Math.sin(time * 9) * 0.20);
+        if (rightArm) rightArm.rotation.set(-2.2, 0, 0.4 - Math.sin(time * 9) * 0.20);
+        if (head) head.rotation.set(-0.12, Math.sin(time * 5.2) * 0.14, Math.sin(time * 4.2) * 0.09);
+        if (vParts.sproutTop) {
+          vParts.sproutTop.rotation.set(Math.sin(time * 10) * 0.14, 0, Math.cos(time * 8) * 0.16);
+        }
+        if (vParts.leafStem) {
+          vParts.leafStem.rotation.set(Math.sin(time * 11) * 0.07, 0, 0);
+        }
+        if (vParts.leftLeaf) {
+          vParts.leftLeaf.rotation.set(Math.sin(time * 12) * 0.15, 0, -0.18);
+        }
+        if (vParts.rightLeaf) {
+          vParts.rightLeaf.rotation.set(Math.sin(time * 12 + 0.8) * 0.15, 0, 0.18);
+        }
+        const sproutMats = pMesh.userData.sproutEnergyMats as
+          | {
+              bioLimeGlow: THREE.MeshStandardMaterial;
+              bioCoreGlow: THREE.MeshStandardMaterial;
+              coreGlass: THREE.MeshPhysicalMaterial;
+            }
+          | undefined;
+        if (sproutMats) {
+          const bioWave = Math.sin(time * 9.0) * 0.5 + 0.5;
+          sproutMats.bioLimeGlow.emissiveIntensity = 2.35 + bioWave * 0.45;
+          sproutMats.bioCoreGlow.emissiveIntensity = 2.75 + bioWave * 0.55;
+          sproutMats.coreGlass.emissiveIntensity = 0.72 + bioWave * 0.24;
+        }
         break;
       }
 
       case 'prism': {
-        pMesh.rotation.set(0, 0, 0);
-        pMesh.position.set(winner.x, 0, winner.y);
+        // Royal Crystal Levitation Spin -> Majestic Floating Bow & Crystal Surge
+        if (t < 1.05) {
+          const spinFrac = t / 1.05;
+          const lift = Math.sin(spinFrac * Math.PI * 0.5) * 0.46;
+          pMesh.position.set(winner.x, lift, winner.y);
+          pMesh.rotation.set(-0.08 * (1 - spinFrac), spinFrac * Math.PI * 4, Math.sin(time * 6) * 0.05);
+          if (leftArm) leftArm.rotation.set(-0.95, 0.35, -0.68);
+          if (rightArm) rightArm.rotation.set(-0.95, -0.35, 0.68);
+          if (leftLeg) leftLeg.rotation.set(0.24, 0, -0.06);
+          if (rightLeg) rightLeg.rotation.set(-0.18, 0, 0.06);
+          if (head) head.rotation.set(-0.12, 0, 0);
+        } else {
+          const hover = 0.44 + Math.sin(time * 3.4) * 0.075;
+          const poise = Math.sin(time * 2.2);
+          pMesh.position.set(winner.x, hover, winner.y);
+          pMesh.rotation.set(-0.06, poise * 0.22, poise * 0.035);
+          if (torso) torso.scale.set(1.02, 1.03, 1.02);
+          if (leftArm) {
+            leftArm.position.set(-0.24, 0.56, 0.12);
+            leftArm.rotation.set(-1.35 + Math.sin(time * 4) * 0.10, 0.65, -0.52);
+          }
+          if (rightArm) {
+            rightArm.position.set(0.24, 0.56, 0.12);
+            rightArm.rotation.set(-1.35 - Math.sin(time * 4) * 0.10, -0.65, 0.52);
+          }
+          if (leftLeg) leftLeg.rotation.set(0.18 + Math.sin(time * 3.4) * 0.06, 0, -0.05);
+          if (rightLeg) rightLeg.rotation.set(-0.12 - Math.sin(time * 3.4) * 0.06, 0, 0.05);
+          if (head) head.rotation.set(-0.14, -poise * 0.16, poise * 0.04);
+        }
 
-        if (leftArm) {
-          leftArm.position.set(-0.16, 0.54, 0.18);
-          leftArm.rotation.set(-0.75, 0.85, -0.35);
-        }
-        if (rightArm) {
-          rightArm.position.set(0.16, 0.52, 0.22);
-          rightArm.rotation.set(-0.75, -0.85, 0.35);
-        }
-        if (leftLeg) {
-          leftLeg.position.set(-0.2, 0.34, 0);
-          leftLeg.rotation.set(0, 0, 0);
-        }
-        if (rightLeg) {
-          rightLeg.position.set(0.2, 0.34, 0);
-          rightLeg.rotation.set(0, 0, 0);
-        }
-        if (head) {
-          head.rotation.set(-0.06, 0, 0);
+        const prismMats = pMesh.userData.prismEnergyMats as
+          | {
+              cyanGlow: THREE.MeshStandardMaterial;
+              cyanCrystalOuter: THREE.MeshPhysicalMaterial;
+              cyanCrystalCore: THREE.MeshStandardMaterial;
+              pinkCrystalOuter: THREE.MeshPhysicalMaterial;
+              pinkCrystalCore: THREE.MeshStandardMaterial;
+            }
+          | undefined;
+        if (prismMats) {
+          const waveCyan = Math.sin(time * 9.5) * 0.5 + 0.5;
+          const wavePink = Math.sin(time * 9.5 + 1.0) * 0.5 + 0.5;
+          prismMats.cyanGlow.emissiveIntensity = 2.55 + waveCyan * 0.55;
+          prismMats.cyanCrystalCore.emissiveIntensity = 2.40 + waveCyan * 0.50;
+          prismMats.cyanCrystalOuter.emissiveIntensity = 0.56 + waveCyan * 0.22;
+          prismMats.pinkCrystalCore.emissiveIntensity = 2.15 + wavePink * 0.45;
+          prismMats.pinkCrystalOuter.emissiveIntensity = 0.54 + wavePink * 0.20;
         }
         break;
       }
 
       case 'fuse': {
-        pMesh.position.set(winner.x + Math.sin(time * 45) * 0.02, 0, winner.y);
-        pMesh.rotation.set(0, 0, 0);
+        // High-Voltage Dynamo Charge -> Supercharged Electric Float & Alternating Coil Pumps
+        const sparkJitterX = Math.sin(time * 52) * 0.025;
+        const chargeHop = t < 0.35 ? -0.05 : 0.16 + Math.sin(time * 11) * 0.065;
+        pMesh.position.set(winner.x + sparkJitterX, chargeHop, winner.y);
+        pMesh.rotation.set(-0.08, Math.sin(time * 5) * 0.12, Math.sin(time * 40) * 0.035);
 
-        if (leftArm) leftArm.rotation.set(-Math.PI * 0.9, 0, -0.15);
-        if (rightArm) rightArm.rotation.set(-Math.PI * 0.9, 0, 0.15);
-        if (head) head.rotation.set(-0.55, 0, 0);
-        updateFuseLightningArcs(pMesh, time, 1.25);
+        const pump = Math.sin(time * 16);
+        if (leftArm) leftArm.rotation.set(-2.35 + pump * 0.28, 0, -0.34);
+        if (rightArm) rightArm.rotation.set(-2.35 - pump * 0.28, 0, 0.34);
+        if (leftLeg) leftLeg.rotation.set(0.24 + pump * 0.10, 0, -0.06);
+        if (rightLeg) rightLeg.rotation.set(0.24 - pump * 0.10, 0, 0.06);
+        if (head) head.rotation.set(-0.42, Math.sin(time * 10) * 0.12, 0);
+
+        const fuseMats = pMesh.userData.fuseEnergyMats as
+          | {
+              luminousYellow: THREE.MeshStandardMaterial;
+              luminousHot: THREE.MeshStandardMaterial;
+            }
+          | undefined;
+        if (fuseMats) {
+          const voltWave = Math.sin(time * 16) * 0.5 + 0.5;
+          fuseMats.luminousYellow.emissiveIntensity = 2.55 + voltWave * 0.65;
+          fuseMats.luminousHot.emissiveIntensity = 3.15 + voltWave * 0.85;
+        }
+        updateFuseLightningArcs(pMesh, time, 1.35);
 
         const arcCount = 6;
         let lightningGroup = this.victoryEffectsGroup.getObjectByName(
@@ -476,19 +622,52 @@ export class VictorySystem {
       }
 
       case 'aegis': {
-        pMesh.rotation.set(0, 0, 0);
-        pMesh.position.set(winner.x, 0, winner.y);
+        // Shield Vanguard Salute: Kite-Shield Slam & Proud Sentinel Raise + Hex Barrier Spin
+        const slamPhase = t < 0.42 ? Math.sin((t / 0.42) * Math.PI) : 0;
+        const triumph = t >= 0.42 ? Math.min(1, (t - 0.42) / 0.35) : 0;
+        const bounce = Math.abs(Math.sin(time * 5.5)) * 0.045 * triumph;
+        pMesh.position.set(winner.x, bounce - slamPhase * 0.05, winner.y);
+        pMesh.rotation.set(-0.04 * triumph, 0.26 * (1 - slamPhase) - 0.16 * slamPhase, 0);
 
+        if (torso) {
+          torso.scale.set(1 + slamPhase * 0.05, 1 - slamPhase * 0.04 + triumph * 0.03, 1 + slamPhase * 0.05);
+        }
         if (leftArm) {
-          leftArm.position.set(-0.34, 0.66, 0.04);
-          leftArm.rotation.set(-Math.PI * 0.85, -0.15, -0.2);
+          leftArm.position.set(-0.34, 0.62, 0.04);
+          leftArm.rotation.set(-1.35 * triumph - 0.55 + Math.sin(time * 6) * 0.08, 0.28, -0.22);
         }
         if (rightArm) {
-          rightArm.position.set(0.36, 0.56, 0);
-          rightArm.rotation.set(-1.15, 0, 0.35);
+          rightArm.position.set(0.36, 0.58, 0);
+          rightArm.rotation.set(-2.15 * triumph - 0.35 + Math.sin(time * 6) * 0.10, 0, 0.32);
+        }
+        if (vParts.aegisKiteShield) {
+          vParts.aegisKiteShield.rotation.set(0.06 - triumph * 0.14, -0.26, 0.12 * triumph);
         }
         if (head) {
-          head.rotation.set(-0.25, -0.18, 0);
+          head.rotation.set(-0.22 * triumph, -0.14, 0);
+        }
+        if (vParts.aegisShield) {
+          vParts.aegisShield.rotation.z = time * 3.0;
+        }
+        const aegisMats = pMesh.userData.aegisEnergyMats as
+          | {
+              cyanEmissive: THREE.MeshStandardMaterial;
+              cyanHotCore: THREE.MeshStandardMaterial;
+              cyanCrystalOuter: THREE.MeshPhysicalMaterial;
+              cyanCrystalCore: THREE.MeshStandardMaterial;
+              dorsalHexMat: THREE.ShaderMaterial;
+            }
+          | undefined;
+        if (aegisMats) {
+          const cyanWave = Math.sin(time * 9.0) * 0.5 + 0.5;
+          aegisMats.cyanEmissive.emissiveIntensity = 2.45 + cyanWave * 0.45;
+          aegisMats.cyanHotCore.emissiveIntensity = 2.95 + cyanWave * 0.55;
+          aegisMats.cyanCrystalCore.emissiveIntensity = 2.45 + cyanWave * 0.45;
+          aegisMats.cyanCrystalOuter.emissiveIntensity = 0.62 + cyanWave * 0.24;
+          if (aegisMats.dorsalHexMat?.uniforms) {
+            aegisMats.dorsalHexMat.uniforms.uTime.value = time;
+            aegisMats.dorsalHexMat.uniforms.uIntensity.value = 1.48 + cyanWave * 0.22;
+          }
         }
         break;
       }
@@ -567,8 +746,29 @@ export class VictorySystem {
           if (leftArm) leftArm.rotation.set(-2.2, 0, -0.6);
           if (rightArm) rightArm.rotation.set(-2.2, 0, 0.6);
           if (head) head.rotation.set(-0.2, 0, 0);
-          if (leftEar) leftEar.rotation.set(-0.16, 0.10, 0.44);
-          if (rightEar) rightEar.rotation.set(-0.16, -0.10, -0.44);
+          if (leftEar) leftEar.rotation.set(-0.16, 0.10, 0.44 + Math.sin(time * 10) * 0.08);
+          if (rightEar) rightEar.rotation.set(-0.16, -0.10, -0.44 - Math.sin(time * 10) * 0.08);
+        }
+        const hopperMats = pMesh.userData.hopperEnergyMats as
+          | {
+              pinkEmissive: THREE.MeshStandardMaterial;
+              pinkHotCore: THREE.MeshStandardMaterial;
+              pinkSpringMetallic: THREE.MeshPhysicalMaterial;
+              pinkCrystalCore: THREE.MeshStandardMaterial;
+              pinkCrystalOuter: THREE.MeshPhysicalMaterial;
+              earPanelMat: THREE.MeshStandardMaterial;
+              bootPropulsionMat: THREE.MeshStandardMaterial;
+            }
+          | undefined;
+        if (hopperMats) {
+          const pinkWave = Math.sin(time * 10.5) * 0.5 + 0.5;
+          hopperMats.pinkEmissive.emissiveIntensity = 2.40 + pinkWave * 0.45;
+          hopperMats.pinkHotCore.emissiveIntensity = 2.95 + pinkWave * 0.55;
+          hopperMats.pinkSpringMetallic.emissiveIntensity = 1.45 + pinkWave * 0.40;
+          hopperMats.pinkCrystalCore.emissiveIntensity = 2.50 + pinkWave * 0.45;
+          hopperMats.pinkCrystalOuter.emissiveIntensity = 0.62 + pinkWave * 0.24;
+          hopperMats.earPanelMat.emissiveIntensity = 1.95 + pinkWave * 0.35;
+          hopperMats.bootPropulsionMat.emissiveIntensity = 2.65 + pinkWave * 0.55;
         }
         break;
       }
@@ -579,8 +779,8 @@ export class VictorySystem {
           pMesh.rotation.set(0, spinFrac * Math.PI * 8, 0);
           pMesh.position.set(winner.x, 0.1 + Math.sin(t * 14) * 0.04, winner.y);
 
-          if (leftArm) leftArm.rotation.set(-2.2, 0, 0.35);
-          if (rightArm) rightArm.rotation.set(-2.2, 0, -0.35);
+          if (leftArm) leftArm.rotation.set(-2.2, 0, -0.35);
+          if (rightArm) rightArm.rotation.set(-2.2, 0, 0.35);
 
           if (rightLeg) {
             rightLeg.position.set(0.16, 0.44, 0.08);
@@ -654,12 +854,12 @@ export class VictorySystem {
 
         const clampRig = pMesh.userData.clampRig as ClampRigRefs | undefined;
         if (clampRig) {
-          const craneBob = Math.sin(time * 5.0) * 0.12;
-          const segBRotX = 0.14 + Math.sin(time * 5.0) * 0.10;
-          clampRig.cranePivot.rotation.set(0.28 + craneBob, -0.14, 0);
+          const craneBob = Math.sin(time * 5.0) * 0.10;
+          const segBRotX = 0.10 + Math.sin(time * 5.0) * 0.08;
+          clampRig.cranePivot.rotation.set(0.24 + craneBob, -0.04, 0);
           clampRig.segB.rotation.set(segBRotX, 0, 0);
           updateClampCranePistons(clampRig, segBRotX);
-          clampRig.clawHead.rotation.set(-0.22 + Math.sin(time * 6) * 0.14, -0.14, 0.04);
+          clampRig.clawHead.rotation.set(-0.18 + Math.sin(time * 6) * 0.12, -0.06, 0.04);
           const jawSnap = 0.14 + Math.sin(time * 9.5) * 0.24;
           clampRig.leftJaw.rotation.set(0, 0, -jawSnap);
           clampRig.rightJaw.rotation.set(0, 0, jawSnap);

@@ -124,13 +124,13 @@ function animateConfidentVictoryPose(rig: WinningSquadRig, elapsed: number): voi
     clampClaw,
   } = parts;
 
-  const breath = Math.sin(elapsed * 2.1 + phase);
   const pulse = Math.sin(elapsed * 1.65 + phase * 0.7);
   const slowWave = Math.sin(elapsed * 1.2 + phase);
+  const servoTick = Math.pow(Math.max(0, Math.sin(elapsed * 2.1 + phase)), 4) * 0.6;
 
-  // Subtle confident torso breathing (grounded, zero trembling)
+  // Rigid metallic chassis (zero organic chest breathing)
   if (torso) {
-    torso.scale.set(1 - breath * 0.007, 1 + breath * 0.016, 1 - breath * 0.007);
+    torso.scale.set(1, 1, 1);
   }
 
   // Grounded athletic base leg stance per pose
@@ -140,7 +140,7 @@ function animateConfidentVictoryPose(rig: WinningSquadRig, elapsed: number): voi
       if (torso) torso.rotation.set(-0.06, 0.08 + slowWave * 0.02, 0);
       if (head) {
         head.rotation.set(
-          -0.08 + Math.sin(elapsed * 1.4 + phase) * 0.025,
+          -0.08 + servoTick * 0.03,
           -baseYaw * 0.65 - 0.05 + slowWave * 0.04,
           0
         );
@@ -163,7 +163,7 @@ function animateConfidentVictoryPose(rig: WinningSquadRig, elapsed: number): voi
       if (torso) torso.rotation.set(-0.07, slowWave * 0.025, 0);
       if (head) {
         head.rotation.set(
-          -0.05 + breath * 0.02,
+          -0.05 + servoTick * 0.025,
           -baseYaw * 0.7 + Math.sin(elapsed * 0.95 + phase) * 0.05,
           0
         );
@@ -173,8 +173,8 @@ function animateConfidentVictoryPose(rig: WinningSquadRig, elapsed: number): voi
         if (rightArm) rightArm.rotation.set(-Math.PI * 0.80 + pulse * 0.05, 0, 0.24);
         if (aegisKiteShield) aegisKiteShield.rotation.set(0.04, -0.28 + slowWave * 0.03, 0);
       } else {
-        if (leftArm) leftArm.rotation.set(0.10, 0.22, -0.48 - breath * 0.02);
-        if (rightArm) rightArm.rotation.set(0.10, -0.22, 0.48 + breath * 0.02);
+        if (leftArm) leftArm.rotation.set(0.10, 0.22, -0.48 - servoTick * 0.025);
+        if (rightArm) rightArm.rotation.set(0.10, -0.22, 0.48 + servoTick * 0.025);
       }
       if (leftLeg) leftLeg.rotation.set(-0.04, 0, -0.10);
       if (rightLeg) rightLeg.rotation.set(0.04, 0, 0.10);
@@ -216,7 +216,7 @@ function animateConfidentVictoryPose(rig: WinningSquadRig, elapsed: number): voi
       if (torso) torso.rotation.set(-0.05, -turnDir * 0.14, turnDir * 0.03);
       if (head) {
         head.rotation.set(
-          -0.06 + breath * 0.02,
+          -0.06 + servoTick * 0.025,
           -baseYaw - turnDir * 0.06 + slowWave * 0.04,
           0
         );
@@ -234,7 +234,7 @@ function animateConfidentVictoryPose(rig: WinningSquadRig, elapsed: number): voi
       if (torso) torso.rotation.set(-0.04, -0.06 + slowWave * 0.02, 0);
       if (head) {
         head.rotation.set(
-          -0.05 + breath * 0.02,
+          -0.05 + servoTick * 0.025,
           -baseYaw * 0.7 + 0.04,
           0
         );

@@ -20,6 +20,7 @@ import {
   createCharacterLedDiscHalo,
   createCharacterLedOrbHalo,
   createCleanVisorGlassMaterial,
+  createPureBlackVisorScreenMaterial,
 } from './characterMaterials';
 import {
   getCachedExtrude,
@@ -131,20 +132,7 @@ function createVektorMaterials(): VektorPBRMaterials {
   });
 
   const visorTex = getRobotVisorTexture('vektor', 'idle');
-  const visorScreen = new THREE.MeshStandardMaterial({
-    map: visorTex,
-    emissiveMap: visorTex,
-    emissive: 0xffffff,
-    emissiveIntensity: 3.1,
-    color: 0x02040a,
-    roughness: 0.58,
-    metalness: 0.0,
-    side: THREE.DoubleSide,
-    toneMapped: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
+  const visorScreen = createPureBlackVisorScreenMaterial(visorTex, 3.35);
 
   const visorGlass = createCleanVisorGlassMaterial(0x040d1c);
 

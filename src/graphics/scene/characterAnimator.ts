@@ -16,6 +16,10 @@ import {
 } from '../models';
 import { applyHopperSpringLeg, HOPPER_SPRING_HEIGHT } from '../characters/robotShared';
 import {
+  type BastionEnergyMaterials,
+  updateBastionLavaFlow,
+} from '../characters/bastionModel';
+import {
   type ClampEnergyMaterials,
   type ClampRigRefs,
   updateClampCranePistons,
@@ -40,6 +44,30 @@ const ALL_MOUNT_TYPES: readonly MountType[] = [
   'frost_dragon',
   'shadow_panther',
 ];
+
+const HUMAN_SLOT_HEX_STR = [
+  '#38bdf8',
+  '#f87171',
+  '#4ade80',
+  '#facc15',
+  '#c084fc',
+  '#fb923c',
+] as const;
+
+const HUMAN_SLOT_HEX_NUM = HUMAN_SLOT_HEX_STR.map((hex) => parseInt(hex.slice(1), 16));
+const BLUE_TEAM_HEX_STR = '#3b82f6';
+const RED_TEAM_HEX_STR = '#ef4444';
+const BLUE_TEAM_HEX_NUM = 0x3b82f6;
+const RED_TEAM_HEX_NUM = 0xef4444;
+
+const CHARACTER_BODY_COLOR_HEX: Partial<Record<CharacterId, number>> = Object.fromEntries(
+  (Object.keys(CHARACTERS) as CharacterId[]).map((id) => [
+    id,
+    parseInt((CHARACTERS[id]?.bodyColor || '#38bdf8').slice(1), 16),
+  ])
+);
+
+const compareNumericIds = (a: number, b: number): number => a - b;
 
 interface DissolveMaterialEntry {
   mesh: THREE.Mesh;
@@ -219,6 +247,9 @@ export class CharacterAnimator {
       rightLeg?: THREE.Object3D;
     }>
   >();
+
+  private humanSlotNumbers = new Map<number, number>();
+  private humanIdsScratch: number[] = [];
 
   constructor(playersGroup: THREE.Group) {
     this.playersGroup = playersGroup;
@@ -1063,6 +1094,8 @@ export class CharacterAnimator {
       }
     }
     this.vektorAfterimages.clear();
+    this.humanSlotNumbers.clear();
+    this.humanIdsScratch.length = 0;
   }
 
   public resetForRebuild(): void {
@@ -1130,21 +1163,27 @@ export class CharacterAnimator {
     time: number,
     particles: ParticleSystem,
     victory: VictorySystem,
-    shadowsEnabled = true
+    shadowsEnabled = true,
+    cameraPosition?: THREE.Vector3
   ): void {
     const castShadows = shadowsEnabled && isDynamicEntityShadowTheme(theme);
     const isDeathmatchTimeout = Boolean(
       state.deathmatch?.timeOutActive && state.deathmatch.modeVariant !== 'defense'
     );
 
-    const humanSlotNumbers = new Map<number, number>();
-    const sortedHumans = state.players
-      .filter((p) => !p.isAi)
-      .slice()
-      .sort((a, b) => a.id - b.id);
-    for (let hi = 0; hi < sortedHumans.length; hi++) {
-      humanSlotNumbers.set(sortedHumans[hi].id, hi + 1);
+    this.humanSlotNumbers.clear();
+    this.humanIdsScratch.length = 0;
+    for (let i = 0; i < state.players.length; i++) {
+      const p = state.players[i];
+      if (!p.isAi) this.humanIdsScratch.push(p.id);
     }
+    if (this.humanIdsScratch.length > 1) {
+      this.humanIdsScratch.sort(compareNumericIds);
+    }
+    for (let hi = 0; hi < this.humanIdsScratch.length; hi++) {
+      this.humanSlotNumbers.set(this.humanIdsScratch[hi], hi + 1);
+    }
+    const humanSlotNumbers = this.humanSlotNumbers;
 
     for (const player of state.players) {
       let pMesh = this.playerMeshes.get(player.id);
@@ -1158,9 +1197,17 @@ export class CharacterAnimator {
         this.playersGroup.add(pMesh);
         this.playerMeshes.set(player.id, pMesh);
       }
-      if (pMesh.userData.lastCastShadows !== castShadows) {
-        setEntityShadows(pMesh, castShadows);
-        pMesh.userData.lastCastShadows = castShadows;
+
+      const distToCam = cameraPosition
+        ? Math.hypot(player.x - cameraPosition.x, player.y - cameraPosition.z)
+        : 0;
+      const isDistant = cameraPosition ? distToCam > 14.0 : false;
+      const isVeryDistant = cameraPosition ? distToCam > 18.0 : false;
+      const effectiveCastShadows = castShadows && !isVeryDistant;
+
+      if (pMesh.userData.lastCastShadows !== effectiveCastShadows) {
+        setEntityShadows(pMesh, effectiveCastShadows);
+        pMesh.userData.lastCastShadows = effectiveCastShadows;
       }
       this.ensurePlayerCachedParts(pMesh);
 
@@ -1178,6 +1225,14 @@ export class CharacterAnimator {
       const novaRing = parts.novaRing;
       const clampCrane = parts.clampCrane;
       const clampClaw = parts.clampClaw;
+
+      if (isVeryDistant) {
+        if (floating2DHeart) floating2DHeart.visible = false;
+        if (stunStars) stunStars.visible = false;
+        if (turboAura) turboAura.visible = false;
+        if (novaRing) novaRing.visible = false;
+        if (parts.echoSonarWaveGroup) parts.echoSonarWaveGroup.visible = false;
+      }
 
       let mMesh = this.mountMeshes.get(player.id);
       if (mMesh && player.mount && mMesh.userData.mountType !== player.mount) {
@@ -1400,7 +1455,7 @@ export class CharacterAnimator {
           ? player.team === 'blue'
             ? 0x2563eb
             : 0xdc2626
-          : parseInt((CHARACTERS[player.character]?.bodyColor || '#38bdf8').slice(1), 16);
+          : CHARACTER_BODY_COLOR_HEX[player.character] ?? 0x38bdf8;
         if (!teamRing) {
           const ringMat = new THREE.MeshBasicMaterial({
             color: ringColorHex,
@@ -1689,6 +1744,31 @@ export class CharacterAnimator {
         pMesh.userData.prepAimRot = undefined;
       }
 
+      const needsInstantAim = Boolean(
+        isSpecialAimPrep ||
+          isVektorDash ||
+          player.clampThrownFlight ||
+          player.punchedFlight ||
+          (player.punchAnimationTimer && player.punchAnimationTimer > 0) ||
+          (player.clampThrowTimer && player.clampThrowTimer > 0) ||
+          (player.mountAbilityAnimationTimer && player.mountAbilityAnimationTimer > 0)
+      );
+
+      let visualRot = targetRot;
+      if (needsInstantAim || typeof pMesh.userData.visualRotY !== 'number') {
+        visualRot = targetRot;
+      } else {
+        const prevVisualRot = pMesh.userData.visualRotY as number;
+        const rotDiff = Math.atan2(
+          Math.sin(targetRot - prevVisualRot),
+          Math.cos(targetRot - prevVisualRot)
+        );
+        const turnLambda = player.isAi ? 15.0 : 24.0;
+        visualRot =
+          prevVisualRot + rotDiff * (1 - Math.exp(-turnLambda * Math.max(0.001, deltaTime)));
+      }
+      pMesh.userData.visualRotY = visualRot;
+
       const riderHoriz = seatCfg
         ? isMounting
           ? seatCfg.seatWorldZ * Math.min(1.0, (0.55 - player.mountingTimer!) / 0.55)
@@ -1701,22 +1781,22 @@ export class CharacterAnimator {
       if (isVektorPrep) {
         const amp = (0.042 + vektorPrepCharge * 0.088) * (0.35 + 0.65 * vektorPrepEnter);
         const jitter = Math.sin(time * 92) * amp + Math.cos(time * 143) * amp * 0.45;
-        speedTremorX = Math.cos(targetRot) * jitter;
-        speedTremorZ = -Math.sin(targetRot) * jitter;
+        speedTremorX = Math.cos(visualRot) * jitter;
+        speedTremorZ = -Math.sin(visualRot) * jitter;
       } else if (isVektorDash) {
         const dashDecay = Math.min(1, (player.vektorDashTimer || 0) / 0.35);
         const amp = 0.11 * dashDecay;
         const jitter = Math.sin(time * 102) * amp;
-        speedTremorX = Math.cos(targetRot) * jitter;
-        speedTremorZ = -Math.sin(targetRot) * jitter;
+        speedTremorX = Math.cos(visualRot) * jitter;
+        speedTremorZ = -Math.sin(visualRot) * jitter;
       }
 
       pMesh.position.set(
-        player.x + Math.sin(targetRot) * riderHoriz + speedTremorX,
+        player.x + Math.sin(visualRot) * riderHoriz + speedTremorX,
         mountElev,
-        player.y + Math.cos(targetRot) * riderHoriz + speedTremorZ
+        player.y + Math.cos(visualRot) * riderHoriz + speedTremorZ
       );
-      pMesh.rotation.y = targetRot;
+      pMesh.rotation.y = visualRot;
 
       if (player.heartEffectTimer > 0) {
         if (heartOutline) {
@@ -1860,19 +1940,11 @@ export class CharacterAnimator {
           ? Math.max(specialRem > 0 ? specialRem / 1.35 : 0.72, player.specialPrepared ? 0.65 : 0.55)
           : 0;
 
-        const bastionMats = pMesh.userData.bastionEnergyMats as
-          | {
-              magmaOrange: THREE.MeshStandardMaterial;
-              magmaYellow: THREE.MeshStandardMaterial;
-              coreGlass: THREE.MeshPhysicalMaterial;
-            }
-          | undefined;
-        if (bastionMats && (!player.curseEffect || player.curseEffect === 'none')) {
-          const lavaWave = Math.sin(animTime * (isBastionSurge ? 9.5 : 2.6)) * 0.5 + 0.5;
-          const boost = surgeStrength * 1.05 + landPulse * 0.85;
-          bastionMats.magmaOrange.emissiveIntensity = 1.45 + lavaWave * 0.32 + boost;
-          bastionMats.magmaYellow.emissiveIntensity = 1.75 + lavaWave * 0.40 + boost * 1.1;
-          bastionMats.coreGlass.emissiveIntensity = 1.05 + lavaWave * 0.25 + boost * 0.75;
+        const bastionMats = pMesh.userData.bastionEnergyMats as BastionEnergyMaterials | undefined;
+        if (bastionMats) {
+          const isCursed = Boolean(player.curseEffect && player.curseEffect !== 'none');
+          const boost = surgeStrength * 1.15 + landPulse * 0.85;
+          updateBastionLavaFlow(bastionMats, animTime, boost, isCursed);
         }
 
         if (landPulse > 0 && !isRespawnStretch && !player.umbraWarp) {
@@ -2197,9 +2269,13 @@ export class CharacterAnimator {
             applyHopperSpringLeg(rightLeg, 1);
             rightLeg.rotation.set(0, 0, 0);
           }
-          animateCharacterIdleQuirks(player.character, animTime, parts, {
+          const idleMotion = animateCharacterIdleQuirks(player.character, animTime, parts, {
             overrideArms: hasArmOverride,
+            overrideLegs: hasLegOverride,
           });
+          pMesh.position.y = mountElev + idleMotion.offsetY;
+          pMesh.rotation.x = idleMotion.bodyPitchX;
+          pMesh.rotation.z = idleMotion.bodyRollZ;
         }
       } else {
         // Ensure torso/head/accessories reset cleanly when mounted or in special flight/hop/prep overrides
@@ -2368,47 +2444,47 @@ export class CharacterAnimator {
           powerBoost = 1.05;
           if (tProg < 0.28) {
             const wind = tProg / 0.28;
-            craneRotX = 0.72 - wind * 1.04; // wind back to -0.32
-            craneRotY = -0.22 * (1 - wind);
-            segBRotX = -0.28 * wind;
-            clawRotX = -0.35;
+            craneRotX = 0.54 - wind * 0.78; // wind back to -0.24
+            craneRotY = -0.04 * (1 - wind);
+            segBRotX = -0.24 * wind;
+            clawRotX = -0.32;
             jawOpenAngle = -0.14; // keep jaws tightly clamped during wind-up
           } else if (tProg < 0.62) {
             const whip = (tProg - 0.28) / 0.34;
-            craneRotX = -0.32 + whip * 1.44; // whip-slam forward to +1.12
-            craneRotY = -0.26 * whip;
-            segBRotX = -0.28 + whip * 0.62;
-            clawRotX = -0.35 - whip * 0.45;
+            craneRotX = -0.24 + whip * 1.06; // whip-slam forward to +0.82 clear of head
+            craneRotY = -0.05 * whip;
+            segBRotX = -0.24 + whip * 0.40;
+            clawRotX = -0.32 - whip * 0.36;
             jawOpenAngle = -0.14 + whip * 0.58; // snap wide open to hurl
           } else {
             const rec = (tProg - 0.62) / 0.38;
-            craneRotX = 1.12 * (1 - rec); // smooth return to rest
-            craneRotY = -0.26 * (1 - rec);
-            segBRotX = 0.34 * (1 - rec);
-            clawRotX = -0.80 * (1 - rec) + 0.04;
+            craneRotX = 0.82 * (1 - rec); // smooth return to rest
+            craneRotY = -0.05 * (1 - rec);
+            segBRotX = 0.16 * (1 - rec);
+            clawRotX = -0.68 * (1 - rec) + 0.04;
             jawOpenAngle = 0.44 - rec * 0.36;
           }
         } else if (player.clampGrabTimer && player.clampGrabTimer > 0) {
           const gProg = 1.0 - Math.min(1.0, player.clampGrabTimer / 0.32);
           powerBoost = 0.92;
           const strike = Math.sin(Math.min(1, gProg * 1.45) * Math.PI * 0.5);
-          const overshoot = Math.sin(gProg * Math.PI) * 0.18;
-          craneRotX = strike * 0.72 + overshoot;
-          craneRotY = -0.22 * strike;
-          segBRotX = strike * 0.24;
-          clawRotX = 0.04 - strike * 0.62;
+          const overshoot = Math.sin(gProg * Math.PI) * 0.12;
+          craneRotX = strike * 0.54 + overshoot;
+          craneRotY = -0.04 * strike;
+          segBRotX = strike * 0.16;
+          clawRotX = 0.04 - strike * 0.52;
           jawOpenAngle = gProg < 0.48 ? 0.40 : 0.40 - ((gProg - 0.48) / 0.52) * 0.54;
         } else if (player.clampHeldTarget) {
           powerBoost = 0.75;
-          craneRotX = 0.72 + Math.sin(time * 6.0) * 0.025;
-          craneRotY = -0.22;
-          segBRotX = 0.22;
-          clawRotX = -0.58;
+          craneRotX = 0.54 + Math.sin(time * 6.0) * 0.022;
+          craneRotY = -0.04;
+          segBRotX = 0.16;
+          clawRotX = -0.48;
           jawOpenAngle = -0.14;
         } else {
-          craneRotX = Math.sin(time * (player.isMoving ? 10 : 2.6)) * 0.05;
-          craneRotY = Math.sin(time * 2.1) * 0.04;
-          segBRotX = Math.sin(time * 2.2) * 0.04;
+          craneRotX = Math.sin(time * (player.isMoving ? 10 : 2.6)) * 0.045;
+          craneRotY = Math.sin(time * 2.1) * 0.025;
+          segBRotX = Math.sin(time * 2.2) * 0.035;
           clawRotX = 0.04 - segBRotX * 0.7;
         }
 
@@ -2416,12 +2492,12 @@ export class CharacterAnimator {
           rig.cranePivot.rotation.set(craneRotX, craneRotY, 0);
           rig.segB.rotation.set(segBRotX, 0, 0);
           updateClampCranePistons(rig, segBRotX);
-          rig.clawHead.rotation.set(clawRotX, -0.14, 0.04);
+          rig.clawHead.rotation.set(clawRotX, -0.06, 0.04);
           rig.leftJaw.rotation.set(0, 0, -jawOpenAngle);
           rig.rightJaw.rotation.set(0, 0, jawOpenAngle);
         } else {
           if (clampCrane) clampCrane.rotation.set(craneRotX, craneRotY, 0);
-          if (clampClaw) clampClaw.rotation.set(clawRotX, -0.14, 0.04);
+          if (clampClaw) clampClaw.rotation.set(clawRotX, -0.06, 0.04);
         }
 
         const clampMats = pMesh.userData.clampEnergyMats as ClampEnergyMaterials | undefined;
@@ -2437,7 +2513,7 @@ export class CharacterAnimator {
       if (mMesh) {
         mMesh.visible = player.isAlive;
         mMesh.position.set(player.x, extraY + heldLift, player.y);
-        mMesh.rotation.y = targetRot;
+        mMesh.rotation.y = visualRot;
 
         if (isMounting) {
           const mountProgress = Math.min(1.0, (0.55 - player.mountingTimer!) / 0.55);
@@ -2699,22 +2775,19 @@ export class CharacterAnimator {
         player.umbraWarp?.phase !== 'suck' &&
         player.umbraWarp?.phase !== 'emerge'
       ) {
-        const SLOT_HEX_STR = [
-          '#38bdf8',
-          '#f87171',
-          '#4ade80',
-          '#facc15',
-          '#c084fc',
-          '#fb923c',
-        ];
         const slotIdx = Math.max(0, Math.min(5, (humanSlot - 1) % 6));
         const teamHexStr =
           player.team === 'blue'
-            ? '#3b82f6'
+            ? BLUE_TEAM_HEX_STR
             : player.team === 'red'
-            ? '#ef4444'
-            : SLOT_HEX_STR[slotIdx];
-        const coneColorNum = parseInt(teamHexStr.slice(1), 16);
+            ? RED_TEAM_HEX_STR
+            : HUMAN_SLOT_HEX_STR[slotIdx];
+        const coneColorNum =
+          player.team === 'blue'
+            ? BLUE_TEAM_HEX_NUM
+            : player.team === 'red'
+            ? RED_TEAM_HEX_NUM
+            : HUMAN_SLOT_HEX_NUM[slotIdx];
         const label = `P${Math.min(6, humanSlot)}`;
 
         const indicator = this.getOrCreateHumanIndicator(

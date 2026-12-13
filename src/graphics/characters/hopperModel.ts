@@ -13,7 +13,19 @@ import {
   createArticulatedFist,
   finalizeCharacterModel,
 } from './robotShared';
-import { getRobotArmorNormalTexture, getRobotVisorTexture } from '../textureGenerator';
+import { getRobotVisorTexture } from '../textureGenerator';
+import {
+  getCharArmorNormalTex,
+  getCharArmorRoughnessTex,
+  getCharCarbonNormalTex,
+  getCharCarbonRoughnessTex,
+  getCharCrystalNormalTex,
+  getHopperBunnyHubTexture,
+  createCharacterLedDiscHalo,
+  createCharacterLedOrbHalo,
+  createCleanVisorGlassMaterial,
+  createPureBlackVisorScreenMaterial,
+} from './characterMaterials';
 import {
   getCachedHopperArmorPatch,
   getCachedHopperBeveledPlate,
@@ -52,6 +64,7 @@ interface HopperPBRMaterials extends HopperEnergyMaterials {
   silverMetallic: THREE.MeshStandardMaterial;
   graphiteStructural: THREE.MeshStandardMaterial;
   cavityDark: THREE.MeshStandardMaterial;
+  earPodBunnyMat: THREE.MeshStandardMaterial;
   visorScreen: THREE.MeshStandardMaterial;
   visorGlass: THREE.MeshPhysicalMaterial;
 }
@@ -68,9 +81,9 @@ function getHopperEarGridTexture(): THREE.CanvasTexture {
 
   // Rich deep-to-bright luminous magenta-pink energy backdrop for crisp grid legibility
   const bg = ctx.createRadialGradient(size * 0.5, size * 0.40, 16, size * 0.5, size * 0.46, size * 0.72);
-  bg.addColorStop(0, '#ff8ce8');
-  bg.addColorStop(0.32, '#e618aa');
-  bg.addColorStop(0.72, '#8c0468');
+  bg.addColorStop(0, '#ffd4f8');
+  bg.addColorStop(0.26, '#ff3ed2');
+  bg.addColorStop(0.68, '#b80688');
   bg.addColorStop(1, '#3b002c');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, size, size);
@@ -78,13 +91,13 @@ function getHopperEarGridTexture(): THREE.CanvasTexture {
   // Subtle vertical luminous core column
   const colGrad = ctx.createLinearGradient(size * 0.30, 0, size * 0.70, 0);
   colGrad.addColorStop(0, 'rgba(255, 110, 225, 0)');
-  colGrad.addColorStop(0.5, 'rgba(255, 220, 250, 0.38)');
+  colGrad.addColorStop(0.5, 'rgba(255, 240, 254, 0.52)');
   colGrad.addColorStop(1, 'rgba(255, 110, 225, 0)');
   ctx.fillStyle = colGrad;
   ctx.fillRect(0, 0, size, size);
 
   // Crisp glowing tech-grid lattice
-  ctx.strokeStyle = 'rgba(255, 214, 250, 0.88)';
+  ctx.strokeStyle = 'rgba(255, 228, 252, 0.92)';
   ctx.lineWidth = 6;
   const cols = 8;
   const rows = 12;
@@ -104,7 +117,7 @@ function getHopperEarGridTexture(): THREE.CanvasTexture {
   }
 
   // Secondary micro subdivisions for futuristic holographic ear grid
-  ctx.strokeStyle = 'rgba(255, 178, 244, 0.42)';
+  ctx.strokeStyle = 'rgba(255, 192, 248, 0.48)';
   ctx.lineWidth = 2.5;
   for (let i = 0; i < cols; i++) {
     const x = ((i + 0.5) / cols) * size;
@@ -115,7 +128,7 @@ function getHopperEarGridTexture(): THREE.CanvasTexture {
   }
 
   // Glowing white-pink inner border highlight
-  ctx.strokeStyle = 'rgba(255, 225, 252, 0.94)';
+  ctx.strokeStyle = 'rgba(255, 236, 254, 0.96)';
   ctx.lineWidth = 16;
   ctx.strokeRect(8, 8, size - 16, size - 16);
 
@@ -128,156 +141,161 @@ function getHopperEarGridTexture(): THREE.CanvasTexture {
 }
 
 function createHopperMaterials(): HopperPBRMaterials {
-  const normalTex = getRobotArmorNormalTexture();
+  const armorNormal = getCharArmorNormalTex();
+  const armorRough = getCharArmorRoughnessTex();
+  const carbonNormal = getCharCarbonNormalTex();
+  const carbonRough = getCharCarbonRoughnessTex();
+  const crystalNormal = getCharCrystalNormalTex();
   const visorTex = getRobotVisorTexture('hopper', 'idle');
   const earGridTex = getHopperEarGridTexture();
+  const bunnyHubTex = getHopperBunnyHubTexture();
 
   const yellowPrimary = new THREE.MeshPhysicalMaterial({
-    color: 0xe8a308,
-    roughness: 0.30,
-    metalness: 0.22,
-    clearcoat: 0.32,
-    clearcoatRoughness: 0.18,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.11, 0.11),
-    envMapIntensity: 0.78,
+    color: 0xf4ae0e,
+    roughness: 0.25,
+    roughnessMap: armorRough,
+    metalness: 0.24,
+    clearcoat: 0.56,
+    clearcoatRoughness: 0.14,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.18, 0.18),
+    envMapIntensity: 1.08,
   });
 
   const yellowSecondary = new THREE.MeshPhysicalMaterial({
-    color: 0xc27c04,
-    roughness: 0.31,
-    metalness: 0.32,
-    clearcoat: 0.28,
-    clearcoatRoughness: 0.22,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.11, 0.11),
-    envMapIntensity: 0.80,
+    color: 0xc98206,
+    roughness: 0.28,
+    roughnessMap: armorRough,
+    metalness: 0.34,
+    clearcoat: 0.44,
+    clearcoatRoughness: 0.18,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.16, 0.16),
+    envMapIntensity: 1.00,
   });
 
   const whiteMetallic = new THREE.MeshPhysicalMaterial({
-    color: 0xe9eaef,
-    roughness: 0.24,
+    color: 0xf0f2f8,
+    roughness: 0.22,
+    roughnessMap: armorRough,
     metalness: 0.20,
-    clearcoat: 0.40,
-    clearcoatRoughness: 0.18,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.09, 0.09),
-    envMapIntensity: 0.96,
+    clearcoat: 0.58,
+    clearcoatRoughness: 0.14,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.14, 0.14),
+    envMapIntensity: 1.08,
   });
 
   const silverMetallic = new THREE.MeshStandardMaterial({
-    color: 0xb6becb,
-    roughness: 0.20,
-    metalness: 0.84,
-    envMapIntensity: 1.18,
+    color: 0xbcc4d2,
+    roughness: 0.18,
+    metalness: 0.88,
+    envMapIntensity: 1.24,
   });
 
   const graphiteStructural = new THREE.MeshStandardMaterial({
-    color: 0x222431,
+    color: 0x1e212e,
     roughness: 0.44,
-    metalness: 0.62,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.12, 0.12),
-    envMapIntensity: 0.94,
+    roughnessMap: carbonRough,
+    metalness: 0.60,
+    normalMap: carbonNormal,
+    normalScale: new THREE.Vector2(0.22, 0.22),
+    envMapIntensity: 0.96,
   });
 
   const cavityDark = new THREE.MeshStandardMaterial({
-    color: 0x0b0d14,
-    roughness: 0.72,
-    metalness: 0.35,
+    color: 0x090b12,
+    roughness: 0.66,
+    metalness: 0.38,
+    envMapIntensity: 0.55,
   });
 
   const pinkEmissive = new THREE.MeshStandardMaterial({
-    color: 0xff36c4,
-    emissive: 0xff16ae,
-    emissiveIntensity: 1.56,
-    roughness: 0.16,
-    metalness: 0.10,
+    color: 0xff42cf,
+    emissive: 0xff1ab8,
+    emissiveIntensity: 2.18,
+    roughness: 0.14,
+    metalness: 0.08,
     toneMapped: false,
   });
 
   const pinkHotCore = new THREE.MeshStandardMaterial({
-    color: 0xffd8f8,
-    emissive: 0xff4ad2,
-    emissiveIntensity: 2.05,
-    roughness: 0.10,
-    metalness: 0.05,
+    color: 0xffe8fc,
+    emissive: 0xff7ae0,
+    emissiveIntensity: 2.85,
+    roughness: 0.08,
+    metalness: 0.04,
     toneMapped: false,
   });
 
   const pinkSpringMetallic = new THREE.MeshPhysicalMaterial({
-    color: 0xd90b9a,
-    emissive: 0x7c0458,
-    emissiveIntensity: 0.52,
-    roughness: 0.14,
-    metalness: 0.64,
-    clearcoat: 0.86,
-    clearcoatRoughness: 0.10,
-    envMapIntensity: 1.32,
+    color: 0xe610a4,
+    emissive: 0xb4087e,
+    emissiveIntensity: 0.95,
+    roughness: 0.12,
+    metalness: 0.68,
+    clearcoat: 0.92,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 1.38,
   });
 
   const pinkCrystalCore = new THREE.MeshStandardMaterial({
-    color: 0xff28c0,
-    emissive: 0xe60e9e,
-    emissiveIntensity: 1.42,
-    roughness: 0.14,
-    metalness: 0.12,
+    color: 0xff36c8,
+    emissive: 0xf416ad,
+    emissiveIntensity: 2.20,
+    roughness: 0.12,
+    metalness: 0.10,
     toneMapped: false,
   });
 
   const pinkCrystalOuter = new THREE.MeshPhysicalMaterial({
-    color: 0xff52d4,
-    emissive: 0xb00c84,
-    emissiveIntensity: 0.28,
-    roughness: 0.08,
-    metalness: 0.06,
+    color: 0xff6ee0,
+    emissive: 0xc80e96,
+    emissiveIntensity: 0.45,
+    roughness: 0.06,
+    metalness: 0.05,
+    ior: 1.85,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
+    clearcoatRoughness: 0.04,
+    normalMap: crystalNormal,
+    normalScale: new THREE.Vector2(0.55, 0.55),
     transparent: true,
     opacity: 0.72,
-    envMapIntensity: 1.45,
+    envMapIntensity: 1.50,
   });
 
   const earPanelMat = new THREE.MeshStandardMaterial({
     map: earGridTex,
     emissiveMap: earGridTex,
     emissive: 0xffffff,
-    emissiveIntensity: 1.22,
-    roughness: 0.16,
-    metalness: 0.08,
+    emissiveIntensity: 1.95,
+    roughness: 0.14,
+    metalness: 0.06,
+    toneMapped: false,
+  });
+
+  const earPodBunnyMat = new THREE.MeshStandardMaterial({
+    map: bunnyHubTex,
+    emissiveMap: bunnyHubTex,
+    emissive: 0xffffff,
+    emissiveIntensity: 1.65,
+    roughness: 0.18,
+    metalness: 0.10,
     toneMapped: false,
   });
 
   const bootPropulsionMat = new THREE.MeshStandardMaterial({
-    color: 0xff6be0,
-    emissive: 0xff26be,
-    emissiveIntensity: 1.86,
-    roughness: 0.14,
-    metalness: 0.08,
+    color: 0xff7ae6,
+    emissive: 0xff28c4,
+    emissiveIntensity: 2.45,
+    roughness: 0.12,
+    metalness: 0.06,
     toneMapped: false,
   });
 
-  const visorScreen = new THREE.MeshStandardMaterial({
-    map: visorTex,
-    emissiveMap: visorTex,
-    emissive: 0xffffff,
-    emissiveIntensity: 1.50,
-    roughness: 0.16,
-    metalness: 0.14,
-    toneMapped: false,
-  });
+  const visorScreen = createPureBlackVisorScreenMaterial(visorTex, 3.35);
 
-  const visorGlass = new THREE.MeshPhysicalMaterial({
-    color: 0x050812,
-    roughness: 0.06,
-    metalness: 0.08,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
-    transparent: true,
-    opacity: 0.18,
-    depthWrite: false,
-    envMapIntensity: 1.55,
-  });
+  const visorGlass = createCleanVisorGlassMaterial(0x050812);
 
   return {
     yellowPrimary,
@@ -292,6 +310,7 @@ function createHopperMaterials(): HopperPBRMaterials {
     pinkCrystalCore,
     pinkCrystalOuter,
     earPanelMat,
+    earPodBunnyMat,
     bootPropulsionMat,
     visorScreen,
     visorGlass,
@@ -467,13 +486,18 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
         0.038,
         Math.PI * 0.30,
         Math.PI * 0.86,
-        24
+        32
       ),
       mats.pinkEmissive
     )
   );
   head.add(pinkCrownRidge);
   headEx.add(pinkCrownRidge);
+
+  const crownHalo = createCharacterLedOrbHalo(0xff38cc, 0.072, 0.30, 'hopper_crown_halo');
+  crownHalo.position.set(0, 0.305, 0.045);
+  head.add(crownHalo);
+  headEx.add(crownHalo);
 
   const crestFrontClamp = markDetail(
     new THREE.Mesh(
@@ -565,6 +589,18 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
   head.add(rearVentGlow);
   headEx.add(rearVentGlow);
 
+  const rearVentHot = markDetail(
+    new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.007, 0.008), mats.pinkHotCore)
+  );
+  rearVentHot.position.set(0, 0.015, -0.306);
+  head.add(rearVentHot);
+  headEx.add(rearVentHot);
+
+  const rearVentHalo = createCharacterLedDiscHalo(0xff30c4, 0.064, 0.34, 'hopper_rear_head_halo');
+  rearVentHalo.position.set(0, 0.015, -0.312);
+  head.add(rearVentHalo);
+  headEx.add(rearVentHalo);
+
   // Lower chin/jaw guard with twin cheek vents + glowing pink lower-cheek rim lines
   const jawGuard = new THREE.Mesh(
     getCachedHopperArmorPatch('hopper_jaw_guard', {
@@ -577,8 +613,8 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
       thetaEnd: -0.19,
       thickness: 0.021,
       bevelInset: 0.008,
-      segPhi: 22,
-      segTheta: 8,
+      segPhi: 28,
+      segTheta: 12,
     }),
     mats.yellowPrimary
   );
@@ -598,14 +634,41 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
           thetaEnd: -0.45,
           thickness: 0.008,
           bevelInset: 0.001,
-          segPhi: 10,
-          segTheta: 3,
+          segPhi: 14,
+          segTheta: 4,
         }),
         mats.pinkEmissive
       )
     );
     head.add(cheekGlow);
     headEx.add(cheekGlow);
+
+    const cheekHot = markDetail(
+      new THREE.Mesh(
+        getCachedHopperArmorPatch(`hopper_cheek_hot_${s < 0 ? 'L' : 'R'}`, {
+          rx: helmetRX + 0.021,
+          ry: helmetRY + 0.021,
+          rz: helmetRZ + 0.021,
+          phiStart: s < 0 ? -0.72 : 0.29,
+          phiEnd: s < 0 ? -0.29 : 0.72,
+          thetaStart: -0.50,
+          thetaEnd: -0.47,
+          thickness: 0.005,
+          bevelInset: 0.001,
+          segPhi: 12,
+          segTheta: 3,
+        }),
+        mats.pinkHotCore
+      )
+    );
+    head.add(cheekHot);
+    headEx.add(cheekHot);
+
+    const cheekHalo = createCharacterLedDiscHalo(0xff34cc, 0.058, 0.30, `hopper_cheek_halo_${s < 0 ? 'L' : 'R'}`);
+    cheekHalo.position.set(s * 0.132, -0.128, 0.248);
+    cheekHalo.rotation.set(0.38, s * 0.48, 0);
+    head.add(cheekHalo);
+    headEx.add(cheekHalo);
 
     // Subtle dark recessed jaw vent slits
     const jawSlit = markDetail(
@@ -681,18 +744,22 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
     headEx.add(glowRing);
 
     const glowDisc = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.006, 24), mats.pinkEmissive)
+      new THREE.Mesh(new THREE.CircleGeometry(0.048, 32), mats.earPodBunnyMat)
     );
-    glowDisc.rotation.x = Math.PI / 2;
-    glowDisc.position.z = 0.022;
+    glowDisc.position.z = 0.0255;
     pod.add(glowDisc);
     headEx.add(glowDisc);
 
     // Real 3D beveled white-pink mechanical rabbit head silhouette
     const emblem3D = markDetail(new THREE.Mesh(rabbitEmblemGeom, mats.pinkHotCore));
-    emblem3D.position.set(0, -0.003, 0.029);
+    emblem3D.position.set(0, -0.003, 0.030);
     pod.add(emblem3D);
     headEx.add(emblem3D);
+
+    const earPodHalo = createCharacterLedDiscHalo(0xff2ec8, 0.095, 0.38, `hopper_earpod_halo_${s < 0 ? 'L' : 'R'}`);
+    earPodHalo.position.z = 0.036;
+    pod.add(earPodHalo);
+    headEx.add(earPodHalo);
 
     head.add(pod);
   }
@@ -783,6 +850,10 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
     rearEarVent.position.set(0, 0.084, -0.029);
     earPivot.add(rearEarVent);
 
+    const rearEarVentHalo = createCharacterLedDiscHalo(0xff30c6, 0.042, 0.28, `hopper_ear_rear_halo_${s < 0 ? 'L' : 'R'}`);
+    rearEarVentHalo.position.set(0, 0.084, -0.036);
+    earPivot.add(rearEarVentHalo);
+
     // Metallic cross-bridge separating lower slot & upper grid bay
     const midBridge = markDetail(
       new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.020, 0.044), mats.whiteMetallic)
@@ -798,6 +869,14 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
     const lowerPanel = markDetail(new THREE.Mesh(earLowerPanelGeom, mats.earPanelMat));
     lowerPanel.position.set(0, 0.028, 0.004);
     earPivot.add(lowerPanel);
+
+    const upperEarHalo = createCharacterLedDiscHalo(0xff34cc, 0.118, 0.34, `hopper_ear_upper_halo_${s < 0 ? 'L' : 'R'}`);
+    upperEarHalo.position.set(0, 0.285, 0.022);
+    earPivot.add(upperEarHalo);
+
+    const lowerEarHalo = createCharacterLedDiscHalo(0xff34cc, 0.046, 0.30, `hopper_ear_lower_halo_${s < 0 ? 'L' : 'R'}`);
+    lowerEarHalo.position.set(0, 0.084, 0.022);
+    earPivot.add(lowerEarHalo);
 
     // Subtle white inner silver framing pins on ear outer edges
     for (const edgeSign of [-1, 1]) {
@@ -981,6 +1060,11 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
   chestCoreGroup.add(diamondOuterFacet);
   torsoEx.add(diamondOuterFacet);
 
+  const chestDiamondHalo = createCharacterLedOrbHalo(0xff32ca, 0.105, 0.44, 'hopper_chest_diamond_halo');
+  chestDiamondHalo.position.z = 0.032;
+  chestCoreGroup.add(chestDiamondHalo);
+  torsoEx.add(chestDiamondHalo);
+
   torso.add(chestCoreGroup);
 
   // Segmented abdominal center ribs & 3 pairs of glowing pink energy rib vents
@@ -995,25 +1079,54 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
     torsoEx.add(abSeg);
 
     for (const s of [-1, 1]) {
+      const vw = 0.068 - row * 0.008;
       const ventBar = markDetail(
-        new THREE.Mesh(new THREE.BoxGeometry(0.068 - row * 0.008, 0.012, 0.028), mats.pinkEmissive)
+        new THREE.Mesh(new THREE.BoxGeometry(vw, 0.012, 0.028), mats.pinkEmissive)
       );
       ventBar.position.set(s * (0.088 - row * 0.006), ry + 0.008, 0.082 - row * 0.004);
       ventBar.rotation.set(0.08, -s * 0.42, s * 0.30);
       torso.add(ventBar);
       torsoEx.add(ventBar);
+
+      const ventHot = markDetail(
+        new THREE.Mesh(new THREE.BoxGeometry(vw * 0.72, 0.005, 0.008), mats.pinkHotCore)
+      );
+      ventHot.position.set(s * (0.089 - row * 0.006), ry + 0.008, 0.094 - row * 0.004);
+      ventHot.rotation.set(0.08, -s * 0.42, s * 0.30);
+      torso.add(ventHot);
+      torsoEx.add(ventHot);
+
+      const ventHalo = createCharacterLedDiscHalo(0xff2ec4, 0.048, 0.24, `hopper_rib_halo_${row}_${s < 0 ? 'L' : 'R'}`);
+      ventHalo.position.set(s * (0.092 - row * 0.006), ry + 0.008, 0.098 - row * 0.004);
+      ventHalo.rotation.set(0.08, -s * 0.42, s * 0.30);
+      torso.add(ventHalo);
+      torsoEx.add(ventHalo);
     }
   }
 
   // Independent Luminous Pink Waist Belt Ring + White/Silver Clasp + Yellow Hip Tassets
   const waistRing = markDetail(
-    new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.020, 10, 28), mats.pinkEmissive)
+    new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.020, 12, 36), mats.pinkEmissive)
   );
   waistRing.rotation.x = Math.PI / 2;
   waistRing.scale.set(1.06, 0.84, 1.0);
   waistRing.position.set(0, -0.120, 0.004);
   torso.add(waistRing);
   torsoEx.add(waistRing);
+
+  const waistHot = markDetail(
+    new THREE.Mesh(new THREE.TorusGeometry(0.132, 0.007, 10, 36), mats.pinkHotCore)
+  );
+  waistHot.rotation.x = Math.PI / 2;
+  waistHot.scale.set(1.06, 0.84, 1.0);
+  waistHot.position.set(0, -0.120, 0.004);
+  torso.add(waistHot);
+  torsoEx.add(waistHot);
+
+  const waistHalo = createCharacterLedDiscHalo(0xff30c4, 0.085, 0.28, 'hopper_waist_halo');
+  waistHalo.position.set(0, -0.120, 0.122);
+  torso.add(waistHalo);
+  torsoEx.add(waistHalo);
 
   for (const s of [-1, 1]) {
     const beltClasp = markDetail(
@@ -1023,6 +1136,14 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
     beltClasp.rotation.y = s * 0.34;
     torso.add(beltClasp);
     torsoEx.add(beltClasp);
+
+    const claspDot = markDetail(
+      new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.010, 0.008), mats.pinkHotCore)
+    );
+    claspDot.position.set(s * 0.055, -0.120, 0.123);
+    claspDot.rotation.y = s * 0.34;
+    torso.add(claspDot);
+    torsoEx.add(claspDot);
 
     // Sculpted yellow side hip tassets
     const hipTasset = new THREE.Mesh(
@@ -1103,20 +1224,33 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
     backGlow.rotation.z = s * 0.12;
     torso.add(backGlow);
     torsoEx.add(backGlow);
+
+    const backHot = markDetail(
+      new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.034, 0.007), mats.pinkHotCore)
+    );
+    backHot.position.set(s * 0.068, 0.048, -0.138);
+    backHot.rotation.z = s * 0.12;
+    torso.add(backHot);
+    torsoEx.add(backHot);
+
+    const backHalo = createCharacterLedDiscHalo(0xff30c4, 0.058, 0.30, `hopper_back_vent_halo_${s < 0 ? 'L' : 'R'}`);
+    backHalo.position.set(s * 0.068, 0.048, -0.144);
+    torso.add(backHalo);
+    torsoEx.add(backHalo);
   }
 
   // Stylized mechanical rabbit tail pod at lower back
   const tailPodGroup = new THREE.Group();
   tailPodGroup.position.set(0, -0.108, -0.128);
   const tailCollar = markDetail(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.060, 0.024, 16), mats.whiteMetallic)
+    new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.060, 0.024, 24), mats.whiteMetallic)
   );
   tailCollar.rotation.x = Math.PI / 2;
   tailPodGroup.add(tailCollar);
   torsoEx.add(tailCollar);
 
   const tailSphere = markDetail(
-    new THREE.Mesh(new THREE.SphereGeometry(0.062, 16, 12), mats.yellowPrimary)
+    new THREE.Mesh(new THREE.SphereGeometry(0.062, 22, 16), mats.yellowPrimary)
   );
   tailSphere.scale.set(1.0, 0.96, 0.88);
   tailSphere.position.z = -0.026;
@@ -1124,11 +1258,16 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
   torsoEx.add(tailSphere);
 
   const tailPinkGlow = markDetail(
-    new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.008, 8, 20), mats.pinkEmissive)
+    new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.008, 12, 28), mats.pinkEmissive)
   );
   tailPinkGlow.position.z = -0.016;
   tailPodGroup.add(tailPinkGlow);
   torsoEx.add(tailPinkGlow);
+
+  const tailHalo = createCharacterLedOrbHalo(0xff30c4, 0.074, 0.32, 'hopper_tail_halo');
+  tailHalo.position.z = -0.028;
+  tailPodGroup.add(tailHalo);
+  torsoEx.add(tailHalo);
   torso.add(tailPodGroup);
 
   // ============================================================================
@@ -1177,18 +1316,24 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
     ex.add(whiteLowerCuff);
 
     const pinkUnderRing = markDetail(
-      new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.011, 10, 24), mats.pinkEmissive)
+      new THREE.Mesh(new THREE.TorusGeometry(0.088, 0.011, 12, 32), mats.pinkEmissive)
     );
     pinkUnderRing.rotation.x = Math.PI / 2;
     pinkUnderRing.position.y = -0.004;
     pauldronGroup.add(pinkUnderRing);
     ex.add(pinkUnderRing);
 
+    const shoulderHalo = createCharacterLedDiscHalo(0xff2ec6, 0.115, 0.36, `hopper_shoulder_halo_${side}`);
+    shoulderHalo.rotation.x = Math.PI / 2;
+    shoulderHalo.position.y = -0.010;
+    pauldronGroup.add(shoulderHalo);
+    ex.add(shoulderHalo);
+
     arm.add(pauldronGroup);
 
     // Upper arm graphite shaft & dual actuator tubes
     const upperArm = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.038, 0.036, 0.085, 14),
+      new THREE.CylinderGeometry(0.038, 0.036, 0.085, 18),
       mats.graphiteStructural
     );
     upperArm.position.set(ix, -0.072, 0);
@@ -1196,7 +1341,7 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
 
     // Rotary elbow joint drum & silver cap
     const elbowDrum = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.074, 14), mats.graphiteStructural)
+      new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.074, 18), mats.graphiteStructural)
     );
     elbowDrum.rotation.z = Math.PI / 2;
     elbowDrum.position.set(ix, -0.118, 0);
@@ -1204,7 +1349,7 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
     ex.add(elbowDrum);
 
     const elbowCap = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.082, 12), mats.silverMetallic)
+      new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.082, 16), mats.silverMetallic)
     );
     elbowCap.rotation.z = Math.PI / 2;
     elbowCap.position.set(ix, -0.118, 0);
@@ -1216,7 +1361,7 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
     forearmGroup.position.set(ix, -0.195, 0);
 
     const upperForearmTrim = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.062, 0.024, 16), mats.whiteMetallic)
+      new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.062, 0.024, 22), mats.whiteMetallic)
     );
     upperForearmTrim.position.y = 0.046;
     forearmGroup.add(upperForearmTrim);
@@ -1232,7 +1377,7 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
           [0.065, 0.040],
           [0.01, 0.040],
         ],
-        18
+        28
       ),
       mats.yellowPrimary
     );
@@ -1246,17 +1391,43 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
     forearmGroup.add(dorsalFin);
     ex.add(dorsalFin);
 
+    const dorsalFinHot = markDetail(
+      new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.042, 0.012), mats.pinkHotCore)
+    );
+    dorsalFinHot.position.set(sign * 0.078, 0.008, 0);
+    forearmGroup.add(dorsalFinHot);
+    ex.add(dorsalFinHot);
+
+    const dorsalFinHalo = createCharacterLedDiscHalo(0xff30c4, 0.056, 0.30, `hopper_forearm_fin_halo_${side}`);
+    dorsalFinHalo.rotation.y = Math.PI / 2;
+    dorsalFinHalo.position.set(sign * 0.084, 0.008, 0);
+    forearmGroup.add(dorsalFinHalo);
+    ex.add(dorsalFinHalo);
+
     // Prominent glowing pink circular wrist energy ring + white flange
     const wristPinkRing = markDetail(
-      new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.012, 10, 24), mats.pinkEmissive)
+      new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.012, 12, 32), mats.pinkEmissive)
     );
     wristPinkRing.rotation.x = Math.PI / 2;
     wristPinkRing.position.y = -0.054;
     forearmGroup.add(wristPinkRing);
     ex.add(wristPinkRing);
 
+    const wristHotRing = markDetail(
+      new THREE.Mesh(new THREE.TorusGeometry(0.071, 0.005, 10, 32), mats.pinkHotCore)
+    );
+    wristHotRing.rotation.x = Math.PI / 2;
+    wristHotRing.position.y = -0.054;
+    forearmGroup.add(wristHotRing);
+    ex.add(wristHotRing);
+
+    const wristHalo = createCharacterLedOrbHalo(0xff30c4, 0.095, 0.36, `hopper_wrist_halo_${side}`);
+    wristHalo.position.y = -0.054;
+    forearmGroup.add(wristHalo);
+    ex.add(wristHalo);
+
     const wristWhiteRing = markDetail(
-      new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.008, 8, 22), mats.whiteMetallic)
+      new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.008, 10, 28), mats.whiteMetallic)
     );
     wristWhiteRing.rotation.x = Math.PI / 2;
     wristWhiteRing.position.y = -0.067;
@@ -1293,8 +1464,8 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
     0.0132,
     HOPPER_SPRING_HEIGHT,
     3.5,
-    12,
-    88
+    16,
+    112
   );
 
   const buildHopperLeg = (side: 'left' | 'right'): LimbAssembly => {
@@ -1416,6 +1587,11 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
     leg.add(springMesh);
     ex.add(springMesh);
 
+    const springHalo = createCharacterLedOrbHalo(0xff2ec6, 0.098, 0.28, `hopper_spring_halo_${side}`);
+    springHalo.position.set(0, HOPPER_SPRING_TOP_Y - HOPPER_SPRING_HEIGHT * 0.5, 0);
+    leg.add(springHalo);
+    ex.add(springHalo);
+
     // Lower Leg & Grounded Shock-Absorbing Boot Assembly (moves in lockstep with spring compression!)
     const lowerLeg = new THREE.Group();
     lowerLeg.name = side === 'left' ? 'leftLowerLeg' : 'rightLowerLeg';
@@ -1423,7 +1599,7 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
 
     // Chrome inner telescopic piston rod extending up inside the upper damper tube
     const pistonInner = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.088, 12), mats.silverMetallic),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.088, 16), mats.silverMetallic),
       side === 'left' ? 'leftPistonLower' : 'rightPistonLower'
     );
     pistonInner.position.set(0, -0.214, 0);
@@ -1432,7 +1608,7 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
 
     // Lower white/graphite spring receiver collar
     const lowerSpringCup = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.078, 0.022, 20), mats.whiteMetallic)
+      new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.078, 0.022, 26), mats.whiteMetallic)
     );
     lowerSpringCup.position.set(0, -0.256, 0);
     lowerLeg.add(lowerSpringCup);
@@ -1444,7 +1620,7 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
     anklePod.rotation.y = sign > 0 ? Math.PI / 2 : -Math.PI / 2;
 
     const podOuter = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.048, 0.022, 18), mats.whiteMetallic)
+      new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.048, 0.022, 24), mats.whiteMetallic)
     );
     podOuter.rotation.x = Math.PI / 2;
     anklePod.add(podOuter);
@@ -1452,7 +1628,7 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
 
     const podInnerRing = markDetail(
       new THREE.Mesh(
-        getCachedHopperRing('hopper_ankle_pod_ring', 0.022, 0.034, 0.008, 0.002, 20),
+        getCachedHopperRing('hopper_ankle_pod_ring', 0.022, 0.034, 0.008, 0.002, 26),
         mats.graphiteStructural
       )
     );
@@ -1461,12 +1637,17 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
     ex.add(podInnerRing);
 
     const podGlow = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.008, 18), mats.pinkEmissive)
+      new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.008, 24), mats.pinkEmissive)
     );
     podGlow.rotation.x = Math.PI / 2;
     podGlow.position.z = 0.013;
     anklePod.add(podGlow);
     ex.add(podGlow);
+
+    const podHalo = createCharacterLedDiscHalo(0xff30c4, 0.056, 0.34, `hopper_ankle_halo_${side}`);
+    podHalo.position.z = 0.022;
+    anklePod.add(podHalo);
+    ex.add(podHalo);
     lowerLeg.add(anklePod);
 
     // Heavy Shock-Absorbing Boot (sole bottom strictly at local y = -0.340!)
@@ -1557,6 +1738,18 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
     boot.add(frontPropulsionGlow);
     ex.add(frontPropulsionGlow);
 
+    const frontPropHot = markDetail(
+      new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.008, 0.008), mats.pinkHotCore)
+    );
+    frontPropHot.position.set(0, -0.305, 0.184);
+    boot.add(frontPropHot);
+    ex.add(frontPropHot);
+
+    const frontPropHalo = createCharacterLedDiscHalo(0xff34cc, 0.105, 0.42, `hopper_toe_halo_${side}`);
+    frontPropHalo.position.set(0, -0.305, 0.192);
+    boot.add(frontPropHalo);
+    ex.add(frontPropHalo);
+
     // Rear heel thruster vent & glowing pink slot
     const rearHeelCap = markDetail(
       new THREE.Mesh(new THREE.BoxGeometry(0.128, 0.034, 0.036), mats.yellowSecondary)
@@ -1571,6 +1764,11 @@ export function buildHopperModel(charDef: CharacterDef): THREE.Group {
     rearHeelGlow.position.set(0, -0.298, -0.090);
     boot.add(rearHeelGlow);
     ex.add(rearHeelGlow);
+
+    const rearHeelHalo = createCharacterLedDiscHalo(0xff30c4, 0.068, 0.30, `hopper_heel_halo_${side}`);
+    rearHeelHalo.position.set(0, -0.298, -0.100);
+    boot.add(rearHeelHalo);
+    ex.add(rearHeelHalo);
 
     lowerLeg.add(boot);
     leg.add(lowerLeg);

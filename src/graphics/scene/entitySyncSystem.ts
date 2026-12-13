@@ -60,17 +60,15 @@ const SPECIAL_FLAME_THEMES: readonly string[] = [
 
 interface FlamePartEntry {
   mesh: THREE.Mesh;
-  mat?: THREE.Material;
   opaqueMat?: THREE.Material;
   transMat?: THREE.Material;
+  baseOpacity: number;
   isCore: boolean;
   isSpark: boolean;
   isShell: boolean;
   isRing: boolean;
   isTooth: boolean;
   isInnerTube: boolean;
-  isAura: boolean;
-  isFloorGlow: boolean;
 }
 
 interface WarmupToken {
@@ -101,6 +99,8 @@ export interface EntitySyncGroups {
   mountEffectsGroup: THREE.Group;
   defenseTowersGroup?: THREE.Group;
 }
+
+const DEFENSE_TEAMS: readonly ('blue' | 'red')[] = ['blue', 'red'];
 
 export class EntitySyncSystem {
   private groups: EntitySyncGroups;
@@ -222,24 +222,22 @@ export class EntitySyncSystem {
         const isAura = m.name === 'flameAura';
         const isFloorGlow = m.name === 'floorGlow';
         const baseMat = m.material as THREE.Material | undefined;
-        let finalMat = baseMat;
         let opaqueMat: THREE.Material | undefined;
         let transMat: THREE.Material | undefined;
+        const baseOpacity = isAura ? 0.42 : isFloorGlow ? 0.55 : 1.0;
         if (baseMat) {
+          opaqueMat = baseMat;
           if (isAura) {
             if (!auraMatClone) {
               auraMatClone = baseMat.clone();
             }
-            m.material = auraMatClone;
-            finalMat = auraMatClone;
+            transMat = auraMatClone;
           } else if (isFloorGlow) {
             if (!floorGlowMatClone) {
               floorGlowMatClone = baseMat.clone();
             }
-            m.material = floorGlowMatClone;
-            finalMat = floorGlowMatClone;
+            transMat = floorGlowMatClone;
           } else {
-            opaqueMat = baseMat;
             transMat = matTwinMap.get(baseMat);
             if (!transMat) {
               transMat = baseMat.clone();
@@ -251,17 +249,15 @@ export class EntitySyncSystem {
         }
         parts.push({
           mesh: m,
-          mat: finalMat,
           opaqueMat,
           transMat,
+          baseOpacity,
           isCore: m.name === 'flameCore',
           isSpark: m.name === 'sparkNucleus',
           isShell: m.name === 'blastShell',
           isRing: m.name === 'energyRing',
           isTooth: m.name === 'tooth',
           isInnerTube: m.name === 'innerTube',
-          isAura,
-          isFloorGlow,
         });
       }
     });
@@ -1208,19 +1204,13 @@ export class EntitySyncSystem {
           const isFading = opacity < 0.995;
           for (let pIdx = 0; pIdx < parts.length; pIdx++) {
             const p = parts[pIdx];
-            if (p.mat) {
-              if (p.isAura) {
-                p.mat.opacity = opacity * 0.42;
-              } else if (p.isFloorGlow) {
-                p.mat.opacity = opacity * 0.55;
-              } else if (p.opaqueMat && p.transMat) {
-                const desiredMat = isFading ? p.transMat : p.opaqueMat;
-                if (p.mesh.material !== desiredMat) {
-                  p.mesh.material = desiredMat;
-                }
-                if (isFading) {
-                  p.transMat.opacity = opacity;
-                }
+            if (p.opaqueMat && p.transMat) {
+              const desiredMat = isFading ? p.transMat : p.opaqueMat;
+              if (p.mesh.material !== desiredMat) {
+                p.mesh.material = desiredMat;
+              }
+              if (isFading) {
+                p.transMat.opacity = opacity * p.baseOpacity;
               }
             }
             if (p.isCore) {
@@ -2075,9 +2065,8 @@ export class EntitySyncSystem {
     const parentGroup = this.groups.defenseTowersGroup || this.groups.itemsGroup;
     const cols = state.grid[0]?.length || 30;
     const rows = state.grid.length || 15;
-    const teams: Array<'blue' | 'red'> = ['blue', 'red'];
-    for (let i = 0; i < teams.length; i++) {
-      const team = teams[i];
+    for (let i = 0; i < DEFENSE_TEAMS.length; i++) {
+      const team = DEFENSE_TEAMS[i];
       const tower = defense.towers[team];
       if (!tower) continue;
 

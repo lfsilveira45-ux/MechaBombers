@@ -159,6 +159,15 @@ export function createLavaHazardMesh(): THREE.Group {
   });
   group.add(blisterGroup);
 
+  pool.matrixAutoUpdate = false;
+  pool.updateMatrix();
+  coreDisc.matrixAutoUpdate = false;
+  coreDisc.updateMatrix();
+  heatRing.matrixAutoUpdate = false;
+  heatRing.updateMatrix();
+  blisterGroup.matrixAutoUpdate = false;
+  blisterGroup.updateMatrix();
+
   return group;
 }
 
@@ -295,6 +304,17 @@ export function createShockHazardMesh(): THREE.Group {
   sparkGroup.userData.needlesMeta = needles.meta;
   group.add(sparkGroup);
 
+  groundLines.matrixAutoUpdate = false;
+  groundLines.updateMatrix();
+  lightningGroup.matrixAutoUpdate = false;
+  lightningGroup.updateMatrix();
+  sparkGroup.matrixAutoUpdate = false;
+  sparkGroup.updateMatrix();
+  diamonds.mesh.matrixAutoUpdate = false;
+  diamonds.mesh.updateMatrix();
+  needles.mesh.matrixAutoUpdate = false;
+  needles.mesh.updateMatrix();
+
   return group;
 }
 
@@ -375,14 +395,20 @@ export function createConnectedLaserTrailMesh(): THREE.Group {
 
   const outerCyl = new THREE.Mesh(connectedTrailOuterGeom, outerMat);
   outerCyl.rotation.x = Math.PI / 2;
+  outerCyl.matrixAutoUpdate = false;
+  outerCyl.updateMatrix();
   beamBody.add(outerCyl);
 
   const midCyl = new THREE.Mesh(connectedTrailMidGeom, midMat);
   midCyl.rotation.x = Math.PI / 2;
+  midCyl.matrixAutoUpdate = false;
+  midCyl.updateMatrix();
   beamBody.add(midCyl);
 
   const coreCyl = new THREE.Mesh(connectedTrailCoreGeom, coreMat);
   coreCyl.rotation.x = Math.PI / 2;
+  coreCyl.matrixAutoUpdate = false;
+  coreCyl.updateMatrix();
   beamBody.add(coreCyl);
 
   group.add(beamBody);
@@ -396,15 +422,25 @@ export function createConnectedLaserTrailMesh(): THREE.Group {
   const startCap = new THREE.Group();
   startCap.name = 'startCap';
   startCap.position.y = 0.56;
-  startCap.add(new THREE.Mesh(connectedTrailCapOuterGeom, outerMat));
-  startCap.add(new THREE.Mesh(connectedTrailCapInnerGeom, midMat));
+  const sCapOuter = new THREE.Mesh(connectedTrailCapOuterGeom, outerMat);
+  sCapOuter.matrixAutoUpdate = false;
+  sCapOuter.updateMatrix();
+  const sCapInner = new THREE.Mesh(connectedTrailCapInnerGeom, midMat);
+  sCapInner.matrixAutoUpdate = false;
+  sCapInner.updateMatrix();
+  startCap.add(sCapOuter, sCapInner);
   group.add(startCap);
 
   const endCap = new THREE.Group();
   endCap.name = 'endCap';
   endCap.position.y = 0.56;
-  endCap.add(new THREE.Mesh(connectedTrailCapOuterGeom, outerMat));
-  endCap.add(new THREE.Mesh(connectedTrailCapInnerGeom, midMat));
+  const eCapOuter = new THREE.Mesh(connectedTrailCapOuterGeom, outerMat);
+  eCapOuter.matrixAutoUpdate = false;
+  eCapOuter.updateMatrix();
+  const eCapInner = new THREE.Mesh(connectedTrailCapInnerGeom, midMat);
+  eCapInner.matrixAutoUpdate = false;
+  eCapInner.updateMatrix();
+  endCap.add(eCapOuter, eCapInner);
   group.add(endCap);
 
   const orbInst = new THREE.InstancedMesh(connectedTrailOrbGeom, orbMat, TRAIL_ORB_COUNT);
@@ -431,6 +467,8 @@ export function createConnectedLaserTrailMesh(): THREE.Group {
   }
   orbInst.instanceMatrix.needsUpdate = true;
   if (orbInst.instanceColor) orbInst.instanceColor.needsUpdate = true;
+  orbInst.matrixAutoUpdate = false;
+  orbInst.updateMatrix();
   group.add(orbInst);
 
   group.userData.trailParts = {
@@ -460,15 +498,21 @@ export function createLaserHazardMesh(): THREE.Group {
   const beam = new THREE.Mesh(laserBeamGeom, laserBeamMat);
   beam.position.y = 0.58;
   beam.name = 'laserBeam';
+  beam.matrixAutoUpdate = false;
+  beam.updateMatrix();
   group.add(beam);
 
   const core = new THREE.Mesh(laserCoreGeom, laserCoreMat);
   core.position.y = 0.58;
+  core.matrixAutoUpdate = false;
+  core.updateMatrix();
   group.add(core);
 
   const floorGlow = new THREE.Mesh(laserFloorGeom, laserFloorMat);
   floorGlow.rotation.x = -Math.PI / 2;
   floorGlow.position.y = 0.02;
+  floorGlow.matrixAutoUpdate = false;
+  floorGlow.updateMatrix();
   group.add(floorGlow);
 
   return group;
@@ -670,6 +714,18 @@ function buildNovaMissileTemplate(): THREE.Group {
 
   group.add(reticleGroup);
 
+  group.traverse((obj) => {
+    if (
+      obj !== group &&
+      obj !== missileBody &&
+      obj !== plumeGroup &&
+      obj !== reticleGroup
+    ) {
+      obj.matrixAutoUpdate = false;
+      obj.updateMatrix();
+    }
+  });
+
   return group;
 }
 
@@ -794,6 +850,15 @@ export function createVolcanoLavaShotMesh(): THREE.Group {
   const innerDot = new THREE.Mesh(volcanoShotWarningCoreGeom, volcanoShotWarningMat);
   innerDot.rotation.x = -Math.PI / 2;
   warningGroup.add(innerDot);
+
+  moltenGlob.matrixAutoUpdate = false;
+  moltenGlob.updateMatrix();
+  corona.matrixAutoUpdate = false;
+  corona.updateMatrix();
+  outerRing.matrixAutoUpdate = false;
+  outerRing.updateMatrix();
+  innerDot.matrixAutoUpdate = false;
+  innerDot.updateMatrix();
 
   root.add(warningGroup);
   return root;

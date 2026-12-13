@@ -47,12 +47,13 @@ export function getCachedNovaArmorPatch(
       thetaEnd,
       thickness,
       bevelInset = 0.008,
-      segPhi = 20,
-      segTheta = 12,
+      segPhi = 30,
+      segTheta = 16,
     } = opts;
 
     const geom = new THREE.BufferGeometry();
     const positions: number[] = [];
+    const uvs: number[] = [];
     const indices: number[] = [];
 
     const phiSpan = Math.abs(phiEnd - phiStart);
@@ -94,6 +95,7 @@ export function getCachedNovaArmorPatch(
           const y = (ry + offset) * sinT;
           const z = (rz + offset) * cosT * cosP;
           positions.push(x, y, z);
+          uvs.push(vp, vt);
         }
       }
 
@@ -144,6 +146,7 @@ export function getCachedNovaArmorPatch(
     }
 
     geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geom.setIndex(indices);
     geom.computeVertexNormals();
     return geom;
@@ -157,8 +160,8 @@ export function getCachedNovaVisorLens(
   rz: number,
   height: number,
   angleSpan: number,
-  segX = 32,
-  segY = 18
+  segX = 40,
+  segY = 24
 ): THREE.BufferGeometry {
   return createOrGetNovaGeom(key, () => {
     const geom = new THREE.BufferGeometry();
@@ -208,7 +211,7 @@ export function getCachedNovaBeveledPlate(
   depth: number,
   bevelThickness = 0.008,
   bevelSize = 0.008,
-  bevelSegments = 2,
+  bevelSegments = 3,
   mirrorX = false,
   centerGeom = true
 ): THREE.BufferGeometry {
@@ -227,8 +230,8 @@ export function getCachedNovaBeveledPlate(
       bevelEnabled: bevelSize > 0,
       bevelThickness,
       bevelSize,
-      bevelSegments,
-      curveSegments: 10,
+      bevelSegments: Math.max(bevelSegments, 3),
+      curveSegments: 16,
     });
     if (centerGeom) {
       geom.center();
@@ -246,7 +249,7 @@ export function getCachedNovaRing(
   outerRadius: number,
   depth: number,
   bevel = 0.004,
-  segments = 28
+  segments = 40
 ): THREE.BufferGeometry {
   return createOrGetNovaGeom(key, () => {
     const shape = new THREE.Shape();
@@ -260,8 +263,8 @@ export function getCachedNovaRing(
       bevelEnabled: bevel > 0,
       bevelThickness: bevel,
       bevelSize: bevel,
-      bevelSegments: 2,
-      curveSegments: segments,
+      bevelSegments: 3,
+      curveSegments: Math.max(segments, 40),
     });
     geom.center();
     geom.computeVertexNormals();
@@ -272,11 +275,11 @@ export function getCachedNovaRing(
 export function getCachedNovaLathe(
   key: string,
   profile: Array<[number, number]>,
-  segments = 22
+  segments = 34
 ): THREE.BufferGeometry {
   return createOrGetNovaGeom(key, () => {
     const pts = profile.map(([r, y]) => new THREE.Vector2(r, y));
-    const geom = new THREE.LatheGeometry(pts, segments);
+    const geom = new THREE.LatheGeometry(pts, Math.max(segments, 34));
     geom.computeVertexNormals();
     return geom;
   });
@@ -315,12 +318,17 @@ export function getCachedNovaDiamondCrystal(
       5, 2, 3,
       5, 3, 0,
     ];
-    const nonIndexed = new THREE.BufferGeometry();
     geom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
     geom.setIndex(indices);
     const flat = geom.toNonIndexed();
+    const pos = flat.getAttribute('position');
+    const uvs = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) {
+      uvs[i * 2] = 0.5 + 0.5 * (pos.getX(i) / Math.max(0.001, halfW));
+      uvs[i * 2 + 1] = 0.5 + 0.5 * (pos.getY(i) / Math.max(0.001, halfH));
+    }
+    flat.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     flat.computeVertexNormals();
-    nonIndexed.dispose();
     geom.dispose();
     return flat;
   });
@@ -363,8 +371,8 @@ export function getCachedNovaAntennaBlade(
       bevelEnabled: true,
       bevelThickness: 0.011,
       bevelSize: 0.009,
-      bevelSegments: 2,
-      curveSegments: 4,
+      bevelSegments: 3,
+      curveSegments: 8,
     });
     geom.translate(0, 0, -0.010);
     geom.computeVertexNormals();
@@ -384,9 +392,10 @@ export function getCachedNovaVisorBrow(
   thickness = 0.022
 ): THREE.BufferGeometry {
   return createOrGetNovaGeom(key, () => {
-    const segs = 28;
+    const segs = 40;
     const geom = new THREE.BufferGeometry();
     const positions: number[] = [];
+    const uvs: number[] = [];
     const indices: number[] = [];
     const halfSpan = angleSpan * 0.5;
 
@@ -413,6 +422,7 @@ export function getCachedNovaVisorBrow(
       positions.push(xFront, yTop - 0.006, zFront);
       positions.push(xFront, yBot - 0.004, zFront);
       positions.push(xBack, yBot, zBack);
+      uvs.push(u, 1.0, u, 0.5, u, 0.0, u, 0.5);
     }
 
     for (let i = 0; i < segs; i++) {
@@ -431,6 +441,7 @@ export function getCachedNovaVisorBrow(
     indices.push(last + 0, last + 1, last + 2, last + 0, last + 2, last + 3);
 
     geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geom.setIndex(indices);
     geom.computeVertexNormals();
     return geom;

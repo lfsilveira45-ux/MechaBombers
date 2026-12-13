@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
+import { OutputFxaaShader, syncOutputFxaaPass } from './outputFxaaShader';
 import { PostProcessingQuality } from '../game/types';
 
 export interface BlackHoleLensingSource {
@@ -147,7 +147,7 @@ export class BlackHoleLensingPipeline {
   private renderPass: RenderPass;
   private lensingPass: ShaderPass;
   private outputPass: OutputPass;
-  private fxaaPass: ShaderPass;
+  private outputFxaaPass: ShaderPass;
   private fgDepthTarget: THREE.WebGLRenderTarget;
   private readonly depthOnlyMaterial = new THREE.MeshBasicMaterial({ colorWrite: false });
   private width: number;
@@ -204,14 +204,16 @@ export class BlackHoleLensingPipeline {
     this.lensingPass.uniforms.uDispersion.value = quality === 'high' ? 1.0 : 0.0;
     this.lensingPass.uniforms.uDilationTaps.value = quality === 'high' ? 1.0 : 0.0;
     this.outputPass = new OutputPass();
-    this.fxaaPass = new ShaderPass(FXAAShader);
-    this.fxaaPass.enabled = fxaaEnabled;
-    this.fxaaPass.material.uniforms.resolution.value.set(1 / rtW, 1 / rtH);
+    this.outputPass.enabled = !fxaaEnabled;
+    this.outputFxaaPass = new ShaderPass(OutputFxaaShader);
+    this.outputFxaaPass.enabled = fxaaEnabled;
+    this.outputFxaaPass.material.uniforms.resolution.value.set(1 / rtW, 1 / rtH);
+    syncOutputFxaaPass(this.outputFxaaPass, renderer);
 
     this.composer.addPass(this.renderPass);
     this.composer.addPass(this.lensingPass);
     this.composer.addPass(this.outputPass);
-    this.composer.addPass(this.fxaaPass);
+    this.composer.addPass(this.outputFxaaPass);
 
     const maskScale = quality === 'high' ? 0.4 : 0.3;
     const mw = Math.max(192, Math.floor(this.width * maskScale));
@@ -238,7 +240,8 @@ export class BlackHoleLensingPipeline {
   public setFxaaEnabled(enabled: boolean): void {
     if (this.fxaaEnabled === enabled) return;
     this.fxaaEnabled = enabled;
-    this.fxaaPass.enabled = enabled;
+    this.outputPass.enabled = !enabled;
+    this.outputFxaaPass.enabled = enabled;
   }
 
   public setQuality(quality: PostProcessingQuality): void {
@@ -282,7 +285,7 @@ export class BlackHoleLensingPipeline {
 
     const effW = Math.max(1, Math.round(w * pr));
     const effH = Math.max(1, Math.round(h * pr));
-    this.fxaaPass.material.uniforms.resolution.value.set(1 / effW, 1 / effH);
+    this.outputFxaaPass.material.uniforms.resolution.value.set(1 / effW, 1 / effH);
 
     if (sizeChanged) {
       this.updateMaskTargetSize();
@@ -362,9 +365,22 @@ export class BlackHoleLensingPipeline {
       this.lensingPass.uniforms.uActive.value = 0.0;
     }
 
-    // 3. Render scene -> Gravitational Lensing ShaderPass -> ACESFilmic OutputPass -> optional FXAA
-    this.composer.render();
-    const postCalls = 2 + (this.fxaaPass.enabled ? 1 : 0);
+    if (this.outputFxaaPass.enabled) {
+      syncOutputFxaaPass(this.outputFxaaPass, renderer);
+    }
+
+    // 3. Render scene -> Gravitational Lensing ShaderPass -> ACESFilmic OutputPass / Fused OutputFXAA
+    // Foreground mask render already updated scene world matrices when maskCalls > 0
+    const prevWorldAuto = scene.matrixWorldAutoUpdate;
+    if (maskCalls > 0) {
+      scene.matrixWorldAutoUpdate = false;
+    }
+    try {
+      this.composer.render();
+    } finally {
+      scene.matrixWorldAutoUpdate = prevWorldAuto;
+    }
+    const postCalls = 2;
     return {
       passes: (maskCalls > 0 ? 1 : 0) + 1 + postCalls,
       maskCalls,
@@ -376,7 +392,7 @@ export class BlackHoleLensingPipeline {
     this.renderPass.dispose();
     this.lensingPass.dispose();
     this.outputPass.dispose();
-    this.fxaaPass.dispose();
+    this.outputFxaaPass.dispose();
     this.composer.dispose();
     this.depthOnlyMaterial.dispose();
     this.fgDepthTarget.depthTexture?.dispose();

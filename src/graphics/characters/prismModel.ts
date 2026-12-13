@@ -33,6 +33,7 @@ import {
   createCharacterLedDiscHalo,
   createCharacterLedOrbHalo,
   createCleanVisorGlassMaterial,
+  createPureBlackVisorScreenMaterial,
 } from './characterMaterials';
 
 function markDetail(obj: THREE.Object3D, name?: string): THREE.Object3D {
@@ -194,16 +195,7 @@ function createPrismMaterials(): PrismPBRMaterials {
     envMapIntensity: 1.26,
   });
 
-  const visorScreen = new THREE.MeshStandardMaterial({
-    color: 0x03060e,
-    map: visorTex,
-    emissive: 0xffffff,
-    emissiveMap: visorTex,
-    emissiveIntensity: 2.25,
-    roughness: 0.12,
-    metalness: 0.06,
-    toneMapped: false,
-  });
+  const visorScreen = createPureBlackVisorScreenMaterial(visorTex, 3.30);
 
   const visorGlass = createCleanVisorGlassMaterial(0x050712);
 

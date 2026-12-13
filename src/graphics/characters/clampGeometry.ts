@@ -47,12 +47,13 @@ export function getCachedClampArmorPatch(
       thetaEnd,
       thickness,
       bevelInset = 0.008,
-      segPhi = 20,
-      segTheta = 12,
+      segPhi = 30,
+      segTheta = 16,
     } = opts;
 
     const geom = new THREE.BufferGeometry();
     const positions: number[] = [];
+    const uvs: number[] = [];
     const indices: number[] = [];
 
     const phiSpan = Math.abs(phiEnd - phiStart);
@@ -94,6 +95,7 @@ export function getCachedClampArmorPatch(
           const y = (ry + offset) * sinT;
           const z = (rz + offset) * cosT * cosP;
           positions.push(x, y, z);
+          uvs.push(vp, vt);
         }
       }
 
@@ -144,6 +146,7 @@ export function getCachedClampArmorPatch(
     }
 
     geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geom.setIndex(indices);
     geom.computeVertexNormals();
     return geom;
@@ -157,8 +160,8 @@ export function getCachedClampVisorLens(
   rz: number,
   height: number,
   angleSpan: number,
-  segX = 32,
-  segY = 18
+  segX = 40,
+  segY = 24
 ): THREE.BufferGeometry {
   return createOrGetClampGeom(key, () => {
     const geom = new THREE.BufferGeometry();
@@ -208,11 +211,12 @@ export function getCachedClampBeveledPlate(
   depth: number,
   bevelThickness = 0.008,
   bevelSize = 0.008,
-  bevelSegments = 2,
+  bevelSegments = 3,
   mirrorX = false,
-  centerGeom = true
+  centerGeom = true,
+  normalizeUVs = false
 ): THREE.BufferGeometry {
-  const fullKey = `${key}_${mirrorX ? 'L' : 'R'}_${centerGeom ? 'C' : 'P'}`;
+  const fullKey = `${key}_${mirrorX ? 'L' : 'R'}_${centerGeom ? 'C' : 'P'}${normalizeUVs ? '_UV' : ''}`;
   return createOrGetClampGeom(fullKey, () => {
     const pts = mirrorX ? points.map(([x, y]) => [-x, y] as [number, number]).reverse() : points;
     const shape = new THREE.Shape();
@@ -227,13 +231,26 @@ export function getCachedClampBeveledPlate(
       bevelEnabled: bevelSize > 0,
       bevelThickness,
       bevelSize,
-      bevelSegments,
-      curveSegments: 10,
+      bevelSegments: Math.max(bevelSegments, 3),
+      curveSegments: 16,
     });
     if (centerGeom) {
       geom.center();
     } else {
       geom.translate(0, 0, -depth * 0.5);
+    }
+    if (normalizeUVs) {
+      geom.computeBoundingBox();
+      const bb = geom.boundingBox!;
+      const dx = Math.max(0.001, bb.max.x - bb.min.x);
+      const dy = Math.max(0.001, bb.max.y - bb.min.y);
+      const pos = geom.getAttribute('position');
+      const uvs = new Float32Array(pos.count * 2);
+      for (let i = 0; i < pos.count; i++) {
+        uvs[i * 2] = (pos.getX(i) - bb.min.x) / dx;
+        uvs[i * 2 + 1] = (pos.getY(i) - bb.min.y) / dy;
+      }
+      geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     }
     geom.computeVertexNormals();
     return geom;
@@ -246,7 +263,7 @@ export function getCachedClampRing(
   outerRadius: number,
   depth: number,
   bevel = 0.004,
-  segments = 28
+  segments = 40
 ): THREE.BufferGeometry {
   return createOrGetClampGeom(key, () => {
     const shape = new THREE.Shape();
@@ -260,8 +277,8 @@ export function getCachedClampRing(
       bevelEnabled: bevel > 0,
       bevelThickness: bevel,
       bevelSize: bevel,
-      bevelSegments: 2,
-      curveSegments: segments,
+      bevelSegments: 3,
+      curveSegments: Math.max(segments, 40),
     });
     geom.center();
     geom.computeVertexNormals();
@@ -281,7 +298,7 @@ export function getCachedClampCrownRib(
 ): THREE.BufferGeometry {
   return createOrGetClampGeom(key, () => {
     const pts: THREE.Vector3[] = [];
-    const segs = 14;
+    const segs = 22;
     for (let i = 0; i <= segs; i++) {
       const theta = thetaStart + (i / segs) * (thetaEnd - thetaStart);
       const cosT = Math.cos(theta);
@@ -295,7 +312,7 @@ export function getCachedClampCrownRib(
       );
     }
     const curve = new THREE.CatmullRomCurve3(pts);
-    const geom = new THREE.TubeGeometry(curve, segs, tubeRadius, 8, false);
+    const geom = new THREE.TubeGeometry(curve, segs, tubeRadius, 12, false);
     geom.computeVertexNormals();
     return geom;
   });
@@ -304,11 +321,11 @@ export function getCachedClampCrownRib(
 export function getCachedClampLathe(
   key: string,
   profile: Array<[number, number]>,
-  segments = 22
+  segments = 34
 ): THREE.BufferGeometry {
   return createOrGetClampGeom(key, () => {
     const pts = profile.map(([r, y]) => new THREE.Vector2(r, y));
-    const geom = new THREE.LatheGeometry(pts, segments);
+    const geom = new THREE.LatheGeometry(pts, Math.max(segments, 34));
     geom.computeVertexNormals();
     return geom;
   });
@@ -351,8 +368,8 @@ export function getCachedClampJaw(key: string, sideSign: -1 | 1): THREE.BufferGe
       bevelEnabled: true,
       bevelThickness: 0.010,
       bevelSize: 0.008,
-      bevelSegments: 2,
-      curveSegments: 8,
+      bevelSegments: 3,
+      curveSegments: 14,
     });
     geom.translate(0, 0, -0.034);
     geom.computeVertexNormals();
@@ -396,7 +413,8 @@ export function getCachedClampJawGrip(key: string, sideSign: -1 | 1): THREE.Buff
       bevelEnabled: true,
       bevelThickness: 0.004,
       bevelSize: 0.004,
-      bevelSegments: 1,
+      bevelSegments: 2,
+      curveSegments: 10,
     });
     geom.translate(0, 0, -0.036);
     geom.computeVertexNormals();

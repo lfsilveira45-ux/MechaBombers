@@ -194,7 +194,7 @@ function getFlameMaterials(colorTheme?: string): FlameMaterialSet {
         color: coronaColor,
         map: plasmaMap,
         transparent: true,
-        opacity: 0.44,
+        opacity: 0.42,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -205,7 +205,7 @@ function getFlameMaterials(colorTheme?: string): FlameMaterialSet {
         color: outerColor,
         map: plumeMap,
         transparent: true,
-        opacity: 0.48,
+        opacity: 0.42,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -216,7 +216,7 @@ function getFlameMaterials(colorTheme?: string): FlameMaterialSet {
         color: coronaColor,
         map: floorShockMap,
         transparent: true,
-        opacity: 0.58,
+        opacity: 0.55,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -395,6 +395,18 @@ export function createFlameMesh(
     if ((child as THREE.Mesh).isMesh) {
       child.castShadow = false;
       child.receiveShadow = false;
+    }
+    if (
+      child !== flameGroup &&
+      child.name !== 'flameCore' &&
+      child.name !== 'sparkNucleus' &&
+      child.name !== 'blastShell' &&
+      child.name !== 'energyRing' &&
+      child.name !== 'tooth' &&
+      child.name !== 'innerTube'
+    ) {
+      child.matrixAutoUpdate = false;
+      child.updateMatrix();
     }
   });
 

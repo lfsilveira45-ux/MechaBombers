@@ -296,6 +296,11 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '', isDa
       leftArm?: THREE.Object3D;
       rightArm?: THREE.Object3D;
       head?: THREE.Object3D;
+      dishGroup?: THREE.Object3D;
+      clampClaw?: THREE.Object3D;
+      leftEar?: THREE.Object3D;
+      rightEar?: THREE.Object3D;
+      aegisShield?: THREE.Object3D;
       speed: number;
       shadowDisc: THREE.Mesh;
     }> = [];
@@ -364,6 +369,11 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '', isDa
         leftArm,
         rightArm,
         head,
+        dishGroup: head?.getObjectByName('dishGroup') || undefined,
+        clampClaw: mesh.getObjectByName('clamp_claw') || undefined,
+        leftEar: head?.getObjectByName('leftEar') || undefined,
+        rightEar: head?.getObjectByName('rightEar') || undefined,
+        aegisShield: mesh.getObjectByName('aegisKiteShield') || mesh.getObjectByName('aegisShield') || undefined,
         speed: 1.5 + Math.random() * 0.5,
         shadowDisc,
       });
@@ -531,19 +541,42 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '', isDa
     const renderFrame = (dt: number, time: number) => {
       stage.update(dt, time);
 
-      // Living idle breathing for characters
+      // Signature robotic standby motions for title arena characters (zero breathing bob)
       for (let idx = 0; idx < animatedMeshes.length; idx++) {
         const item = animatedMeshes[idx];
-        const breath = Math.sin(time * item.speed + idx * 0.9) * 0.024;
+        const t = time + idx * 0.9;
         if (item.charId === 'hopper') {
-          const hopY = Math.sin(time * 2.2) * 0.12;
+          const hopY = Math.abs(Math.sin(time * 2.2)) * 0.14;
           item.mesh.position.y = item.baseY + hopY;
-          item.shadowDisc.scale.setScalar(1.05 - hopY * 0.9);
+          item.shadowDisc.scale.setScalar(1.05 - hopY * 0.85);
+          if (item.leftEar && item.rightEar) {
+            const tick = Math.sin(time * 9.0) * 0.08;
+            item.leftEar.rotation.z = 0.34 + tick;
+            item.rightEar.rotation.z = -0.34 - tick;
+          }
+        } else if (item.charId === 'prism' || item.charId === 'nova') {
+          const hoverY = Math.sin(t * 1.8) * 0.045;
+          item.mesh.position.y = item.baseY + hoverY;
+          item.shadowDisc.scale.setScalar(1.0 - hoverY * 0.6);
         } else {
-          item.mesh.position.y = item.baseY + breath;
+          item.mesh.position.y = item.baseY;
         }
         if (item.head) {
-          item.head.rotation.y = Math.sin(time * 0.8 + idx) * 0.06;
+          // Stepped robotic optic scan instead of organic head bobbing
+          const scanPhase = ((t * 0.35) % 4);
+          const scanHold = Math.floor(scanPhase);
+          const scanAngle = scanHold === 1 ? 0.09 : scanHold === 3 ? -0.09 : 0;
+          item.head.rotation.y = THREE.MathUtils.damp(item.head.rotation.y, scanAngle, 8, dt);
+        }
+        if (item.dishGroup) {
+          item.dishGroup.rotation.y = Math.sin(t * 1.6) * 0.42;
+        }
+        if (item.clampClaw) {
+          const clack = Math.pow(Math.max(0, Math.sin(t * 2.4)), 6) * 0.22;
+          item.clampClaw.rotation.x = clack;
+        }
+        if (item.aegisShield) {
+          item.aegisShield.rotation.z = Math.sin(t * 1.2) * 0.08;
         }
       }
 

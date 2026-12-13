@@ -236,7 +236,19 @@ export function animateMountMesh(
     mountGroup.userData.animParts = parts;
   }
 
-  let bounceY = isMoving ? 0 : (0.5 - 0.5 * Math.cos(time * 2.8)) * 0.024;
+  const servoStep = (t: number, period: number, points: number[]): number => {
+    const segCount = points.length;
+    const phase = ((t % period) + period) % period;
+    const segDur = period / segCount;
+    const idx = Math.floor(phase / segDur) % segCount;
+    const nextIdx = (idx + 1) % segCount;
+    const local = (phase - idx * segDur) / segDur;
+    const moveT = THREE.MathUtils.clamp((local - 0.68) / 0.32, 0, 1);
+    const eased = moveT * moveT * (3 - 2 * moveT);
+    return THREE.MathUtils.lerp(points[idx], points[nextIdx], eased);
+  };
+
+  let bounceY = 0;
   let riderPitchX = 0;
   let riderRollZ = 0;
 
@@ -352,19 +364,30 @@ export function animateMountMesh(
       if (head) head.rotation.set(0.04 - Math.sin(p * 2) * 0.05, 0, 0);
       if (jaw) jaw.rotation.x = -(0.09 + Math.abs(Math.sin(time * 10.5)) * 0.14);
     } else {
-      const idle = Math.sin(time * 3.0);
-      const shift = Math.sin(time * 1.5);
-      bounceY = (0.5 - 0.5 * Math.cos(time * 3.0)) * 0.030;
-      riderPitchX = idle * 0.025;
-      if (torso) torso.rotation.set(-0.03 + idle * 0.04, shift * 0.03, 0);
-      if (neck) neck.rotation.set(0.03 - idle * 0.03, shift * 0.03, 0);
-      if (neckSeg1) neckSeg1.rotation.set(0.02 - idle * 0.02, shift * 0.02, 0);
-      if (neckSeg2) neckSeg2.rotation.set(0.01, 0, 0);
-      if (leftLeg) leftLeg.rotation.set(0.04 + idle * 0.045, 0, 0);
-      if (rightLeg) rightLeg.rotation.set(-0.04 - idle * 0.045, 0, 0);
-      if (leftArm) leftArm.rotation.set(-0.14 + idle * 0.08, 0, 0);
-      if (rightArm) rightArm.rotation.set(-0.14 - idle * 0.08, 0, 0);
-      applyTailWave(idle * 0.04, 0.18, 3.6, 0.62);
+      // Cyber Raptor Idle: stepped sensor head-cocks, alternating talon tap & counter-balance whip tail (zero breathing)
+      const headYaw = servoStep(time, 5.2, [0, 0.22, 0.22, -0.20, 0.04, 0]);
+      const headRoll = servoStep(time, 5.2, [0, 0.09, -0.04, -0.09, 0.04, 0]);
+      const tapCycle = time % 3.8;
+      const talonTap =
+        tapCycle > 1.4 && tapCycle < 2.2
+          ? Math.abs(Math.sin(((tapCycle - 1.4) / 0.8) * Math.PI * 2)) * 0.14
+          : 0;
+      const jawClick =
+        tapCycle > 2.6 && tapCycle < 2.95
+          ? Math.sin(((tapCycle - 2.6) / 0.35) * Math.PI) * 0.16
+          : 0;
+
+      bounceY = talonTap * 0.03;
+      riderPitchX = 0;
+      if (torso) torso.rotation.set(-0.04, headYaw * 0.18, 0);
+      if (neck) neck.rotation.set(0.04, headYaw * 0.28, 0);
+      if (neckSeg1) neckSeg1.rotation.set(0.02, headYaw * 0.24, 0);
+      if (neckSeg2) neckSeg2.rotation.set(0.01, headYaw * 0.16, 0);
+      if (leftLeg) leftLeg.rotation.set(0.03 - talonTap, 0, 0);
+      if (rightLeg) rightLeg.rotation.set(-0.03, 0, 0);
+      if (leftArm) leftArm.rotation.set(-0.18 + talonTap * 0.4, 0, 0);
+      if (rightArm) rightArm.rotation.set(-0.18 - Math.sin(time * 1.4) * 0.05, 0, 0);
+      applyTailWave(0.02, 0.20, 2.8, 0.62);
 
       // Subtle showcase roar/alert scan when not in active combat
       let roarAmt = 0;
@@ -375,14 +398,10 @@ export function animateMountMesh(
         }
       }
       if (head) {
-        head.rotation.set(
-          Math.sin(time * 3.6) * 0.05 - roarAmt * 0.18,
-          Math.sin(time * 1.5) * 0.14 * (1 - roarAmt * 0.7),
-          0
-        );
+        head.rotation.set(-roarAmt * 0.18, headYaw * (1 - roarAmt * 0.7), headRoll * (1 - roarAmt));
       }
       if (jaw) {
-        jaw.rotation.x = -(0.06 + Math.max(0, Math.sin(time * 2.4)) * 0.09 + roarAmt * 0.34);
+        jaw.rotation.x = -(0.02 + jawClick + roarAmt * 0.36);
       }
     }
   } else if (mountType === 'green_turtle') {
@@ -517,38 +536,39 @@ export function animateMountMesh(
       }
       if (tail) tail.rotation.set(0.46 + Math.cos(p * 2) * 0.04, stride * 0.14, 0);
     } else {
-      const p = time * 2.4;
-      const idle = Math.sin(p);
-      const sway = Math.sin(time * 1.4);
+      // Heavy Artillery Tortoise Idle: telescopic periscope head peek, dorsal cannon calibration & firm stance
+      const periscopeYaw = servoStep(time, 5.8, [0, 0.15, 0.15, -0.15, 0]);
+      const peekExt = servoStep(time, 5.8, [0, 0.028, 0.028, 0.018, 0]);
+      const cannonCheck = servoStep(time, 4.8, [0.04, 0.16, 0.16, 0.04]);
       const cannonBaseZ = cannon ? getBasePosZ(cannon) : -0.145;
       const barrelBaseZ = cannonBarrel ? getBasePosZ(cannonBarrel) : 0;
-      bounceY = (0.5 - 0.5 * Math.cos(p)) * 0.018;
-      riderRollZ = sway * 0.018;
-      if (shell) shell.rotation.set(idle * 0.025, 0, sway * 0.022);
-      if (fl) fl.rotation.set(idle * 0.04, 0, 0);
-      if (fr) fr.rotation.set(-idle * 0.04, 0, 0);
-      if (bl) bl.rotation.set(-idle * 0.04, 0, 0);
-      if (br) br.rotation.set(idle * 0.04, 0, 0);
-      if (neck) neck.rotation.set(idle * 0.025, sway * 0.05, 0);
+      bounceY = 0;
+      riderRollZ = 0;
+      if (shell) shell.rotation.set(0, periscopeYaw * 0.12, 0);
+      if (fl) fl.rotation.set(0, 0, 0);
+      if (fr) fr.rotation.set(0, 0, 0);
+      if (bl) bl.rotation.set(0, 0, 0);
+      if (br) br.rotation.set(0, 0, 0);
+      if (neck) neck.rotation.set(0, periscopeYaw * 0.45, 0);
       if (head) {
         const hz = getBasePosZ(head);
-        head.position.z = hz + idle * 0.012;
-        head.rotation.set(idle * 0.025, sway * 0.10, 0);
+        head.position.z = hz - peekExt;
+        head.rotation.set(-0.02, periscopeYaw * 0.75, 0);
       }
-      if (jaw) jaw.rotation.x = -(0.02 + Math.max(0, Math.sin(time * 2.0)) * 0.06);
+      if (jaw) jaw.rotation.x = -0.02;
       if (cannon) {
-        cannon.rotation.x = 0.04 + Math.sin(time * 2.4) * 0.025;
+        cannon.rotation.x = cannonCheck;
         cannon.position.z = cannonBaseZ;
       }
-      if (cannonBarrel) cannonBarrel.position.z = barrelBaseZ;
+      if (cannonBarrel) cannonBarrel.position.z = barrelBaseZ - (cannonCheck - 0.04) * 0.06;
       if (cannonCore) {
-        const s = 1.0 + Math.sin(time * 3.0) * 0.04;
+        const s = 1.0 + Math.sin(time * 3.6) * 0.05;
         cannonCore.scale.set(s, s, 0.45 * s);
       }
       if (coreMat && coreMat.emissiveIntensity !== undefined) {
-        coreMat.emissiveIntensity = 1.18 + Math.sin(time * 3.0) * 0.06;
+        coreMat.emissiveIntensity = 1.18 + Math.sin(time * 3.6) * 0.12;
       }
-      if (tail) tail.rotation.set(0.46 + idle * 0.03, Math.sin(time * 2.8) * 0.12, 0);
+      if (tail) tail.rotation.set(0.46, Math.sin(time * 2.4) * 0.12, 0);
     }
   } else if (mountType === 'pink_digger') {
     const {
@@ -721,53 +741,59 @@ export function animateMountMesh(
         tail.rotation.set(0.50 + Math.cos(p * 2) * 0.05, stride * 0.14, 0);
       }
     } else {
-      // Dedicated Grounded Idle: subtle mole breathing, sniffing snout/whisker twitch, paw micro-shifts, stationary drill
-      const p = time * 2.5;
-      const breath = Math.sin(p);
-      const sniff = Math.sin(time * 5.6) * 0.5 + Math.sin(time * 9.2) * 0.3;
+      // Mecha Excavator Mole Idle: radar whisker-sweeps, periodic drill test spin-ups & front-paw ground taps
+      const drillCycle = time % 4.2;
+      const drillTest =
+        drillCycle > 2.3 && drillCycle < 3.25
+          ? Math.sin(((drillCycle - 2.3) / 0.95) * Math.PI)
+          : 0;
+      const radarYaw = servoStep(time, 5.0, [0, 0.12, 0.12, -0.12, 0]);
+      const pawTap =
+        drillCycle > 0.8 && drillCycle < 1.5
+          ? Math.abs(Math.sin(((drillCycle - 0.8) / 0.7) * Math.PI * 2)) * 0.14
+          : 0;
+      const whiskerScan = Math.sin(time * 7.2);
 
-      bounceY = (0.5 - 0.5 * Math.cos(p)) * 0.012;
-      riderPitchX = breath * 0.012;
-      riderRollZ = Math.sin(time * 1.3) * 0.010;
+      bounceY = 0;
+      riderPitchX = drillTest * 0.018;
+      riderRollZ = Math.sin(time * 38) * 0.008 * drillTest;
 
       if (torso) {
         const ty = getBasePosY(torso);
-        torso.position.y = ty + breath * 0.006;
-        torso.rotation.set(breath * 0.020, 0, Math.sin(time * 1.3) * 0.014);
+        torso.position.y = ty + Math.sin(time * 42) * 0.003 * drillTest;
+        torso.rotation.set(drillTest * 0.025, radarYaw * 0.25, Math.sin(time * 38) * 0.010 * drillTest);
       }
 
       resetLegArticulation(fl, fll, flp, 0.14);
       resetLegArticulation(fr, frl, frp, -0.14);
       resetLegArticulation(bl, bll, blp, -0.08);
       resetLegArticulation(br, brl, brp, 0.08);
-      if (fl) fl.rotation.x = breath * 0.025;
-      if (fr) fr.rotation.x = -breath * 0.025;
-      if (bl) bl.rotation.x = -breath * 0.020;
-      if (br) br.rotation.x = breath * 0.020;
+      if (fl) fl.rotation.x = -pawTap;
+      if (fll) fll.rotation.x = pawTap * 0.5;
 
       if (head) {
-        head.rotation.set(breath * 0.022 + sniff * 0.015, Math.sin(time * 1.4) * 0.08, 0);
+        head.rotation.set(-0.02 + drillTest * 0.03, radarYaw, 0);
       }
       if (snout) {
-        snout.rotation.set(sniff * 0.045, Math.sin(time * 3.1) * 0.03, 0);
+        snout.rotation.set(whiskerScan * 0.04, radarYaw * 0.35, 0);
       }
       if (whiskerLeft) {
-        whiskerLeft.rotation.set(0, Math.sin(time * 6.8) * 0.08, Math.sin(time * 4.4) * 0.04);
+        whiskerLeft.rotation.set(0, whiskerScan * 0.10, Math.sin(time * 4.4) * 0.04);
       }
       if (whiskerRight) {
-        whiskerRight.rotation.set(0, -Math.sin(time * 6.8 + 0.6) * 0.08, -Math.sin(time * 4.4 + 0.6) * 0.04);
+        whiskerRight.rotation.set(0, -whiskerScan * 0.10, -Math.sin(time * 4.4) * 0.04);
       }
 
-      // Stationary drill when idle
+      // Brief diagnostic drill calibration spin
       if (drill) {
-        drill.rotation.z = 0;
-        drill.position.z = getBasePosZ(drill);
+        drill.rotation.z = drillTest > 0.01 ? time * 24 * drillTest : 0;
+        drill.position.z = getBasePosZ(drill) - drillTest * 0.014;
       }
       if (drillEnergyMat) {
-        drillEnergyMat.emissiveIntensity = 1.18 + Math.sin(time * 3.0) * 0.08;
+        drillEnergyMat.emissiveIntensity = 1.18 + drillTest * 0.42;
       }
       if (tail) {
-        tail.rotation.set(0.50 + breath * 0.028, Math.sin(time * 2.6) * 0.12, 0);
+        tail.rotation.set(0.50, Math.sin(time * 2.6) * 0.12, 0);
       }
     }
   } else if (mountType === 'red_flyer') {
@@ -936,34 +962,38 @@ export function animateMountMesh(
         0.22 * hopLift
       );
     } else {
-      // Grounded Toad Idle: organic throat/chest breathing, independent eye tracking, subtle jaw breath
-      const p = time * 2.8;
-      const breath = Math.sin(p);
-      const lift = 0.5 - 0.5 * Math.cos(p);
-      bounceY = lift * 0.024;
-      riderPitchX = breath * 0.020;
-      riderRollZ = Math.sin(time * 1.2) * 0.008;
+      // Cyber-Amphibian Plasma Rig Idle: crisp optic-turret eye saccades, grounded spring poise & latch click
+      const headScan = servoStep(time, 5.4, [0, 0.07, 0.07, -0.07, 0]);
+      const latchCycle = time % 4.6;
+      const latchClick =
+        latchCycle > 1.8 && latchCycle < 2.15
+          ? Math.sin(((latchCycle - 1.8) / 0.35) * Math.PI) * 0.06
+          : 0;
+      bounceY = 0;
+      riderPitchX = 0;
+      riderRollZ = 0;
 
       if (torso) {
-        torso.position.y = getBasePosY(torso) + breath * 0.006;
-        torso.rotation.set(breath * 0.036, 0, 0);
+        torso.position.y = getBasePosY(torso);
+        torso.rotation.set(-0.02, headScan * 0.25, 0);
       }
       if (head) {
-        head.rotation.set(breath * 0.032, Math.sin(time * 1.15) * 0.055, 0);
+        head.rotation.set(-0.02, headScan, 0);
       }
 
-      // Independent amphibian eye scanning & subtle tracking
-      eyeYaw = Math.sin(time * 1.65) * 0.14 + Math.sin(time * 4.2) * 0.03;
-      eyePitch = Math.sin(time * 2.1) * 0.06;
+      // Crisp stepped binocular optic-turret tracking
+      eyeYaw = servoStep(time, 3.6, [0, 0.16, -0.14, 0.08, -0.04]);
+      eyePitch = servoStep(time, 3.6, [0, 0.06, -0.05, 0.04, 0]);
+      energyIntensity = 1.14 + Math.sin(time * 3.4) * 0.10;
 
-      // Grounded legs subtly absorb breathing weight without sliding off ground
-      setLegPose(fl, fll, flf, 0.14, 0.14, -0.04 * lift + 0.02, 0.05 * lift, -0.01 * lift);
-      setLegPose(fr, frl, frf, -0.14, -0.14, -0.04 * lift + 0.02, 0.05 * lift, -0.01 * lift);
-      setLegPose(bl, bll, blf, 0.18, 0.15, 0.06 * lift - 0.03, -0.07 * lift, 0.01 * lift);
-      setLegPose(br, brl, brf, -0.18, -0.15, 0.06 * lift - 0.03, -0.07 * lift, 0.01 * lift);
+      // Grounded hydraulic leg posture
+      setLegPose(fl, fll, flf, 0.14, 0.14, 0, 0, 0);
+      setLegPose(fr, frl, frf, -0.14, -0.14, 0, 0, 0);
+      setLegPose(bl, bll, blf, 0.18, 0.15, 0, 0, 0);
+      setLegPose(br, brl, brf, -0.18, -0.15, 0, 0, 0);
 
-      // Discreet mouth breathing micro-crack when closed; showcase mural keeps periodic cannon peek
-      openAmount = Math.max(0, Math.sin(p - 0.4)) * 0.035;
+      // Mouth stays firmly sealed unless performing latch-test click or UI showcase cannon peek
+      openAmount = latchClick;
       if (!options?.inGame && options?.attackActive === undefined) {
         const cycle = time % 5.4;
         if (cycle > 2.8 && cycle < 4.9) {
@@ -1160,32 +1190,30 @@ export function animateMountMesh(
       }
       applyLionTailWave(0.06 + Math.cos(p) * 0.09, Math.sin(p - 0.4) * 0.10, 0.26, 8.2);
     } else {
-      // Regal Lion Idle: grounded chest breathing, smooth feline scan, ear twitches & flowing tail
-      const p = time * 2.6;
-      const breath = Math.sin(p);
-      bounceY = (0.5 - 0.5 * Math.cos(p)) * 0.022;
-      riderPitchX = breath * 0.018;
-      solarBoost = 0.08 * breath;
+      // Regal Solar Cyber-Lion Idle: grounded sentinel stance, smooth feline patrol scan, ear flicks & tail sweep
+      const pawShift = servoStep(time, 5.6, [0, 0.05, 0, -0.05]);
+      bounceY = 0;
+      riderPitchX = 0;
+      solarBoost = 0.14 * (Math.sin(time * 3.0) * 0.5 + 0.5);
 
-      setLionLeg(fl, fll, flf, breath * 0.025, -breath * 0.03, breath * 0.005);
-      setLionLeg(fr, frl, frf, -breath * 0.025, breath * 0.03, -breath * 0.005);
-      setLionLeg(bl, bll, blf, -breath * 0.025, breath * 0.03, -breath * 0.005);
-      setLionLeg(br, brl, brf, breath * 0.025, -breath * 0.03, breath * 0.005);
+      setLionLeg(fl, fll, flf, pawShift, -pawShift * 0.8, 0);
+      setLionLeg(fr, frl, frf, -pawShift * 0.5, pawShift * 0.4, 0);
+      setLionLeg(bl, bll, blf, 0, 0, 0);
+      setLionLeg(br, brl, brf, 0, 0, 0);
 
       if (torso) {
-        torso.position.y = getBasePosY(torso) + breath * 0.004;
-        torso.rotation.set(breath * 0.034, 0, Math.sin(time * 1.3) * 0.016);
+        torso.position.y = getBasePosY(torso);
+        torso.rotation.set(0, pawShift * 0.45, 0);
       }
       if (mane) {
-        const pulse = 1 + breath * 0.024;
-        mane.scale.set(pulse, pulse, pulse);
+        mane.scale.set(1, 1, 1);
       }
-      applyLionTailWave(breath * 0.035, Math.cos(p) * 0.05, 0.24, 3.2);
+      applyLionTailWave(0.02, 0.04, 0.24, 3.0);
 
-      // Subtle independent lion ear alert flicks
+      // Crisp independent mechanical ear radar flicks
       const earCycle = time % 4.6;
-      const earFlickL = earCycle > 1.2 && earCycle < 1.55 ? Math.sin(((earCycle - 1.2) / 0.35) * Math.PI) * 0.14 : 0;
-      const earFlickR = earCycle > 3.1 && earCycle < 3.45 ? Math.sin(((earCycle - 3.1) / 0.35) * Math.PI) * 0.14 : 0;
+      const earFlickL = earCycle > 1.2 && earCycle < 1.55 ? Math.sin(((earCycle - 1.2) / 0.35) * Math.PI) * 0.16 : 0;
+      const earFlickR = earCycle > 3.1 && earCycle < 3.45 ? Math.sin(((earCycle - 3.1) / 0.35) * Math.PI) * 0.16 : 0;
       if (earLeft) earLeft.rotation.set(0.24 - earFlickL, -0.26, 0.54 + earFlickL * 0.6);
       if (earRight) earRight.rotation.set(0.24 - earFlickR, 0.26, -0.54 - earFlickR * 0.6);
 
@@ -1246,7 +1274,7 @@ export function animateMountMesh(
         lookState.curRoll = THREE.MathUtils.damp(lookState.curRoll, lookState.targetRoll, 4.2, dt);
 
         if (neck) {
-          neck.rotation.set(lookState.curPitch * 0.28 - breath * 0.015, lookState.curYaw * 0.25, 0);
+          neck.rotation.set(lookState.curPitch * 0.28, lookState.curYaw * 0.25, 0);
         }
         head.rotation.set(lookState.curPitch * 0.78, lookState.curYaw * 0.78, lookState.curRoll);
       }
@@ -1419,32 +1447,34 @@ export function animateMountMesh(
       setDragonLeg(bl, bll, blf, strideB * 0.44, -0.28 * liftB + 0.05, 0.18 * liftB, -0.04);
       applyDragonTailWave(Math.cos(flapP - 0.5) * 0.10, 0.26, 6.0);
     } else {
-      // Regal Glacial Dragon Idle: deep breathing, majestic slow wing fans, alert draconic head scan
-      const idleP = time * 2.8;
-      const wingP = time * 2.9;
-      const breath = Math.sin(idleP);
-      const wingLift = 0.08 + Math.sin(wingP) * 0.18;
-      const wingSweep = 0.18 + Math.cos(wingP) * 0.06;
+      // Cryo-Mecha Wyvern Idle: grounded poise, mechanical radiator wing-spreads, serpentine neck sweep
+      const wingCycle = time % 5.6;
+      const wingSpread =
+        wingCycle > 1.4 && wingCycle < 3.6
+          ? Math.sin(((wingCycle - 1.4) / 2.2) * Math.PI)
+          : 0;
+      const headYaw = servoStep(time, 6.2, [0, 0.20, 0.20, -0.20, 0]);
+      const wingLift = 0.06 + wingSpread * 0.26;
+      const wingSweep = 0.18 + wingSpread * 0.14;
 
-      bounceY = (0.5 - 0.5 * Math.cos(wingP)) * 0.032;
-      riderPitchX = -Math.cos(wingP) * 0.024;
-      frostBoost = 0.10 * breath;
+      bounceY = 0;
+      riderPitchX = -wingSpread * 0.022;
+      frostBoost = 0.16 * (Math.sin(time * 2.6) * 0.5 + 0.5) + wingSpread * 0.18;
 
-      setDragonWings(Math.sin(wingP) * 0.05, wingSweep, wingLift, 0.03, Math.sin(wingP - 0.5) * 0.14);
+      setDragonWings(wingSpread * 0.08, wingSweep, wingLift, 0.04 + wingSpread * 0.08, wingSpread * 0.20);
       if (torso) {
-        torso.position.y = getBasePosY(torso) + breath * 0.004;
-        torso.rotation.set(breath * 0.036, Math.sin(time * 1.2) * 0.024, Math.sin(idleP * 0.5) * 0.018);
+        torso.position.y = getBasePosY(torso);
+        torso.rotation.set(wingSpread * 0.025, headYaw * 0.14, 0);
       }
-      setDragonNeck(breath * 0.06, Math.sin(time * 1.25) * 0.14, Math.sin(idleP - 0.4));
-      if (head) head.rotation.set(-breath * 0.04, Math.sin(time * 1.45) * 0.22, Math.sin(time * 1.05) * 0.035);
-      if (jaw) jaw.rotation.x = -(0.015 + Math.max(0, Math.sin(time * 2.2)) * 0.045);
+      setDragonNeck(wingSpread * 0.04, headYaw * 0.55, Math.sin(time * 1.4));
+      if (head) head.rotation.set(-wingSpread * 0.04, headYaw * 0.75, Math.sin(time * 1.1) * 0.03);
+      if (jaw) jaw.rotation.x = 0;
 
-      const shift = Math.sin(time * 1.9) * 0.045;
-      setDragonLeg(fl, fll, flf, shift, -shift * 0.6, 0, -0.03);
-      setDragonLeg(br, brl, brf, shift, -shift * 0.5, 0, 0.03);
-      setDragonLeg(fr, frl, frf, -shift, shift * 0.6, 0, 0.03);
-      setDragonLeg(bl, bll, blf, -shift, shift * 0.5, 0, -0.03);
-      applyDragonTailWave(Math.cos(idleP) * 0.06, 0.22, 2.8);
+      setDragonLeg(fl, fll, flf, 0, 0, 0, -0.03);
+      setDragonLeg(br, brl, brf, 0, 0, 0, 0.03);
+      setDragonLeg(fr, frl, frf, 0, 0, 0, 0.03);
+      setDragonLeg(bl, bll, blf, 0, 0, 0, -0.03);
+      applyDragonTailWave(0.04, 0.22, 2.6);
     }
 
     if (borealisEnergyMats) {
@@ -1613,35 +1643,35 @@ export function animateMountMesh(
       if (earRight) earRight.rotation.set(0.20 + Math.sin(p) * 0.03, 0.24, -0.42);
       applyPantherTailWave(0.06 + Math.cos(p) * 0.08, Math.sin(p - 0.4) * 0.09, 0.32, 9.2);
     } else {
-      // Alert predator poise idle: deep subtle breathing, head scan, independent ear twitches & flowing tail orb
-      const p = time * 2.5;
-      const breath = Math.sin(p);
-      bounceY = (0.5 - 0.5 * Math.cos(p)) * 0.020;
-      riderPitchX = breath * 0.016;
-      shadowGlowBoost = 0.08 * breath;
+      // Stealth Cyber-Panther Idle: crouched hydraulic stalker poise, stepped predator locks & ear-radar flicks
+      const targetLockYaw = servoStep(time, 5.4, [0, 0.22, 0.22, -0.22, -0.22, 0]);
+      const stalkShift = servoStep(time, 5.4, [0, -0.025, -0.025, 0.02, 0.02, 0]);
+      bounceY = 0;
+      riderPitchX = stalkShift * 0.4;
+      shadowGlowBoost = 0.16 * (Math.sin(time * 2.8) * 0.5 + 0.5);
 
-      setPantherLeg(fl, fll, flf, breath * 0.022, -breath * 0.026, breath * 0.004);
-      setPantherLeg(fr, frl, frf, -breath * 0.022, breath * 0.026, -breath * 0.004);
-      setPantherLeg(bl, bll, blf, -breath * 0.022, breath * 0.026, -breath * 0.004);
-      setPantherLeg(br, brl, brf, breath * 0.022, -breath * 0.026, breath * 0.004);
+      setPantherLeg(fl, fll, flf, stalkShift, -stalkShift * 1.2, 0);
+      setPantherLeg(fr, frl, frf, -stalkShift * 0.6, stalkShift * 0.8, 0);
+      setPantherLeg(bl, bll, blf, -stalkShift * 0.5, stalkShift * 0.7, 0);
+      setPantherLeg(br, brl, brf, stalkShift * 0.5, -stalkShift * 0.7, 0);
 
       if (torso) {
-        torso.position.y = getBasePosY(torso) + breath * 0.004;
-        torso.rotation.set(-0.02 + breath * 0.030, Math.sin(time * 1.2) * 0.022, Math.sin(time * 1.1) * 0.014);
+        torso.position.y = getBasePosY(torso);
+        torso.rotation.set(-0.03 + stalkShift * 0.5, targetLockYaw * 0.16, 0);
       }
-      if (neck) neck.rotation.set(-breath * 0.028, Math.sin(time * 1.3) * 0.04, 0);
-      if (neckSeg1) neckSeg1.rotation.set(breath * 0.02, Math.sin(time * 1.3) * 0.03, 0);
-      if (head) head.rotation.set(0.02 + breath * 0.025, Math.sin(time * 1.7) * 0.14, Math.sin(time * 1.1) * 0.025);
-      if (jaw) jaw.rotation.x = -(0.01 + Math.max(0, breath) * 0.022);
+      if (neck) neck.rotation.set(-0.02, targetLockYaw * 0.30, 0);
+      if (neckSeg1) neckSeg1.rotation.set(0.01, targetLockYaw * 0.22, 0);
+      if (head) head.rotation.set(0.02, targetLockYaw * 0.55, targetLockYaw * 0.08);
+      if (jaw) jaw.rotation.x = 0;
 
-      // Subtle independent panther ear alert flicks
+      // Crisp mechanical ear-antenna triangulation flicks
       const earCycle = time % 4.4;
-      const earFlickL = earCycle > 1.0 && earCycle < 1.35 ? Math.sin(((earCycle - 1.0) / 0.35) * Math.PI) * 0.14 : 0;
-      const earFlickR = earCycle > 2.8 && earCycle < 3.15 ? Math.sin(((earCycle - 2.8) / 0.35) * Math.PI) * 0.14 : 0;
+      const earFlickL = earCycle > 1.0 && earCycle < 1.35 ? Math.sin(((earCycle - 1.0) / 0.35) * Math.PI) * 0.16 : 0;
+      const earFlickR = earCycle > 2.8 && earCycle < 3.15 ? Math.sin(((earCycle - 2.8) / 0.35) * Math.PI) * 0.16 : 0;
       if (earLeft) earLeft.rotation.set(0.24 - earFlickL, -0.24, 0.42 + earFlickL * 0.5);
       if (earRight) earRight.rotation.set(0.24 - earFlickR, 0.24, -0.42 - earFlickR * 0.5);
 
-      applyPantherTailWave(breath * 0.04, Math.cos(p) * 0.06, 0.28, 3.6);
+      applyPantherTailWave(0.03, 0.04, 0.30, 3.4);
     }
 
     if (umbraEnergyMats) {

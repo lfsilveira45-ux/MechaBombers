@@ -47,12 +47,13 @@ export function getCachedAegisArmorPatch(
       thetaEnd,
       thickness,
       bevelInset = 0.008,
-      segPhi = 22,
-      segTheta = 12,
+      segPhi = 32,
+      segTheta = 16,
     } = opts;
 
     const geom = new THREE.BufferGeometry();
     const positions: number[] = [];
+    const uvs: number[] = [];
     const indices: number[] = [];
 
     const phiSpan = Math.abs(phiEnd - phiStart);
@@ -94,6 +95,7 @@ export function getCachedAegisArmorPatch(
           const y = (ry + offset) * sinT;
           const z = (rz + offset) * cosT * cosP;
           positions.push(x, y, z);
+          uvs.push(vp, vt);
         }
       }
 
@@ -144,6 +146,7 @@ export function getCachedAegisArmorPatch(
     }
 
     geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geom.setIndex(indices);
     geom.computeVertexNormals();
     return geom;
@@ -161,8 +164,8 @@ export function getCachedAegisVisorLens(
   rz: number,
   height: number,
   angleSpan: number,
-  segX = 32,
-  segY = 20
+  segX = 40,
+  segY = 24
 ): THREE.BufferGeometry {
   return createOrGetAegisGeom(key, () => {
     const geom = new THREE.BufferGeometry();
@@ -212,10 +215,11 @@ export function getCachedAegisBeveledPlate(
   depth: number,
   bevelThickness = 0.008,
   bevelSize = 0.008,
-  bevelSegments = 2,
-  mirrorX = false
+  bevelSegments = 3,
+  mirrorX = false,
+  normalizeUVs = false
 ): THREE.BufferGeometry {
-  const fullKey = `${key}_${mirrorX ? 'L' : 'R'}`;
+  const fullKey = `${key}_${mirrorX ? 'L' : 'R'}${normalizeUVs ? '_uvn' : ''}`;
   return createOrGetAegisGeom(fullKey, () => {
     const pts = mirrorX ? points.map(([x, y]) => [-x, y] as [number, number]).reverse() : points;
     const shape = new THREE.Shape();
@@ -231,9 +235,22 @@ export function getCachedAegisBeveledPlate(
       bevelThickness,
       bevelSize,
       bevelSegments,
-      curveSegments: 12,
+      curveSegments: 16,
     });
     geom.center();
+    if (normalizeUVs) {
+      geom.computeBoundingBox();
+      const bb = geom.boundingBox!;
+      const spanX = Math.max(0.001, bb.max.x - bb.min.x);
+      const spanY = Math.max(0.001, bb.max.y - bb.min.y);
+      const pos = geom.getAttribute('position');
+      const uvs = new Float32Array(pos.count * 2);
+      for (let i = 0; i < pos.count; i++) {
+        uvs[i * 2] = (pos.getX(i) - bb.min.x) / spanX;
+        uvs[i * 2 + 1] = (pos.getY(i) - bb.min.y) / spanY;
+      }
+      geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    }
     geom.computeVertexNormals();
     return geom;
   });
@@ -245,7 +262,7 @@ export function getCachedAegisRing(
   outerRadius: number,
   depth: number,
   bevel = 0.004,
-  segments = 32
+  segments = 40
 ): THREE.BufferGeometry {
   return createOrGetAegisGeom(key, () => {
     const shape = new THREE.Shape();
@@ -259,7 +276,7 @@ export function getCachedAegisRing(
       bevelEnabled: bevel > 0,
       bevelThickness: bevel,
       bevelSize: bevel,
-      bevelSegments: 2,
+      bevelSegments: 3,
       curveSegments: segments,
     });
     geom.center();
@@ -271,7 +288,7 @@ export function getCachedAegisRing(
 export function getCachedAegisLathe(
   key: string,
   profile: Array<[number, number]>,
-  segments = 24
+  segments = 32
 ): THREE.BufferGeometry {
   return createOrGetAegisGeom(key, () => {
     const pts = profile.map(([r, y]) => new THREE.Vector2(r, y));
@@ -295,7 +312,7 @@ export function getCachedAegisTopCrest(
   width: number,
   height: number,
   bevel = 0.0045,
-  segments = 22
+  segments = 32
 ): THREE.BufferGeometry {
   return createOrGetAegisGeom(key, () => {
     const outerPts: Array<[number, number]> = [];
@@ -455,13 +472,14 @@ export function getCachedAegisPauldronShell(
   zSpan: number,
   thickness: number,
   mirrorX = false,
-  segArc = 16,
-  segZ = 10
+  segArc = 24,
+  segZ = 14
 ): THREE.BufferGeometry {
   const fullKey = `${key}_${mirrorX ? 'L' : 'R'}`;
   return createOrGetAegisGeom(fullKey, () => {
     const geom = new THREE.BufferGeometry();
     const positions: number[] = [];
+    const uvs: number[] = [];
     const indices: number[] = [];
     const xSign = mirrorX ? -1 : 1;
 
@@ -483,6 +501,7 @@ export function getCachedAegisPauldronShell(
           const y = Math.sin(ang) * (radiusY + offset) * zDome;
           const z = zVal * (0.94 + Math.sin(va * Math.PI) * 0.10);
           positions.push(x, y, z);
+          uvs.push(va, vz);
         }
       }
 
@@ -536,6 +555,7 @@ export function getCachedAegisPauldronShell(
     }
 
     geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geom.setIndex(indices);
     geom.computeVertexNormals();
     return geom;
@@ -597,7 +617,8 @@ export function getCachedAegisKiteFrame(
       bevelEnabled: bevel > 0,
       bevelThickness: bevel,
       bevelSize: bevel,
-      bevelSegments: 2,
+      bevelSegments: 3,
+      curveSegments: 14,
     });
     geom.translate(0, 0, -depth * 0.5);
     geom.computeVertexNormals();
@@ -619,8 +640,12 @@ export function getCachedAegisCutDiamond(
 ): THREE.BufferGeometry {
   return createOrGetAegisGeom(key, () => {
     const pos: number[] = [];
+    const uvs: number[] = [];
     const pushTri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) => {
       pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+      for (const pt of [a, b, c]) {
+        uvs.push(pt.x / Math.max(0.001, halfWidth * 2) + 0.5, pt.y / Math.max(0.001, halfHeight * 2) + 0.5);
+      }
     };
 
     const gT = new THREE.Vector3(0, halfHeight, 0);
@@ -649,6 +674,7 @@ export function getCachedAegisCutDiamond(
 
     const geom = new THREE.BufferGeometry();
     geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geom.computeVertexNormals();
     return geom;
   });

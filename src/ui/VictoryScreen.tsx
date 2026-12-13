@@ -313,20 +313,18 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
             (rig.shadowDisc.material as THREE.MeshBasicMaterial).opacity = 0.85 - hopT * 0.34;
           }
         } else {
-          // Losers stay firmly grounded (feet locked on pad top, calm breathing scale, zero trembling)
+          // Losers stay firmly grounded in low-power robotic standby (zero organic breathing)
           rig.mesh.position.y = stage.padTopY;
           rig.mesh.rotation.set(0, 0, 0);
 
-          const breath = Math.sin(elapsed * 1.3 + idx * 0.9);
           if (rig.torso) {
-            rig.torso.scale.set(
-              1 - breath * 0.005,
-              1 + breath * 0.011,
-              1 - breath * 0.005
-            );
+            rig.torso.scale.set(1, 1, 1);
           }
           if (rig.head) {
-            rig.head.rotation.x = 0.34 + Math.sin(elapsed * 1.15 + idx * 0.7) * 0.016;
+            const twitchPhase = (elapsed + idx * 1.37) % 3.6;
+            const servoTwitch = twitchPhase < 0.18 ? Math.sin((twitchPhase / 0.18) * Math.PI * 2) * 0.045 : 0;
+            rig.head.rotation.x = 0.34 + Math.abs(servoTwitch) * 0.35;
+            rig.head.rotation.y = servoTwitch;
           }
         }
       }

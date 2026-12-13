@@ -301,21 +301,52 @@ export function createCharacterLedOrbHalo(
 }
 
 /**
- * Clean jet-black low-glare tinted glass material over OLED visor displays
- * so eyes stay razor-sharp in both Dark and Light showcase modes.
+ * Invisible placeholder visor glass material so no glass reflection, haze, or glare
+ * ever obscures the pure matte pitch-black OLED visor screen and sharp emissive eyes.
  */
-export function createCleanVisorGlassMaterial(tintHex = 0x03060d): THREE.MeshPhysicalMaterial {
+export function createCleanVisorGlassMaterial(_tintHex = 0x000000): THREE.MeshPhysicalMaterial {
   return new THREE.MeshPhysicalMaterial({
-    color: tintHex,
-    roughness: 0.44,
-    metalness: 0.02,
-    clearcoat: 0.06,
-    clearcoatRoughness: 0.46,
-    reflectivity: 0.16,
+    color: 0x000000,
+    roughness: 1.0,
+    metalness: 0.0,
+    clearcoat: 0.0,
+    clearcoatRoughness: 1.0,
+    reflectivity: 0.0,
+    specularIntensity: 0.0,
+    envMapIntensity: 0.0,
     transparent: true,
-    opacity: 0.055,
+    opacity: 0.0,
     depthWrite: false,
-    envMapIntensity: 0.22,
+    visible: false,
+  });
+}
+
+/**
+ * Pure matte pitch-black (#000000) zero-reflection visor screen material.
+ * Zero diffuse albedo, zero directional specular, and zero environment reflections
+ * keep the visor completely dark while the emissive eye texture glows sharply.
+ */
+export function createPureBlackVisorScreenMaterial(
+  visorTex: THREE.Texture,
+  emissiveIntensity = 3.35
+): THREE.MeshPhysicalMaterial {
+  return new THREE.MeshPhysicalMaterial({
+    color: 0x000000,
+    map: visorTex,
+    emissive: 0xffffff,
+    emissiveMap: visorTex,
+    emissiveIntensity,
+    roughness: 1.0,
+    metalness: 0.0,
+    specularIntensity: 0.0,
+    reflectivity: 0.0,
+    clearcoat: 0.0,
+    envMapIntensity: 0.0,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
 }
 
@@ -382,8 +413,8 @@ export function getBastionHornTextures(): {
   map: THREE.CanvasTexture;
   emissiveMap: THREE.CanvasTexture;
 } {
-  const keyM = 'bastion_horn_map_v1';
-  const keyE = 'bastion_horn_emis_v1';
+  const keyM = 'bastion_horn_map_v2';
+  const keyE = 'bastion_horn_emis_v2';
   if (decalTextureCache.has(keyM) && decalTextureCache.has(keyE)) {
     return {
       map: decalTextureCache.get(keyM)!,
@@ -394,16 +425,16 @@ export function getBastionHornTextures(): {
   const [cm, ctxM] = createCanvas(256, 256);
   const [ce, ctxE] = createCanvas(256, 256);
 
-  ctxM.fillStyle = '#4a2c22';
+  ctxM.fillStyle = '#140c0a';
   ctxM.fillRect(0, 0, 256, 256);
   ctxE.fillStyle = '#000000';
   ctxE.fillRect(0, 0, 256, 256);
 
-  // Subtle bronze metallic ring shading
+  // Subtle dark forged metallic ring shading
   const g = ctxM.createLinearGradient(0, 0, 256, 0);
-  g.addColorStop(0, 'rgba(20, 10, 8, 0.35)');
-  g.addColorStop(0.5, 'rgba(255, 210, 180, 0.14)');
-  g.addColorStop(1, 'rgba(20, 10, 8, 0.35)');
+  g.addColorStop(0, 'rgba(6, 4, 4, 0.45)');
+  g.addColorStop(0.5, 'rgba(110, 62, 44, 0.14)');
+  g.addColorStop(1, 'rgba(6, 4, 4, 0.45)');
   ctxM.fillStyle = g;
   ctxM.fillRect(0, 0, 256, 256);
 
@@ -416,8 +447,8 @@ export function getBastionHornTextures(): {
   ];
 
   for (const pts of veins) {
-    ctxM.strokeStyle = '#ff6a00';
-    ctxM.lineWidth = 10;
+    ctxM.strokeStyle = '#ff7b00';
+    ctxM.lineWidth = 12;
     ctxM.lineCap = 'round';
     ctxM.lineJoin = 'round';
     ctxM.beginPath();
@@ -425,8 +456,8 @@ export function getBastionHornTextures(): {
     for (let i = 1; i < pts.length; i++) ctxM.lineTo(pts[i][0], pts[i][1]);
     ctxM.stroke();
 
-    ctxE.strokeStyle = '#ff6200';
-    ctxE.lineWidth = 12;
+    ctxE.strokeStyle = '#ff5e00';
+    ctxE.lineWidth = 14;
     ctxE.lineCap = 'round';
     ctxE.lineJoin = 'round';
     ctxE.beginPath();
@@ -434,8 +465,8 @@ export function getBastionHornTextures(): {
     for (let i = 1; i < pts.length; i++) ctxE.lineTo(pts[i][0], pts[i][1]);
     ctxE.stroke();
 
-    ctxE.strokeStyle = '#ffd54f';
-    ctxE.lineWidth = 4.5;
+    ctxE.strokeStyle = '#fff176';
+    ctxE.lineWidth = 6;
     ctxE.beginPath();
     ctxE.moveTo(pts[0][0], pts[0][1]);
     for (let i = 1; i < pts.length; i++) ctxE.lineTo(pts[i][0], pts[i][1]);
@@ -447,6 +478,77 @@ export function getBastionHornTextures(): {
   decalTextureCache.set(keyM, map);
   decalTextureCache.set(keyE, emissiveMap);
   return { map, emissiveMap };
+}
+
+/**
+ * Bastion: Seamless tileable flowing volcanic magma texture with glowing yellow-orange rivers and cooled crust eddies.
+ */
+export function getBastionFlowingLavaTexture(): THREE.CanvasTexture {
+  const key = 'bastion_flowing_lava_v1';
+  const hit = decalTextureCache.get(key);
+  if (hit) return hit;
+
+  const size = 256;
+  const [c, ctx] = createCanvas(size, size);
+
+  const grad = ctx.createLinearGradient(0, 0, size, size);
+  grad.addColorStop(0.0, '#c72600');
+  grad.addColorStop(0.5, '#ff5900');
+  grad.addColorStop(1.0, '#c72600');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Seamless wrapping molten streaks & dark crust islands
+  const drawWrapped = (fn: (ox: number, oy: number) => void) => {
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        fn(ox, oy);
+      }
+    }
+  };
+
+  for (let i = 0; i < 18; i++) {
+    const x = (i * 73) % size;
+    const y = (i * 139) % size;
+    const rx = 14 + (i % 5) * 6;
+    const ry = 8 + ((i * 3) % 5) * 4;
+    const rot = ((i * 37) % 100) * 0.0314;
+    drawWrapped((ox, oy) => {
+      ctx.save();
+      ctx.translate(x + ox, y + oy);
+      ctx.rotate(rot);
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(42, 8, 2, 0.72)' : 'rgba(92, 16, 2, 0.52)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+  }
+
+  for (let i = 0; i < 10; i++) {
+    const x0 = (i * 53) % size;
+    const y0 = (i * 97) % size;
+    drawWrapped((ox, oy) => {
+      ctx.strokeStyle = i % 2 === 0 ? '#ffae19' : '#fff37a';
+      ctx.lineWidth = i % 2 === 0 ? 7 : 3.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x0 + ox, y0 + oy);
+      ctx.bezierCurveTo(
+        x0 + ox + 44,
+        y0 + oy + 28,
+        x0 + ox + 96,
+        y0 + oy - 22,
+        x0 + ox + 148,
+        y0 + oy + 36
+      );
+      ctx.stroke();
+    });
+  }
+
+  const tex = finalizeSrgbTex(c, 3.2, 3.2);
+  decalTextureCache.set(key, tex);
+  return tex;
 }
 
 /**
@@ -675,3 +777,95 @@ export function getAegisShieldFaceTexture(): THREE.CanvasTexture {
   decalTextureCache.set(key, tex);
   return tex;
 }
+
+/**
+ * Echo: Metallic Slate-Blue Parabolic Dish Telemetry Grid & Concentric Rings.
+ */
+export function getEchoDishGridTexture(): THREE.CanvasTexture {
+  const key = 'echo_dish_grid_v1';
+  const hit = decalTextureCache.get(key);
+  if (hit) return hit;
+
+  const [c, ctx] = createCanvas(512, 512);
+  const bg = ctx.createRadialGradient(256, 256, 12, 256, 256, 256);
+  bg.addColorStop(0.0, '#092344');
+  bg.addColorStop(0.45, '#123e72');
+  bg.addColorStop(0.85, '#195596');
+  bg.addColorStop(1.0, '#00c8ff');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Concentric radar / telemetry dish rings
+  ctx.strokeStyle = 'rgba(0, 232, 255, 0.55)';
+  ctx.lineWidth = 3;
+  for (const r of [56, 108, 162, 214]) {
+    ctx.beginPath();
+    ctx.arc(256, 256, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Radial truss spokes
+  ctx.strokeStyle = 'rgba(110, 238, 255, 0.35)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(256 + Math.cos(a) * 24, 256 + Math.sin(a) * 24);
+    ctx.lineTo(256 + Math.cos(a) * 246, 256 + Math.sin(a) * 246);
+    ctx.stroke();
+  }
+
+  // Outer glowing cyan lip
+  ctx.strokeStyle = '#5cf6ff';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.arc(256, 256, 246, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const tex = finalizeSrgbTex(c);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  decalTextureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Nova: High-Energy Solar Plasma Core Texture with Radial Flare Rays.
+ */
+export function getNovaSolarCoreTexture(): THREE.CanvasTexture {
+  const key = 'nova_solar_core_v1';
+  const hit = decalTextureCache.get(key);
+  if (hit) return hit;
+
+  const [c, ctx] = createCanvas(256, 256);
+  const bg = ctx.createRadialGradient(128, 128, 6, 128, 128, 126);
+  bg.addColorStop(0.0, '#fff7cc');
+  bg.addColorStop(0.28, '#ffb81c');
+  bg.addColorStop(0.65, '#ff5a00');
+  bg.addColorStop(1.0, '#4d1200');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 256, 256);
+
+  ctx.strokeStyle = 'rgba(255, 242, 168, 0.65)';
+  ctx.lineWidth = 4;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(128 + Math.cos(a) * 20, 128 + Math.sin(a) * 20);
+    ctx.lineTo(128 + Math.cos(a) * 108, 128 + Math.sin(a) * 108);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = '#ffd24d';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.arc(128, 128, 102, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const tex = finalizeSrgbTex(c);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  decalTextureCache.set(key, tex);
+  return tex;
+}
+

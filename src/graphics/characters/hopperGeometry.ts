@@ -47,12 +47,13 @@ export function getCachedHopperArmorPatch(
       thetaEnd,
       thickness,
       bevelInset = 0.008,
-      segPhi = 22,
-      segTheta = 12,
+      segPhi = 30,
+      segTheta = 16,
     } = opts;
 
     const geom = new THREE.BufferGeometry();
     const positions: number[] = [];
+    const uvs: number[] = [];
     const indices: number[] = [];
 
     const phiSpan = Math.abs(phiEnd - phiStart);
@@ -94,6 +95,7 @@ export function getCachedHopperArmorPatch(
           const y = (ry + offset) * sinT;
           const z = (rz + offset) * cosT * cosP;
           positions.push(x, y, z);
+          uvs.push(vp, vt);
         }
       }
 
@@ -144,6 +146,7 @@ export function getCachedHopperArmorPatch(
     }
 
     geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geom.setIndex(indices);
     geom.computeVertexNormals();
     return geom;
@@ -161,8 +164,8 @@ export function getCachedHopperVisorLens(
   rz: number,
   height: number,
   angleSpan: number,
-  segX = 32,
-  segY = 20
+  segX = 40,
+  segY = 24
 ): THREE.BufferGeometry {
   return createOrGetHopperGeom(key, () => {
     const geom = new THREE.BufferGeometry();
@@ -212,7 +215,7 @@ export function getCachedHopperBeveledPlate(
   depth: number,
   bevelThickness = 0.008,
   bevelSize = 0.008,
-  bevelSegments = 2,
+  bevelSegments = 3,
   mirrorX = false
 ): THREE.BufferGeometry {
   const fullKey = `${key}_${mirrorX ? 'L' : 'R'}`;
@@ -231,7 +234,7 @@ export function getCachedHopperBeveledPlate(
       bevelThickness,
       bevelSize,
       bevelSegments,
-      curveSegments: 12,
+      curveSegments: 16,
     });
     geom.center();
     geom.computeVertexNormals();
@@ -245,7 +248,7 @@ export function getCachedHopperRing(
   outerRadius: number,
   depth: number,
   bevel = 0.004,
-  segments = 32
+  segments = 40
 ): THREE.BufferGeometry {
   return createOrGetHopperGeom(key, () => {
     const shape = new THREE.Shape();
@@ -259,7 +262,7 @@ export function getCachedHopperRing(
       bevelEnabled: bevel > 0,
       bevelThickness: bevel,
       bevelSize: bevel,
-      bevelSegments: 2,
+      bevelSegments: 3,
       curveSegments: segments,
     });
     geom.center();
@@ -271,7 +274,7 @@ export function getCachedHopperRing(
 export function getCachedHopperLathe(
   key: string,
   profile: Array<[number, number]>,
-  segments = 24
+  segments = 32
 ): THREE.BufferGeometry {
   return createOrGetHopperGeom(key, () => {
     const pts = profile.map(([r, y]) => new THREE.Vector2(r, y));
@@ -291,7 +294,7 @@ export function getCachedHopperTopCrest(
   height: number,
   angleStart: number,
   angleEnd: number,
-  segments = 24
+  segments = 32
 ): THREE.BufferGeometry {
   return createOrGetHopperGeom(key, () => {
     const shape = new THREE.Shape();
@@ -334,12 +337,13 @@ export function getCachedHopperPauldronShell(
   thickness = 0.016,
   arcStart = 0.26,
   arcEnd = Math.PI * 0.5,
-  segU = 22,
-  segV = 12
+  segU = 30,
+  segV = 16
 ): THREE.BufferGeometry {
   return createOrGetHopperGeom(key, () => {
     const geom = new THREE.BufferGeometry();
     const positions: number[] = [];
+    const uvs: number[] = [];
     const indices: number[] = [];
 
     const pushLayer = (offset: number, flip: boolean): number => {
@@ -356,6 +360,7 @@ export function getCachedHopperPauldronShell(
           const y = (ry + offset) * sinE;
           const z = (rz + offset) * cosE * Math.sin(azim);
           positions.push(x, y, z);
+          uvs.push(vu, vv);
         }
       }
       const stride = segU + 1;
@@ -387,6 +392,7 @@ export function getCachedHopperPauldronShell(
     }
 
     geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geom.setIndex(indices);
     geom.computeVertexNormals();
     return geom;
@@ -437,8 +443,8 @@ export function getCachedHopperEarFrame(key: string): THREE.BufferGeometry {
       bevelEnabled: true,
       bevelThickness: 0.008,
       bevelSize: 0.007,
-      bevelSegments: 2,
-      curveSegments: 8,
+      bevelSegments: 3,
+      curveSegments: 12,
     });
     // Keep y=0 near base hinge pivot, center only X and Z
     geom.translate(0, 0, -0.020);
@@ -469,8 +475,8 @@ export function getCachedHopperEarEnergyPanel(
       bevelEnabled: true,
       bevelThickness: 0.003,
       bevelSize: 0.003,
-      bevelSegments: 1,
-      curveSegments: 6,
+      bevelSegments: 2,
+      curveSegments: 10,
     });
     geom.translate(0, 0, -depth * 0.5);
 
@@ -529,8 +535,8 @@ export function getCachedHopperRabbitEmblem(key: string): THREE.BufferGeometry {
       bevelEnabled: true,
       bevelThickness: 0.0022,
       bevelSize: 0.0018,
-      bevelSegments: 2,
-      curveSegments: 10,
+      bevelSegments: 3,
+      curveSegments: 14,
     });
     geom.center();
     geom.computeVertexNormals();
@@ -567,12 +573,16 @@ export function getCachedHopperCutDiamond(
     const Apex: [number, number, number] = [0, 0, -backZ];
 
     const positions: number[] = [];
+    const uvs: number[] = [];
     const pushTri = (
       a: [number, number, number],
       b: [number, number, number],
       c: [number, number, number]
     ) => {
       positions.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+      for (const pt of [a, b, c]) {
+        uvs.push(pt[0] / Math.max(0.001, halfW * 2) + 0.5, pt[1] / Math.max(0.001, halfH * 2) + 0.5);
+      }
     };
 
     // Front diamond table (CCW facing +Z)
@@ -596,6 +606,7 @@ export function getCachedHopperCutDiamond(
     pushTri(L, T, Apex);
 
     geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geom.computeVertexNormals();
     return geom;
   });
@@ -611,8 +622,8 @@ export function getCachedHopperHelicalSpring(
   tubeRadius = 0.0132,
   height = 0.114,
   coils = 3.5,
-  radialSegments = 12,
-  tubularSegments = 88
+  radialSegments = 16,
+  tubularSegments = 112
 ): THREE.BufferGeometry {
   return createOrGetHopperGeom(key, () => {
     const pts: THREE.Vector3[] = [];
@@ -640,3 +651,4 @@ export function getCachedHopperHelicalSpring(
     return geom;
   });
 }
+

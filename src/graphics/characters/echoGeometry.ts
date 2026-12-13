@@ -47,12 +47,13 @@ export function getCachedEchoArmorPatch(
       thetaEnd,
       thickness,
       bevelInset = 0.008,
-      segPhi = 22,
-      segTheta = 12,
+      segPhi = 30,
+      segTheta = 16,
     } = opts;
 
     const geom = new THREE.BufferGeometry();
     const positions: number[] = [];
+    const uvs: number[] = [];
     const indices: number[] = [];
 
     const phiSpan = Math.abs(phiEnd - phiStart);
@@ -94,6 +95,7 @@ export function getCachedEchoArmorPatch(
           const y = (ry + offset) * sinT;
           const z = (rz + offset) * cosT * cosP;
           positions.push(x, y, z);
+          uvs.push(vp, vt);
         }
       }
 
@@ -144,6 +146,7 @@ export function getCachedEchoArmorPatch(
     }
 
     geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geom.setIndex(indices);
     geom.computeVertexNormals();
     return geom;
@@ -161,8 +164,8 @@ export function getCachedEchoVisorLens(
   rz: number,
   height: number,
   angleSpan: number,
-  segX = 32,
-  segY = 20
+  segX = 40,
+  segY = 24
 ): THREE.BufferGeometry {
   return createOrGetEchoGeom(key, () => {
     const geom = new THREE.BufferGeometry();
@@ -212,7 +215,7 @@ export function getCachedEchoBeveledPlate(
   depth: number,
   bevelThickness = 0.008,
   bevelSize = 0.008,
-  bevelSegments = 2,
+  bevelSegments = 3,
   mirrorX = false
 ): THREE.BufferGeometry {
   const fullKey = `${key}_${mirrorX ? 'L' : 'R'}`;
@@ -230,8 +233,8 @@ export function getCachedEchoBeveledPlate(
       bevelEnabled: bevelSize > 0,
       bevelThickness,
       bevelSize,
-      bevelSegments,
-      curveSegments: 12,
+      bevelSegments: Math.max(bevelSegments, 3),
+      curveSegments: 16,
     });
     geom.center();
     geom.computeVertexNormals();
@@ -245,7 +248,7 @@ export function getCachedEchoRing(
   outerRadius: number,
   depth: number,
   bevel = 0.004,
-  segments = 32
+  segments = 40
 ): THREE.BufferGeometry {
   return createOrGetEchoGeom(key, () => {
     const shape = new THREE.Shape();
@@ -259,8 +262,8 @@ export function getCachedEchoRing(
       bevelEnabled: bevel > 0,
       bevelThickness: bevel,
       bevelSize: bevel,
-      bevelSegments: 2,
-      curveSegments: segments,
+      bevelSegments: 3,
+      curveSegments: Math.max(segments, 40),
     });
     geom.center();
     geom.computeVertexNormals();
@@ -271,11 +274,11 @@ export function getCachedEchoRing(
 export function getCachedEchoLathe(
   key: string,
   profile: Array<[number, number]>,
-  segments = 28
+  segments = 36
 ): THREE.BufferGeometry {
   return createOrGetEchoGeom(key, () => {
     const pts = profile.map(([r, y]) => new THREE.Vector2(r, y));
-    const geom = new THREE.LatheGeometry(pts, segments);
+    const geom = new THREE.LatheGeometry(pts, Math.max(segments, 36));
     geom.computeVertexNormals();
     return geom;
   });
@@ -292,12 +295,13 @@ export function getCachedEchoPauldronShell(
   thickness = 0.016,
   arcStart = 0.16,
   arcEnd = Math.PI * 0.5,
-  segU = 24,
-  segV = 12
+  segU = 32,
+  segV = 16
 ): THREE.BufferGeometry {
   return createOrGetEchoGeom(key, () => {
     const geom = new THREE.BufferGeometry();
     const positions: number[] = [];
+    const uvs: number[] = [];
     const indices: number[] = [];
 
     const pushLayer = (offset: number, flip: boolean): number => {
@@ -314,6 +318,7 @@ export function getCachedEchoPauldronShell(
           const y = (ry + offset) * sinE;
           const z = (rz + offset) * cosE * Math.sin(azim);
           positions.push(x, y, z);
+          uvs.push(vu, vv);
         }
       }
       const stride = segU + 1;
@@ -345,6 +350,7 @@ export function getCachedEchoPauldronShell(
     }
 
     geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geom.setIndex(indices);
     geom.computeVertexNormals();
     return geom;
@@ -352,21 +358,31 @@ export function getCachedEchoPauldronShell(
 }
 
 /**
- * True parabolic concave outer/inner dish hull with realistic stepped exterior housing.
+ * True parabolic concave outer/inner dish hull with realistic stepped exterior housing
+ * and planar radial UVs so Echo's concentric dish telemetry rings project cleanly.
  */
 export function getCachedEchoParabolicDishInner(key: string): THREE.BufferGeometry {
   return createOrGetEchoGeom(key, () => {
     const pts: THREE.Vector2[] = [];
     const maxR = 0.212;
     const depth = 0.106;
-    const steps = 14;
+    const steps = 20;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const r = t * maxR;
       const y = depth * Math.pow(t, 1.85);
       pts.push(new THREE.Vector2(r, y));
     }
-    const geom = new THREE.LatheGeometry(pts, 36);
+    const geom = new THREE.LatheGeometry(pts, 48);
+    const pos = geom.getAttribute('position');
+    const uvs = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      uvs[i * 2] = 0.5 + 0.5 * (x / maxR);
+      uvs[i * 2 + 1] = 0.5 + 0.5 * (z / maxR);
+    }
+    geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     geom.computeVertexNormals();
     return geom;
   });
@@ -385,7 +401,7 @@ export function getCachedEchoParabolicDishOuter(key: string): THREE.BufferGeomet
       new THREE.Vector2(0.222, 0.106),
       new THREE.Vector2(0.212, 0.108),
     ];
-    const geom = new THREE.LatheGeometry(pts, 36);
+    const geom = new THREE.LatheGeometry(pts, 48);
     geom.computeVertexNormals();
     return geom;
   });
@@ -402,14 +418,14 @@ export function getCachedEchoWirelessArc(
 ): THREE.BufferGeometry {
   return createOrGetEchoGeom(key, () => {
     const pts: THREE.Vector3[] = [];
-    const segs = 16;
+    const segs = 24;
     const halfSpan = angleSpan * 0.5;
     for (let i = 0; i <= segs; i++) {
       const a = -halfSpan + (i / segs) * angleSpan;
       pts.push(new THREE.Vector3(Math.cos(a) * radius, Math.sin(a) * radius, 0));
     }
     const curve = new THREE.CatmullRomCurve3(pts);
-    const geom = new THREE.TubeGeometry(curve, segs, tubeRadius, 8, false);
+    const geom = new THREE.TubeGeometry(curve, segs, tubeRadius, 12, false);
     geom.computeVertexNormals();
     return geom;
   });
@@ -451,7 +467,7 @@ export function getCachedEchoShoulderWave(
       return new THREE.Vector3(x, y, z);
     });
     const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.12);
-    const geom = new THREE.TubeGeometry(curve, 52, 0.0056, 8, false);
+    const geom = new THREE.TubeGeometry(curve, 68, 0.0056, 12, false);
     geom.computeVertexNormals();
     return geom;
   });
@@ -471,7 +487,7 @@ export function getCachedEchoTransmissionCable(key: string): THREE.BufferGeometr
       new THREE.Vector3(-0.332, 0.358, -0.014),
     ];
     const curve = new THREE.CatmullRomCurve3(pts);
-    const geom = new THREE.TubeGeometry(curve, 36, 0.0175, 10, false);
+    const geom = new THREE.TubeGeometry(curve, 48, 0.0175, 14, false);
     geom.computeVertexNormals();
     return geom;
   });
@@ -492,7 +508,7 @@ export function getCachedEchoCrownRib(
 ): THREE.BufferGeometry {
   return createOrGetEchoGeom(key, () => {
     const pts: THREE.Vector3[] = [];
-    const segs = 14;
+    const segs = 22;
     for (let i = 0; i <= segs; i++) {
       const theta = thetaStart + (i / segs) * (thetaEnd - thetaStart);
       const cosT = Math.cos(theta);
@@ -506,7 +522,7 @@ export function getCachedEchoCrownRib(
       );
     }
     const curve = new THREE.CatmullRomCurve3(pts);
-    const geom = new THREE.TubeGeometry(curve, segs, tubeRadius, 8, false);
+    const geom = new THREE.TubeGeometry(curve, segs, tubeRadius, 12, false);
     geom.computeVertexNormals();
     return geom;
   });

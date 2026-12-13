@@ -8,6 +8,11 @@ import * as THREE from 'three';
 import { CharacterId } from '../game/types';
 import { CHARACTERS } from '../game/constants';
 import { createBombermanMesh, setRobotVisorExpression } from '../graphics/models';
+import {
+  animateCharacterIdleQuirks,
+  extractCharacterAnimParts,
+  resetCharacterWalkPosture,
+} from '../graphics/characters/characterWalkAnimator';
 import { disposeObjectSafely } from '../graphics/outlineUtils';
 import { VisorExpression } from '../graphics/textureGenerator';
 import { createStylizedMaterial, updateStylizedLightingContext } from '../graphics/stylizedLighting';
@@ -162,49 +167,22 @@ export const Character3DView: React.FC<Character3DViewProps> = ({
       window.addEventListener('pointerup', handlePointerUp);
     }
 
-    const cachedTorso = characterMesh.getObjectByName('torso');
-    const cachedHead = characterMesh.getObjectByName('head');
-    const cachedLeftArm = characterMesh.getObjectByName('leftArm');
-    const cachedRightArm = characterMesh.getObjectByName('rightArm');
-    const cachedLeftLeg = characterMesh.getObjectByName('leftLeg');
-    const cachedRightLeg = characterMesh.getObjectByName('rightLeg');
+    const animParts = extractCharacterAnimParts(characterMesh);
 
     const viewTarget = new THREE.Vector3(0, 0.65, 0);
     // 7. Render Loop
     const renderFrame = (_dt: number, elapsed: number) => {
-      // Characters must NOT rotate, they must strictly face front towards the player
-      characterMesh.rotation.y = 0;
+      // Characters face front towards the player (or follow interactive drag if enabled)
+      characterMesh.rotation.set(0, interactive ? targetRotationY : 0, 0);
 
-      // 1. Natural cartoon breathing & posture idle bob
-      const breath = Math.sin(elapsed * 3.0);
-      const bob = breath * 0.035;
-      characterMesh.position.y = bob;
+      // Dedicated per-character robotic idle animation (zero organic breathing)
+      resetCharacterWalkPosture(animParts);
+      const idleMotion = animateCharacterIdleQuirks(characterId, elapsed, animParts);
+      characterMesh.position.y = idleMotion.offsetY;
+      characterMesh.rotation.x = idleMotion.bodyPitchX;
+      characterMesh.rotation.z = idleMotion.bodyRollZ;
 
-      // 2. Torso subtle breathing expansion
-      if (cachedTorso) {
-        cachedTorso.scale.y = 1 + breath * 0.025;
-        cachedTorso.scale.x = 1 + Math.cos(elapsed * 3.0) * 0.015;
-      }
-
-      // 3. Head gentle inquisitive nods and subtle looking
-      if (cachedHead) {
-        cachedHead.rotation.y = Math.sin(elapsed * 1.5) * 0.06;
-        cachedHead.rotation.x = Math.sin(elapsed * 2.2) * 0.04;
-      }
-
-      // 4. Arms ready stance / living idle sway
-      if (cachedLeftArm && cachedRightArm) {
-        cachedLeftArm.rotation.z = -0.16 + Math.sin(elapsed * 2.2) * 0.05;
-        cachedLeftArm.rotation.x = Math.sin(elapsed * 2.8) * 0.06;
-        cachedRightArm.rotation.z = 0.16 - Math.sin(elapsed * 2.2) * 0.05;
-        cachedRightArm.rotation.x = -Math.sin(elapsed * 2.8) * 0.06;
-      }
-
-      // 5. Solid grounded heroic stance on legs
-      if (cachedLeftLeg) cachedLeftLeg.rotation.x = 0;
-      if (cachedRightLeg) cachedRightLeg.rotation.x = 0;
-
-      // 6. Dynamic facial expression with natural periodic blinking in idle
+      // Dynamic facial expression with crisp optical visor blink
       const curExpr = expressionRef.current;
       const targetExpr: VisorExpression = curExpr
         ? curExpr

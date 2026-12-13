@@ -518,24 +518,31 @@ export class SceneManager {
     this.contactShadowsMesh.count = 0;
     this.contactShadowsMesh.visible = false;
 
-    this.scene.add(this.backgroundGroup);
-    this.scene.add(this.arenaGroup);
-    this.scene.add(this.contactShadowsMesh);
-    this.scene.add(this.suddenDeathPillarsGroup);
-    this.scene.add(this.lavaHazardsGroup);
-    this.scene.add(this.shockHazardsGroup);
-    this.scene.add(this.laserHazardsGroup);
-    this.scene.add(this.itemsGroup);
-    this.scene.add(this.bombsGroup);
-    this.scene.add(this.meteorsGroup);
-    this.scene.add(this.volcanoShotsGroup);
-    this.scene.add(this.mountProjectilesGroup);
-    this.scene.add(this.mountEffectsGroup);
-    this.scene.add(this.flamesGroup);
-    this.scene.add(this.defenseTowersGroup);
-    this.scene.add(this.playersGroup);
-    this.scene.add(this.victoryEffectsGroup);
-    this.scene.add(this.debrisGroup);
+    const staticContainers: THREE.Object3D[] = [
+      this.backgroundGroup,
+      this.arenaGroup,
+      this.contactShadowsMesh,
+      this.suddenDeathPillarsGroup,
+      this.lavaHazardsGroup,
+      this.shockHazardsGroup,
+      this.laserHazardsGroup,
+      this.itemsGroup,
+      this.bombsGroup,
+      this.meteorsGroup,
+      this.volcanoShotsGroup,
+      this.mountProjectilesGroup,
+      this.mountEffectsGroup,
+      this.flamesGroup,
+      this.defenseTowersGroup,
+      this.playersGroup,
+      this.victoryEffectsGroup,
+      this.debrisGroup,
+    ];
+    for (let i = 0; i < staticContainers.length; i++) {
+      staticContainers[i].matrixAutoUpdate = false;
+      staticContainers[i].updateMatrix();
+      this.scene.add(staticContainers[i]);
+    }
 
     this.particles = new ParticleSystem(this.debrisGroup);
     this.particles.setQuality(this.particleQuality);
@@ -1684,6 +1691,8 @@ export class SceneManager {
 
           group.add(pillarGroup);
           group.add(warning);
+          group.matrixAutoUpdate = false;
+          group.updateMatrix();
           this.suddenDeathPillarsGroup.add(group);
 
           entry = { group, pillar: pillarGroup, warning, debrisSpawned: false };
@@ -1739,7 +1748,8 @@ export class SceneManager {
       time,
       this.particles,
       this.victorySystem,
-      dynamicEntityShadows
+      dynamicEntityShadows,
+      this.camera.position
     );
     this.animTimeMs = this.animTimeMs * 0.85 + (performance.now() - animStart) * 0.15;
 

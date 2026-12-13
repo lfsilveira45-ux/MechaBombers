@@ -13,29 +13,62 @@ import { buildNovaModel } from './characters/novaModel';
 export { setRobotVisorExpression } from './characters/robotShared';
 export { updateFuseLightningArcs } from './characters/fuseModel';
 
+export function stripCharacterGloss(group: THREE.Object3D): void {
+  group.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) {
+      const m = child as THREE.Mesh;
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      for (const mat of mats) {
+        if (!mat) continue;
+        if ('roughness' in mat) (mat as any).roughness = 1.0;
+        if ('metalness' in mat) (mat as any).metalness = 0.0;
+        if ('clearcoat' in mat) (mat as any).clearcoat = 0.0;
+        if ('clearcoatRoughness' in mat) (mat as any).clearcoatRoughness = 1.0;
+        if ('envMapIntensity' in mat) (mat as any).envMapIntensity = 0.0;
+        if ('specularIntensity' in mat) (mat as any).specularIntensity = 0.0;
+        if ('reflectivity' in mat) (mat as any).reflectivity = 0.0;
+      }
+    }
+  });
+}
+
 export function createBombermanMesh(charDef: CharacterDef): THREE.Group {
+  let mesh: THREE.Group;
   switch (charDef.id) {
     case 'vektor':
-      return buildVektorModel(charDef);
+      mesh = buildVektorModel(charDef);
+      break;
     case 'bastion':
-      return buildBastionModel(charDef);
+      mesh = buildBastionModel(charDef);
+      break;
     case 'sprout':
-      return buildSproutModel(charDef);
+      mesh = buildSproutModel(charDef);
+      break;
     case 'prism':
-      return buildPrismModel(charDef);
+      mesh = buildPrismModel(charDef);
+      break;
     case 'fuse':
-      return buildFuseModel(charDef);
+      mesh = buildFuseModel(charDef);
+      break;
     case 'aegis':
-      return buildAegisModel(charDef);
+      mesh = buildAegisModel(charDef);
+      break;
     case 'hopper':
-      return buildHopperModel(charDef);
+      mesh = buildHopperModel(charDef);
+      break;
     case 'echo':
-      return buildEchoModel(charDef);
+      mesh = buildEchoModel(charDef);
+      break;
     case 'clamp':
-      return buildClampModel(charDef);
+      mesh = buildClampModel(charDef);
+      break;
     case 'nova':
-      return buildNovaModel(charDef);
+      mesh = buildNovaModel(charDef);
+      break;
     default:
-      return buildVektorModel(charDef);
+      mesh = buildVektorModel(charDef);
+      break;
   }
+  stripCharacterGloss(mesh);
+  return mesh;
 }

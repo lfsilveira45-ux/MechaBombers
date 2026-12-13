@@ -26,6 +26,10 @@ import {
 } from '../graphics/models';
 import { applyHopperSpringLeg, HOPPER_SPRING_HEIGHT } from '../graphics/characters/robotShared';
 import {
+  type BastionEnergyMaterials,
+  updateBastionLavaFlow,
+} from '../graphics/characters/bastionModel';
+import {
   type ClampEnergyMaterials,
   updateClampCranePistons,
 } from '../graphics/characters/clampModel';
@@ -739,8 +743,144 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
 
         if (isBursting) {
           resetCharacterWalkPosture(nodes, { keepHead: true, keepArms: true, keepLegs: false });
-          if (cId === 'hopper') {
-            // Spring-coil crouch-to-leap showcase pose
+          nodes.mesh.position.y = 0;
+          nodes.mesh.rotation.set(0, 0, 0);
+
+          if (cId === 'vektor') {
+            // Supersonic Dash Windup -> Double Cyber Spin -> Heroic Strike
+            if (burstProgress < 0.22) {
+              const prep = Math.sin((burstProgress / 0.22) * Math.PI * 0.5);
+              nodes.mesh.position.y = -prep * 0.05;
+              nodes.mesh.rotation.set(prep * 0.24, -prep * 0.35, 0);
+              if (nodes.leftLeg) nodes.leftLeg.rotation.set(0.35 * prep, 0, 0);
+              if (nodes.rightLeg) nodes.rightLeg.rotation.set(-0.42 * prep, 0, 0);
+              if (nodes.leftArm) nodes.leftArm.rotation.set(0.55 * prep, 0, -0.34);
+              if (nodes.rightArm) nodes.rightArm.rotation.set(0.55 * prep, 0, 0.34);
+              if (nodes.head) nodes.head.rotation.set(-0.14 * prep, 0.22 * prep, 0);
+            } else if (burstProgress < 0.72) {
+              const spinT = (burstProgress - 0.22) / 0.50;
+              const arc = Math.sin(spinT * Math.PI);
+              nodes.mesh.position.y = arc * 0.24;
+              nodes.mesh.rotation.set(0.10, spinT * Math.PI * 4, arc * 0.08);
+              if (nodes.leftArm) nodes.leftArm.rotation.set(-1.35, 0.25, -0.45);
+              if (nodes.rightArm) nodes.rightArm.rotation.set(-0.65, -0.25, 0.55);
+              if (nodes.leftLeg) nodes.leftLeg.rotation.set(0.45 * arc, 0, -0.10);
+              if (nodes.rightLeg) nodes.rightLeg.rotation.set(-0.35 * arc, 0, 0.10);
+              if (nodes.head) nodes.head.rotation.set(-0.10, 0, 0);
+            } else {
+              const settleT = (burstProgress - 0.72) / 0.28;
+              const punch = Math.sin(settleT * Math.PI * 0.5);
+              nodes.mesh.position.y = (1 - settleT) * 0.05;
+              nodes.mesh.rotation.set(0.08 * (1 - settleT), -0.24 * punch, 0);
+              if (nodes.leftArm) nodes.leftArm.rotation.set(-1.45 * punch, 0.15, -0.24);
+              if (nodes.rightArm) nodes.rightArm.rotation.set(0.35 * punch, 0, 0.42);
+              if (nodes.head) nodes.head.rotation.set(-0.08, 0.24 * punch, 0);
+            }
+          } else if (cId === 'bastion') {
+            // Magma Titan Gauntlet Overhead Slam -> Volcanic Roar
+            if (burstProgress < 0.32) {
+              const raise = Math.sin((burstProgress / 0.32) * Math.PI * 0.5);
+              nodes.mesh.position.y = raise * 0.08;
+              if (nodes.torso) nodes.torso.scale.set(1 + raise * 0.04, 1 + raise * 0.05, 1 + raise * 0.04);
+              if (nodes.leftArm) nodes.leftArm.rotation.set(-raise * 2.25, 0, -0.34);
+              if (nodes.rightArm) nodes.rightArm.rotation.set(-raise * 2.25, 0, 0.34);
+              if (nodes.head) nodes.head.rotation.set(-0.18 * raise, 0, 0);
+            } else if (burstProgress < 0.48) {
+              const slam = (burstProgress - 0.32) / 0.16;
+              const squash = Math.sin(slam * Math.PI);
+              nodes.mesh.position.y = -squash * 0.06;
+              if (nodes.torso) nodes.torso.scale.set(1 + squash * 0.09, 1 - squash * 0.07, 1 + squash * 0.09);
+              if (nodes.leftArm) nodes.leftArm.rotation.set(-2.25 + slam * 2.55, 0, -0.34);
+              if (nodes.rightArm) nodes.rightArm.rotation.set(-2.25 + slam * 2.55, 0, 0.34);
+              if (nodes.head) nodes.head.rotation.set(0.14 * squash, 0, 0);
+            } else {
+              const roarT = (burstProgress - 0.48) / 0.52;
+              const roar = Math.sin(roarT * Math.PI);
+              const shake = Math.sin(elapsed * 28) * 0.025 * roar;
+              nodes.mesh.position.y = roar * 0.03;
+              nodes.mesh.rotation.set(-0.08 * roar, 0, shake);
+              if (nodes.torso) nodes.torso.scale.set(1 + roar * 0.05, 1 + roar * 0.04, 1 + roar * 0.05);
+              if (nodes.leftArm) nodes.leftArm.rotation.set(-0.75 * roar, 0.25, -0.78 * roar - 0.26);
+              if (nodes.rightArm) nodes.rightArm.rotation.set(-0.75 * roar, -0.25, 0.78 * roar + 0.26);
+              if (nodes.head) nodes.head.rotation.set(-0.34 * roar, shake * 1.5, 0);
+              if (nodes.leftHorn) nodes.leftHorn.rotation.set(shake * 0.8, 0, -0.04 * roar);
+              if (nodes.rightHorn) nodes.rightHorn.rotation.set(shake * 0.8, 0, 0.04 * roar);
+            }
+          } else if (cId === 'sprout') {
+            // Joyful Botanical Twirl-Leap & Leaf Bloom
+            if (burstProgress < 0.68) {
+              const spinT = burstProgress / 0.68;
+              const arc = Math.sin(spinT * Math.PI);
+              nodes.mesh.position.y = arc * 0.26;
+              nodes.mesh.rotation.set(0, spinT * Math.PI * 2, Math.sin(spinT * Math.PI * 2) * 0.08);
+              if (nodes.leftArm) nodes.leftArm.rotation.set(-1.65 * arc - 0.4, 0, -0.45);
+              if (nodes.rightArm) nodes.rightArm.rotation.set(-1.65 * arc - 0.4, 0, 0.45);
+              if (nodes.head) nodes.head.rotation.set(-0.14 * arc, 0, Math.sin(elapsed * 8) * 0.12);
+            } else {
+              const cheerT = (burstProgress - 0.68) / 0.32;
+              const bounce = Math.abs(Math.sin(cheerT * Math.PI * 2)) * 0.07;
+              nodes.mesh.position.y = bounce;
+              if (nodes.leftArm) nodes.leftArm.rotation.set(-2.1, 0, -0.38 + Math.sin(elapsed * 16) * 0.20);
+              if (nodes.rightArm) nodes.rightArm.rotation.set(-2.1, 0, 0.38 - Math.sin(elapsed * 16) * 0.20);
+              if (nodes.head) nodes.head.rotation.set(-0.08, Math.sin(elapsed * 9) * 0.12, Math.sin(elapsed * 7) * 0.08);
+            }
+            if (nodes.sproutTop) nodes.sproutTop.rotation.set(Math.sin(elapsed * 12) * 0.14, 0, Math.cos(elapsed * 9) * 0.16);
+            if (nodes.leafStem) nodes.leafStem.rotation.set(Math.sin(elapsed * 13) * 0.08, 0, 0);
+            if (nodes.leftLeaf) nodes.leftLeaf.rotation.set(Math.sin(elapsed * 14) * 0.16, 0, -0.18);
+            if (nodes.rightLeaf) nodes.rightLeaf.rotation.set(Math.sin(elapsed * 14 + 0.8) * 0.16, 0, 0.18);
+          } else if (cId === 'prism') {
+            // Royal Crystal Levitation & Aristocratic Flourish
+            const lift = Math.sin(burstProgress * Math.PI);
+            const turn = Math.sin(Math.min(1, burstProgress * 1.15) * Math.PI * 0.5);
+            nodes.mesh.position.y = 0.04 + lift * 0.24;
+            nodes.mesh.rotation.set(-0.06 * lift, turn * Math.PI * 2, Math.sin(elapsed * 3.5) * 0.04 * lift);
+            if (nodes.torso) nodes.torso.scale.set(1.02, 1.03, 1.02);
+            if (nodes.leftArm) nodes.leftArm.rotation.set(-0.85 * lift - 0.15, 0.45 * lift, -0.45 - 0.35 * lift);
+            if (nodes.rightArm) nodes.rightArm.rotation.set(-0.85 * lift - 0.15, -0.45 * lift, 0.45 + 0.35 * lift);
+            if (nodes.leftLeg) nodes.leftLeg.rotation.set(0.18 * lift, 0, -0.06);
+            if (nodes.rightLeg) nodes.rightLeg.rotation.set(-0.10 * lift, 0, 0.06);
+            if (nodes.head) nodes.head.rotation.set(-0.10 * lift, Math.sin(elapsed * 4) * 0.12, 0.06 * lift);
+          } else if (cId === 'fuse') {
+            // High-Voltage Overcharge Squat -> Electric Surge Burst
+            if (burstProgress < 0.30) {
+              const charge = Math.sin((burstProgress / 0.30) * Math.PI * 0.5);
+              nodes.mesh.position.set(Math.sin(elapsed * 55) * 0.015, -charge * 0.05, 0);
+              nodes.mesh.rotation.set(charge * 0.16, 0, 0);
+              if (nodes.leftArm) nodes.leftArm.rotation.set(-0.65 * charge, 0.35, -0.35);
+              if (nodes.rightArm) nodes.rightArm.rotation.set(-0.65 * charge, -0.35, 0.35);
+              if (nodes.head) nodes.head.rotation.set(0.18 * charge, 0, 0);
+            } else {
+              const blastT = (burstProgress - 0.30) / 0.70;
+              const arc = Math.sin(blastT * Math.PI);
+              nodes.mesh.position.set(Math.sin(elapsed * 60) * 0.02 * arc, arc * 0.22, 0);
+              nodes.mesh.rotation.set(-0.12 * arc, 0, Math.sin(elapsed * 40) * 0.03 * arc);
+              if (nodes.leftArm) nodes.leftArm.rotation.set(-2.35 * arc - 0.2, 0, -0.32 - arc * 0.22);
+              if (nodes.rightArm) nodes.rightArm.rotation.set(-2.35 * arc - 0.2, 0, 0.32 + arc * 0.22);
+              if (nodes.head) nodes.head.rotation.set(-0.36 * arc, Math.sin(elapsed * 12) * 0.10, 0);
+            }
+          } else if (cId === 'aegis') {
+            // Vanguard Shield Guard Brace -> Heroic Shield-Bash & Dorsal Ring Spin
+            const brace = Math.sin(Math.min(1, burstProgress / 0.35) * Math.PI * 0.5);
+            const bash = burstProgress > 0.35 ? Math.sin(((burstProgress - 0.35) / 0.65) * Math.PI) : 0;
+            nodes.mesh.position.y = bash * 0.09;
+            nodes.mesh.rotation.set(-0.05 * bash, 0.28 * brace - 0.18 * bash, 0);
+            if (nodes.leftArm) {
+              nodes.leftArm.rotation.set(-0.95 - bash * 0.25, 0.42, -0.18);
+            }
+            if (nodes.rightArm) {
+              nodes.rightArm.rotation.set(-0.45 - bash * 1.15, 0, 0.28 + bash * 0.14);
+            }
+            if (nodes.aegisKiteShield) {
+              nodes.aegisKiteShield.rotation.set(0.08 - bash * 0.18, -0.24 - bash * 0.16, 0.10 * bash);
+            }
+            if (nodes.head) {
+              nodes.head.rotation.set(-0.10 * bash, -0.18 * brace, 0);
+            }
+            if (nodes.aegisShield) {
+              nodes.aegisShield.rotation.z = elapsed * 3.2;
+            }
+          } else if (cId === 'hopper') {
+            // Spring-Coil Crouch-to-Super-Leap Showcase Pose
             const cycle = (burstProgress * 2.0) % 1.0;
             if (cycle < 0.28) {
               const crouch = Math.sin((cycle / 0.28) * Math.PI);
@@ -748,54 +888,72 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
               applyHopperSpringLeg(nodes.leftLeg, sq);
               applyHopperSpringLeg(nodes.rightLeg, sq);
               nodes.mesh.position.y = -(1 - sq) * HOPPER_SPRING_HEIGHT;
-              nodes.mesh.rotation.set(crouch * 0.10, 0, 0);
-              if (nodes.leftEar) nodes.leftEar.rotation.set(-0.24, 0.10, 0.42);
-              if (nodes.rightEar) nodes.rightEar.rotation.set(-0.24, -0.10, -0.42);
+              nodes.mesh.rotation.set(crouch * 0.12, 0, 0);
+              if (nodes.leftArm) nodes.leftArm.rotation.set(-0.65 * crouch, 0, -0.32);
+              if (nodes.rightArm) nodes.rightArm.rotation.set(-0.65 * crouch, 0, 0.32);
+              if (nodes.leftEar) nodes.leftEar.rotation.set(-0.24, 0.10, 0.44);
+              if (nodes.rightEar) nodes.rightEar.rotation.set(-0.24, -0.10, -0.44);
             } else {
               const airT = (cycle - 0.28) / 0.72;
               const arc = Math.sin(airT * Math.PI);
-              const stretch = 1.0 + arc * 0.42;
+              const stretch = 1.0 + arc * 0.44;
               applyHopperSpringLeg(nodes.leftLeg, stretch);
               applyHopperSpringLeg(nodes.rightLeg, stretch);
               if (nodes.leftLeg) nodes.leftLeg.rotation.set(arc * 0.24, 0, -0.08);
               if (nodes.rightLeg) nodes.rightLeg.rotation.set(arc * 0.24, 0, 0.08);
-              nodes.mesh.position.y = arc * 0.36;
+              nodes.mesh.position.y = arc * 0.38;
               nodes.mesh.rotation.set(-arc * 0.16, 0, 0);
-              if (nodes.leftEar) nodes.leftEar.rotation.set(-0.46, 0.10, 0.28);
-              if (nodes.rightEar) nodes.rightEar.rotation.set(-0.46, -0.10, -0.28);
+              if (nodes.leftArm) nodes.leftArm.rotation.set(-1.85 * arc - 0.3, 0, -0.45);
+              if (nodes.rightArm) nodes.rightArm.rotation.set(-1.85 * arc - 0.3, 0, 0.45);
+              if (nodes.leftEar) nodes.leftEar.rotation.set(-0.48, 0.10, 0.26);
+              if (nodes.rightEar) nodes.rightEar.rotation.set(-0.48, -0.10, -0.26);
             }
-          } else {
-            const hop = Math.abs(Math.sin(elapsed * 9.5)) * 0.14;
-            nodes.mesh.position.y = hop;
-            nodes.mesh.rotation.set(0, 0, 0);
-          }
-          if (nodes.torso) {
-            nodes.torso.scale.set(1.03, 1.03, 1.03);
-          }
-          if (nodes.head) {
-            nodes.head.rotation.y = Math.sin(elapsed * 5) * 0.16;
-            nodes.head.rotation.x = -0.06 + Math.sin(elapsed * 9.5) * 0.06;
-          }
-          if (nodes.leftArm) {
-            nodes.leftArm.rotation.z = -0.58 + Math.sin(elapsed * 12) * 0.18;
-            nodes.leftArm.rotation.x = -0.32;
-          }
-          if (nodes.rightArm) {
-            nodes.rightArm.rotation.z = 0.58 - Math.sin(elapsed * 12) * 0.18;
-            nodes.rightArm.rotation.x = -0.32;
-          }
-          if (cId === 'clamp' && nodes.clampRig) {
-            const rig = nodes.clampRig;
+            if (nodes.head) {
+              nodes.head.rotation.set(-0.10, Math.sin(elapsed * 6) * 0.10, 0);
+            }
+          } else if (cId === 'echo') {
+            // Recon Spin -> Tactical Comms Lock & Sonar Broadcast
+            if (burstProgress < 0.46) {
+              const spinT = burstProgress / 0.46;
+              const arc = Math.sin(spinT * Math.PI);
+              nodes.mesh.position.y = arc * 0.16;
+              nodes.mesh.rotation.set(0, spinT * Math.PI * 2, 0);
+              if (nodes.leftArm) nodes.leftArm.rotation.set(-1.6, 0, -0.42);
+              if (nodes.rightArm) nodes.rightArm.rotation.set(-1.6, 0, 0.42);
+            } else {
+              const lockT = Math.sin(((burstProgress - 0.46) / 0.54) * Math.PI);
+              nodes.mesh.position.y = 0;
+              nodes.mesh.rotation.set(0.05 * lockT, -0.24 * lockT, 0);
+              if (nodes.leftArm) nodes.leftArm.rotation.set(-1.25 * lockT - 0.2, 0.38 * lockT, -0.26);
+              if (nodes.rightArm) nodes.rightArm.rotation.set(-0.55 * lockT, -0.24, 0.46);
+              if (nodes.leftLeg) nodes.leftLeg.rotation.set(-0.24 * lockT, 0, -0.04);
+              if (nodes.rightLeg) nodes.rightLeg.rotation.set(0.26 * lockT, 0, 0.04);
+              if (nodes.head) nodes.head.rotation.set(-0.08 * lockT, 0.22 * lockT, 0);
+            }
+          } else if (cId === 'clamp') {
+            // Overhead Hydraulic Crane Strike & Pincer Snap
             const swing = Math.sin(burstProgress * Math.PI);
-            const segBRotX = swing * 0.28;
-            rig.cranePivot.rotation.set(swing * 0.58, -swing * 0.18, 0);
-            rig.segB.rotation.set(segBRotX, 0, 0);
-            updateClampCranePistons(rig, segBRotX);
-            rig.clawHead.rotation.set(0.04 - swing * 0.42, -0.14, 0.04);
-            const jawClamp = burstProgress < 0.42 ? 0.36 : -0.14 + Math.sin(elapsed * 16) * 0.08;
-            rig.leftJaw.rotation.set(0, 0, -jawClamp);
-            rig.rightJaw.rotation.set(0, 0, jawClamp);
+            nodes.mesh.position.y = swing * 0.05;
+            nodes.mesh.rotation.set(0.05 * swing, -0.14 * swing, 0);
+            if (nodes.leftArm) nodes.leftArm.rotation.set(0.32 * swing, 0, -0.34);
+            if (nodes.rightArm) nodes.rightArm.rotation.set(-1.85 * swing - 0.2, 0.18, 0.38);
+            if (nodes.head) nodes.head.rotation.set(-0.08 * swing, 0.14 * swing, 0);
+            if (nodes.clampRig) {
+              const rig = nodes.clampRig;
+              const segBRotX = swing * 0.16;
+              rig.cranePivot.rotation.set(swing * 0.46, -swing * 0.05, 0);
+              rig.segB.rotation.set(segBRotX, 0, 0);
+              updateClampCranePistons(rig, segBRotX);
+              rig.clawHead.rotation.set(0.04 - swing * 0.36, -0.06, 0.04);
+              const jawClamp = burstProgress < 0.42 ? 0.36 : -0.14 + Math.sin(elapsed * 16) * 0.08;
+              rig.leftJaw.rotation.set(0, 0, -jawClamp);
+              rig.rightJaw.rotation.set(0, 0, jawClamp);
+            }
           } else if (cId === 'nova') {
+            // Meteor Bombardment Hover Salvo
+            const lift = Math.sin(burstProgress * Math.PI);
+            nodes.mesh.position.y = 0.06 + lift * 0.20;
+            nodes.mesh.rotation.set(0.08 * lift, 0, 0);
             const novaMats = nodes.mesh.userData.novaEnergyMats as NovaEnergyMaterials | undefined;
             applyNovaSalvoAnimation(nodes.novaRig || undefined, novaMats, burstProgress, elapsed, 1.1);
             if (nodes.rightArm) {
@@ -804,8 +962,17 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
             if (nodes.leftArm) {
               nodes.leftArm.rotation.set(-0.35, -0.08, -0.32);
             }
+            if (nodes.head) {
+              nodes.head.rotation.set(-0.18 * lift, 0, 0);
+            }
           }
-          setRobotVisorExpression(nodes.mesh, cId === 'nova' ? 'special' : 'victory');
+
+          setRobotVisorExpression(
+            nodes.mesh,
+            cId === 'nova' || cId === 'fuse' || cId === 'bastion' || cId === 'echo'
+              ? 'special'
+              : 'victory'
+          );
         } else if (isWalkingRef.current) {
           const walkMotion = animateCharacterWalk(cId, elapsed, nodes);
           nodes.mesh.position.y = walkMotion.bounceY;
@@ -814,10 +981,9 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
           setRobotVisorExpression(nodes.mesh, blinkCycle < 0.15 ? 'blink' : 'idle');
         } else {
           resetCharacterWalkPosture(nodes, { keepHead: true, keepArms: true, keepLegs: false });
-          const breath = Math.sin(elapsed * 2.4);
-          nodes.mesh.position.y = breath * 0.015;
-          nodes.mesh.rotation.set(0, 0, 0);
-          animateCharacterIdleQuirks(cId, elapsed, nodes);
+          const idleMotion = animateCharacterIdleQuirks(cId, elapsed, nodes);
+          nodes.mesh.position.y = idleMotion.offsetY;
+          nodes.mesh.rotation.set(idleMotion.bodyPitchX, 0, idleMotion.bodyRollZ);
           if (cId === 'aegis' && nodes.aegisShield) {
             nodes.aegisShield.rotation.z = elapsed * 0.45;
           }
@@ -826,19 +992,10 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
         }
 
         if (cId === 'bastion') {
-          const bastionMats = nodes.mesh.userData.bastionEnergyMats as
-            | {
-                magmaOrange: THREE.MeshStandardMaterial;
-                magmaYellow: THREE.MeshStandardMaterial;
-                coreGlass: THREE.MeshPhysicalMaterial;
-              }
-            | undefined;
+          const bastionMats = nodes.mesh.userData.bastionEnergyMats as BastionEnergyMaterials | undefined;
           if (bastionMats) {
-            const lavaWave = Math.sin(elapsed * (isBursting ? 10.5 : 2.5)) * 0.5 + 0.5;
-            const burstBoost = isBursting ? 1.05 : 0;
-            bastionMats.magmaOrange.emissiveIntensity = 1.48 + lavaWave * 0.35 + burstBoost;
-            bastionMats.magmaYellow.emissiveIntensity = 1.80 + lavaWave * 0.42 + burstBoost * 1.1;
-            bastionMats.coreGlass.emissiveIntensity = 1.08 + lavaWave * 0.28 + burstBoost * 0.8;
+            const surge = isBursting ? 1.15 : isWalkingRef.current ? 0.35 : 0.10;
+            updateBastionLavaFlow(bastionMats, elapsed, surge, false);
           }
         } else if (cId === 'sprout') {
           const sproutMats = nodes.mesh.userData.sproutEnergyMats as

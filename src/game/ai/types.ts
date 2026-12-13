@@ -27,6 +27,9 @@ export interface BotPlan {
   decisionJitter: number;
   personalitySeed: number;
   mountActionCooldown: number;
+  lastMoveDir: Direction;
+  dirCommitTimer: number;
+  blockedTileTimer: number;
 }
 
 export const CARDINAL_DIRS: Array<{ dx: number; dy: number; dir: Direction }> = [

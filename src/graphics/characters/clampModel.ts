@@ -11,7 +11,19 @@ import {
   createArticulatedFist,
   finalizeCharacterModel,
 } from './robotShared';
-import { getRobotArmorNormalTexture, getRobotVisorTexture } from '../textureGenerator';
+import { getRobotVisorTexture } from '../textureGenerator';
+import {
+  createCharacterLedDiscHalo,
+  createCharacterLedOrbHalo,
+  createCleanVisorGlassMaterial,
+  createPureBlackVisorScreenMaterial,
+  getCharArmorNormalTex,
+  getCharArmorRoughnessTex,
+  getCharCarbonNormalTex,
+  getCharCarbonRoughnessTex,
+  getCharCrystalNormalTex,
+  getClampHazardStripeTexture,
+} from './characterMaterials';
 import {
   getCachedClampArmorPatch,
   getCachedClampBeveledPlate,
@@ -55,6 +67,7 @@ interface ClampPBRMaterials extends ClampEnergyMaterials {
   tealSecondary: THREE.MeshPhysicalMaterial;
   yellowIndustrial: THREE.MeshPhysicalMaterial;
   yellowHighlight: THREE.MeshPhysicalMaterial;
+  hazardPlateMat: THREE.MeshPhysicalMaterial;
   graphiteStructural: THREE.MeshStandardMaterial;
   cavityDark: THREE.MeshStandardMaterial;
   silverMetallic: THREE.MeshStandardMaterial;
@@ -63,58 +76,82 @@ interface ClampPBRMaterials extends ClampEnergyMaterials {
 }
 
 function createClampMaterials(): ClampPBRMaterials {
-  const normalTex = getRobotArmorNormalTexture();
+  const armorNormal = getCharArmorNormalTex();
+  const armorRough = getCharArmorRoughnessTex();
+  const carbonNormal = getCharCarbonNormalTex();
+  const carbonRough = getCharCarbonRoughnessTex();
+  const crystalNormal = getCharCrystalNormalTex();
+  const hazardTex = getClampHazardStripeTexture();
   const visorTex = getRobotVisorTexture('clamp', 'idle');
 
   const tealPrimary = new THREE.MeshPhysicalMaterial({
     color: 0x21bdb8,
-    roughness: 0.28,
-    metalness: 0.34,
-    clearcoat: 0.42,
-    clearcoatRoughness: 0.18,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.12, 0.12),
-    envMapIntensity: 0.94,
+    roughness: 0.24,
+    roughnessMap: armorRough,
+    metalness: 0.36,
+    clearcoat: 0.56,
+    clearcoatRoughness: 0.14,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.16, 0.16),
+    envMapIntensity: 1.06,
   });
 
   const tealSecondary = new THREE.MeshPhysicalMaterial({
     color: 0x168f8b,
-    roughness: 0.34,
-    metalness: 0.40,
-    clearcoat: 0.30,
-    clearcoatRoughness: 0.22,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.12, 0.12),
-    envMapIntensity: 0.90,
+    roughness: 0.28,
+    roughnessMap: armorRough,
+    metalness: 0.42,
+    clearcoat: 0.44,
+    clearcoatRoughness: 0.18,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.15, 0.15),
+    envMapIntensity: 1.02,
   });
 
   const yellowIndustrial = new THREE.MeshPhysicalMaterial({
     color: 0xffb619,
-    roughness: 0.26,
-    metalness: 0.30,
-    clearcoat: 0.38,
-    clearcoatRoughness: 0.18,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.11, 0.11),
-    envMapIntensity: 0.96,
+    roughness: 0.22,
+    roughnessMap: armorRough,
+    metalness: 0.32,
+    clearcoat: 0.52,
+    clearcoatRoughness: 0.14,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.15, 0.15),
+    envMapIntensity: 1.08,
   });
 
   const yellowHighlight = new THREE.MeshPhysicalMaterial({
     color: 0xffca42,
-    roughness: 0.22,
-    metalness: 0.36,
-    clearcoat: 0.44,
-    clearcoatRoughness: 0.16,
-    envMapIntensity: 1.0,
+    roughness: 0.18,
+    roughnessMap: armorRough,
+    metalness: 0.38,
+    clearcoat: 0.56,
+    clearcoatRoughness: 0.12,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.11, 0.11),
+    envMapIntensity: 1.12,
+  });
+
+  const hazardPlateMat = new THREE.MeshPhysicalMaterial({
+    map: hazardTex,
+    roughness: 0.24,
+    roughnessMap: armorRough,
+    metalness: 0.30,
+    clearcoat: 0.46,
+    clearcoatRoughness: 0.15,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.12, 0.12),
+    envMapIntensity: 1.06,
   });
 
   const graphiteStructural = new THREE.MeshStandardMaterial({
     color: 0x252938,
-    roughness: 0.46,
-    metalness: 0.64,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.14, 0.14),
-    envMapIntensity: 0.94,
+    roughness: 0.42,
+    roughnessMap: carbonRough,
+    metalness: 0.66,
+    normalMap: carbonNormal,
+    normalScale: new THREE.Vector2(0.22, 0.22),
+    envMapIntensity: 1.02,
   });
 
   const cavityDark = new THREE.MeshStandardMaterial({
@@ -124,73 +161,59 @@ function createClampMaterials(): ClampPBRMaterials {
   });
 
   const silverMetallic = new THREE.MeshStandardMaterial({
-    color: 0x8995a8,
-    roughness: 0.20,
-    metalness: 0.88,
-    envMapIntensity: 1.22,
+    color: 0x9aa6ba,
+    roughness: 0.16,
+    metalness: 0.90,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.09, 0.09),
+    envMapIntensity: 1.32,
   });
 
   const cyanEmissive = new THREE.MeshStandardMaterial({
     color: 0x00e5ff,
     emissive: 0x00dcff,
-    emissiveIntensity: 1.78,
-    roughness: 0.14,
-    metalness: 0.10,
+    emissiveIntensity: 2.38,
+    roughness: 0.10,
+    metalness: 0.08,
     toneMapped: false,
   });
 
   const cyanHotCore = new THREE.MeshStandardMaterial({
-    color: 0xd8fdff,
-    emissive: 0x62f4ff,
-    emissiveIntensity: 2.30,
-    roughness: 0.08,
-    metalness: 0.05,
+    color: 0xe6feff,
+    emissive: 0x72f6ff,
+    emissiveIntensity: 3.0,
+    roughness: 0.06,
+    metalness: 0.04,
     toneMapped: false,
   });
 
   const cyanGlassOuter = new THREE.MeshPhysicalMaterial({
     color: 0x7df3ff,
-    emissive: 0x00a6d6,
-    emissiveIntensity: 0.32,
-    roughness: 0.06,
-    metalness: 0.06,
+    emissive: 0x00a8dd,
+    emissiveIntensity: 0.42,
+    roughness: 0.05,
+    metalness: 0.05,
     clearcoat: 1.0,
     clearcoatRoughness: 0.04,
+    ior: 1.85,
+    normalMap: crystalNormal,
+    normalScale: new THREE.Vector2(0.16, 0.16),
     transparent: true,
-    opacity: 0.62,
-    depthWrite: false,
-    envMapIntensity: 1.5,
-  });
-
-  const visorScreen = new THREE.MeshStandardMaterial({
-    map: visorTex,
-    emissiveMap: visorTex,
-    emissive: 0xffffff,
-    emissiveIntensity: 2.35,
-    color: 0x02040a,
-    roughness: 0.12,
-    metalness: 0.24,
-    side: THREE.DoubleSide,
-    toneMapped: false,
-  });
-
-  const visorGlass = new THREE.MeshPhysicalMaterial({
-    color: 0x040b18,
-    roughness: 0.06,
-    metalness: 0.10,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
-    transparent: true,
-    opacity: 0.18,
+    opacity: 0.64,
     depthWrite: false,
     envMapIntensity: 1.55,
   });
+
+  const visorScreen = createPureBlackVisorScreenMaterial(visorTex, 3.35);
+
+  const visorGlass = createCleanVisorGlassMaterial(0x040b18);
 
   return {
     tealPrimary,
     tealSecondary,
     yellowIndustrial,
     yellowHighlight,
+    hazardPlateMat,
     graphiteStructural,
     cavityDark,
     silverMetallic,
@@ -408,6 +431,18 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
   headShell.add(rearVentCyan);
   headEx.add(rearVentCyan);
 
+  const rearVentHot = markDetail(
+    new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.008, 0.008), mats.cyanHotCore)
+  );
+  rearVentHot.position.set(0, -0.026, -0.323);
+  headShell.add(rearVentHot);
+  headEx.add(rearVentHot);
+
+  const rearVentHalo = createCharacterLedDiscHalo(0x00eeff, 0.060, 0.34, 'clamp_rear_vent_halo');
+  rearVentHalo.position.set(0, -0.026, -0.329);
+  headShell.add(rearVentHalo);
+  headEx.add(rearVentHalo);
+
   // Industrial Yellow Top Sagittal Crest (beveled segmented ridge across crown)
   const topCrest = markDetail(
     new THREE.Mesh(
@@ -556,8 +591,8 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
         domeRz + 0.004,
         0.228,
         Math.PI * 0.62,
-        30,
-        16
+        38,
+        22
       ),
       mats.graphiteStructural
     )
@@ -575,8 +610,8 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
         domeRz + 0.010,
         0.205,
         Math.PI * 0.56,
-        32,
-        18
+        40,
+        24
       ),
       mats.visorScreen
     ),
@@ -597,8 +632,8 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
         domeRz + 0.016,
         0.210,
         Math.PI * 0.57,
-        32,
-        18
+        40,
+        24
       ),
       mats.visorGlass
     )
@@ -618,7 +653,7 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
     moduleGroup.rotation.y = s > 0 ? Math.PI / 2 : -Math.PI / 2;
 
     const innerBase = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.114, 0.122, 0.044, 24), mats.graphiteStructural)
+      new THREE.Mesh(new THREE.CylinderGeometry(0.114, 0.122, 0.044, 32), mats.graphiteStructural)
     );
     innerBase.rotation.x = Math.PI / 2;
     moduleGroup.add(innerBase);
@@ -626,7 +661,7 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
 
     const yellowHousingRing = markDetail(
       new THREE.Mesh(
-        getCachedClampRing('clamp_ear_yellow_ring', 0.070, 0.118, 0.038, 0.006, 28),
+        getCachedClampRing('clamp_ear_yellow_ring', 0.070, 0.118, 0.038, 0.006, 40),
         mats.yellowIndustrial
       )
     );
@@ -636,7 +671,7 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
 
     const silverStepRing = markDetail(
       new THREE.Mesh(
-        getCachedClampRing('clamp_ear_silver_ring', 0.054, 0.072, 0.022, 0.003, 24),
+        getCachedClampRing('clamp_ear_silver_ring', 0.054, 0.072, 0.022, 0.003, 36),
         mats.silverMetallic
       )
     );
@@ -645,7 +680,7 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
     headEx.add(silverStepRing);
 
     const cavityBack = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.014, 22), mats.cavityDark)
+      new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.014, 32), mats.cavityDark)
     );
     cavityBack.rotation.x = Math.PI / 2;
     cavityBack.position.z = 0.024;
@@ -653,14 +688,14 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
     headEx.add(cavityBack);
 
     const cyanOuterRing = markDetail(
-      new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.0055, 8, 24), mats.cyanEmissive)
+      new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.0055, 12, 36), mats.cyanEmissive)
     );
     cyanOuterRing.position.z = 0.033;
     moduleGroup.add(cyanOuterRing);
     headEx.add(cyanOuterRing);
 
     const cyanDomeCore = markDetail(
-      new THREE.Mesh(new THREE.SphereGeometry(0.034, 16, 12), mats.cyanEmissive)
+      new THREE.Mesh(new THREE.SphereGeometry(0.034, 24, 18), mats.cyanEmissive)
     );
     cyanDomeCore.scale.set(1, 1, 0.56);
     cyanDomeCore.position.z = 0.030;
@@ -668,12 +703,17 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
     headEx.add(cyanDomeCore);
 
     const cyanDomeHot = markDetail(
-      new THREE.Mesh(new THREE.SphereGeometry(0.020, 12, 10), mats.cyanHotCore)
+      new THREE.Mesh(new THREE.SphereGeometry(0.020, 18, 14), mats.cyanHotCore)
     );
     cyanDomeHot.scale.set(1, 1, 0.52);
     cyanDomeHot.position.z = 0.035;
     moduleGroup.add(cyanDomeHot);
     headEx.add(cyanDomeHot);
+
+    const earHalo = createCharacterLedDiscHalo(0x00eeff, 0.092, 0.40, `${moduleGroup.name}_Halo`);
+    earHalo.position.z = 0.043;
+    moduleGroup.add(earHalo);
+    headEx.add(earHalo);
 
     head.add(moduleGroup);
   }
@@ -727,6 +767,18 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
     abGlow.position.set(0, abY, 0.100);
     chestGroup.add(abGlow);
     torsoEx.add(abGlow);
+
+    const abHot = markDetail(
+      new THREE.Mesh(new THREE.BoxGeometry(0.062 - r * 0.010, 0.0055, 0.010), mats.cyanHotCore)
+    );
+    abHot.position.set(0, abY, 0.104);
+    chestGroup.add(abHot);
+    torsoEx.add(abHot);
+
+    const abHalo = createCharacterLedDiscHalo(0x00eeff, 0.062, 0.34, `clamp_ab_halo_${r}`);
+    abHalo.position.set(0, abY, 0.109);
+    chestGroup.add(abHalo);
+    torsoEx.add(abHalo);
   }
 
   // Turquoise upper shoulder-collar guards + diagonal X-crossed industrial yellow chest harness
@@ -765,16 +817,34 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
     torsoEx.add(upperStrap);
 
     const strapBolt = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.014, 8), mats.silverMetallic)
+      new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.014, 12), mats.silverMetallic)
     );
     strapBolt.rotation.x = Math.PI / 2;
     strapBolt.position.set(s * 0.132, 0.114, 0.110);
     chestGroup.add(strapBolt);
     torsoEx.add(strapBolt);
 
-    // Lower diagonal yellow harness arm (going outward-down from chest core)
+    // Lower diagonal yellow harness arm (viewer-left -X uses contoured diagonal hazard striping)
     const lowerStrap = markDetail(
-      new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.042, 0.044), mats.yellowIndustrial)
+      new THREE.Mesh(
+        getCachedClampBeveledPlate(
+          'clamp_lower_strap_plate',
+          [
+            [-0.068, -0.021],
+            [0.068, -0.021],
+            [0.068, 0.021],
+            [-0.068, 0.021],
+          ],
+          0.040,
+          0.004,
+          0.004,
+          2,
+          false,
+          true,
+          s < 0
+        ),
+        s < 0 ? mats.hazardPlateMat : mats.yellowIndustrial
+      )
     );
     lowerStrap.position.set(s * 0.088, 0.016, 0.104);
     lowerStrap.rotation.set(0.08, s * 0.34, -s * 0.38);
@@ -782,23 +852,12 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
     torsoEx.add(lowerStrap);
   }
 
-  // Diagonal black hazard stripes on viewer-left (-X) lower diagonal chest strap (matching reference)
-  for (let h = 0; h < 2; h++) {
-    const chestHazard = markDetail(
-      new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.044, 0.048), mats.cavityDark)
-    );
-    chestHazard.position.set(-0.072 - h * 0.032, 0.022 - h * 0.012, 0.110);
-    chestHazard.rotation.set(0.08, -0.34, -0.25);
-    chestGroup.add(chestHazard);
-    torsoEx.add(chestHazard);
-  }
-
   // Central Circular Cyan Reactor Core (Yellow Bevel Ring + Silver Rim + Cyan Core + Glass Lens)
   const chestCoreGroup = new THREE.Group();
   chestCoreGroup.position.set(0, 0.056, 0.120);
 
   const coreBase = markDetail(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.074, 0.036, 24), mats.graphiteStructural)
+    new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.074, 0.036, 32), mats.graphiteStructural)
   );
   coreBase.rotation.x = Math.PI / 2;
   chestCoreGroup.add(coreBase);
@@ -806,7 +865,7 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
 
   const coreYellowRing = markDetail(
     new THREE.Mesh(
-      getCachedClampRing('clamp_chest_core_yellow', 0.044, 0.068, 0.020, 0.005, 28),
+      getCachedClampRing('clamp_chest_core_yellow', 0.044, 0.068, 0.020, 0.005, 40),
       mats.yellowIndustrial
     )
   );
@@ -816,7 +875,7 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
 
   const coreSilverRing = markDetail(
     new THREE.Mesh(
-      getCachedClampRing('clamp_chest_core_silver', 0.036, 0.047, 0.014, 0.003, 24),
+      getCachedClampRing('clamp_chest_core_silver', 0.036, 0.047, 0.014, 0.003, 36),
       mats.silverMetallic
     )
   );
@@ -825,7 +884,7 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
   torsoEx.add(coreSilverRing);
 
   const coreCyanEmitter = markDetail(
-    new THREE.Mesh(new THREE.SphereGeometry(0.034, 18, 14), mats.cyanEmissive)
+    new THREE.Mesh(new THREE.SphereGeometry(0.034, 24, 18), mats.cyanEmissive)
   );
   coreCyanEmitter.scale.set(1, 1, 0.54);
   coreCyanEmitter.position.z = 0.024;
@@ -833,7 +892,7 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
   torsoEx.add(coreCyanEmitter);
 
   const coreHotSpot = markDetail(
-    new THREE.Mesh(new THREE.SphereGeometry(0.020, 14, 10), mats.cyanHotCore)
+    new THREE.Mesh(new THREE.SphereGeometry(0.020, 18, 14), mats.cyanHotCore)
   );
   coreHotSpot.scale.set(1, 1, 0.50);
   coreHotSpot.position.z = 0.030;
@@ -841,12 +900,17 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
   torsoEx.add(coreHotSpot);
 
   const coreGlassLens = markDetail(
-    new THREE.Mesh(new THREE.SphereGeometry(0.038, 18, 14), mats.cyanGlassOuter)
+    new THREE.Mesh(new THREE.SphereGeometry(0.038, 24, 18), mats.cyanGlassOuter)
   );
   coreGlassLens.scale.set(1, 1, 0.46);
   coreGlassLens.position.z = 0.027;
   chestCoreGroup.add(coreGlassLens);
   torsoEx.add(coreGlassLens);
+
+  const chestCoreHalo = createCharacterLedOrbHalo(0x00f4ff, 0.098, 0.48, 'clamp_chest_core_halo');
+  chestCoreHalo.position.z = 0.032;
+  chestCoreGroup.add(chestCoreHalo);
+  torsoEx.add(chestCoreHalo);
 
   chestGroup.add(chestCoreGroup);
 
@@ -953,6 +1017,18 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
   torso.add(rearVentGlow);
   torsoEx.add(rearVentGlow);
 
+  const rearVentHotBar = markDetail(
+    new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.011, 0.010), mats.cyanHotCore)
+  );
+  rearVentHotBar.position.set(-0.042, 0.056, -0.160);
+  torso.add(rearVentHotBar);
+  torsoEx.add(rearVentHotBar);
+
+  const rearSpineHalo = createCharacterLedDiscHalo(0x00eeff, 0.052, 0.32, 'clamp_rear_spine_halo');
+  rearSpineHalo.position.set(-0.042, 0.056, -0.165);
+  torso.add(rearSpineHalo);
+  torsoEx.add(rearSpineHalo);
+
   const rearBeltPod = markDetail(
     new THREE.Mesh(new THREE.BoxGeometry(0.128, 0.046, 0.044), mats.yellowIndustrial)
   );
@@ -968,7 +1044,7 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
   // ============================================================================
   const clawBase = new THREE.Group();
   clawBase.name = 'ClawBase';
-  clawBase.position.set(0.115, 0.155, -0.155);
+  clawBase.position.set(0.155, 0.165, -0.195);
   torso.add(clawBase);
   torsoEx.add(clawBase);
 
@@ -982,7 +1058,7 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
   const baseYellowCollar = markDetail(
     new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.092, 0.068, 16), mats.yellowIndustrial)
   );
-  baseYellowCollar.position.set(0.012, 0.020, -0.022);
+  baseYellowCollar.position.set(0.015, 0.020, -0.022);
   clawBase.add(baseYellowCollar);
   torsoEx.add(baseYellowCollar);
 
@@ -999,13 +1075,13 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
   // ClawArmSegmentA: Lower angled yellow & graphite boom rising behind +X shoulder to ClawJoint
   const segA = new THREE.Group();
   segA.name = 'ClawArmSegmentA';
-  segA.position.set(0.020, 0.025, -0.025);
+  segA.position.set(0.025, 0.025, -0.025);
   cranePivot.add(segA);
 
-  const segALength = 0.52;
+  const segALength = 0.58;
   const segABoomGroup = new THREE.Group();
-  // Tilt segment A slightly outward (+X) and slightly back (-Z) to place ClawJoint cleanly above right-rear helmet
-  segABoomGroup.rotation.set(-0.16, 0, -0.25);
+  // Tilt segment A outward (+X) and back (-Z) to place ClawJoint cleanly outside & behind right helmet
+  segABoomGroup.rotation.set(-0.20, 0, -0.34);
 
   const segABody = markDetail(
     new THREE.Mesh(new THREE.BoxGeometry(0.104, segALength, 0.112), mats.yellowIndustrial)
@@ -1059,39 +1135,55 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
 
   // Prominent Circular Drum Joint (Yellow Outer Housing + Graphite Core + Glowing Cyan Center Cap)
   const jointYellowOuter = markDetail(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.098, 0.132, 22), mats.yellowIndustrial)
+    new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.098, 0.132, 32), mats.yellowIndustrial)
   );
   jointYellowOuter.rotation.z = Math.PI / 2;
   clawJoint.add(jointYellowOuter);
   torsoEx.add(jointYellowOuter);
 
   const jointGraphiteCore = markDetail(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.144, 20), mats.graphiteStructural)
+    new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.144, 28), mats.graphiteStructural)
   );
   jointGraphiteCore.rotation.z = Math.PI / 2;
   clawJoint.add(jointGraphiteCore);
   torsoEx.add(jointGraphiteCore);
 
   const jointSilverRing = markDetail(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.050, 0.150, 18), mats.silverMetallic)
+    new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.050, 0.150, 24), mats.silverMetallic)
   );
   jointSilverRing.rotation.z = Math.PI / 2;
   clawJoint.add(jointSilverRing);
   torsoEx.add(jointSilverRing);
 
   const jointCyanCap = markDetail(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.156, 16), mats.cyanEmissive)
+    new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.156, 24), mats.cyanEmissive)
   );
   jointCyanCap.rotation.z = Math.PI / 2;
   clawJoint.add(jointCyanCap);
   torsoEx.add(jointCyanCap);
+
+  for (const jSide of [-1, 1]) {
+    const jointHot = markDetail(
+      new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.008, 16), mats.cyanHotCore)
+    );
+    jointHot.rotation.z = Math.PI / 2;
+    jointHot.position.x = jSide * 0.078;
+    clawJoint.add(jointHot);
+    torsoEx.add(jointHot);
+
+    const jointHalo = createCharacterLedDiscHalo(0x00eeff, 0.054, 0.34, `clamp_joint_halo_${jSide}`);
+    jointHalo.position.x = jSide * 0.085;
+    jointHalo.rotation.y = (jSide * Math.PI) / 2;
+    clawJoint.add(jointHalo);
+    torsoEx.add(jointHalo);
+  }
 
   // ClawArmSegmentB: Upper heavy beveled yellow & graphite crane boom extending up-right-forward
   const segB = new THREE.Group();
   segB.name = 'ClawArmSegmentB';
   clawJoint.add(segB);
 
-  const segBEnd = new THREE.Vector3(0.195, 0.215, 0.255);
+  const segBEnd = new THREE.Vector3(0.245, 0.255, 0.320);
   const segBLen = segBEnd.length();
   const segBDir = segBEnd.clone().normalize();
   const segBQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), segBDir);
@@ -1201,7 +1293,7 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
   const clawHead = new THREE.Group();
   clawHead.name = 'clamp_claw';
   clawHead.position.copy(segBEnd);
-  clawHead.rotation.set(0.04, -0.14, 0.04);
+  clawHead.rotation.set(0.04, -0.06, 0.04);
   segB.add(clawHead);
 
   // Heavy Graphite Upper Turret Block + Silver Collars + Bottom Glowing Cyan Indicator Bar
@@ -1241,6 +1333,11 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
   clawCyanHot.position.set(0, -0.024, 0.106);
   clawHead.add(clawCyanHot);
   torsoEx.add(clawCyanHot);
+
+  const clawBarHalo = createCharacterLedOrbHalo(0x00f2ff, 0.084, 0.42, 'clamp_claw_bar_halo');
+  clawBarHalo.position.set(0, -0.024, 0.092);
+  clawHead.add(clawBarHalo);
+  torsoEx.add(clawBarHalo);
 
   const clawLowerNeck = markDetail(
     new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.066, 0.074, 16), mats.graphiteStructural)
@@ -1356,7 +1453,7 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
     pauldron.rotation.z = -sign * 0.18;
 
     if (side === 'left') {
-      // VIEWER-LEFT: Wide Industrial Yellow Shoulder Pauldron with 3D Black Hazard Stripes + Teal Trim
+      // VIEWER-LEFT: Wide Industrial Yellow Shoulder Pauldron with Contoured Black Hazard Stripes + Teal Trim
       const mainPauldronShell = markDetail(
         new THREE.Mesh(
           getCachedClampArmorPatch('clamp_pauldron_left', {
@@ -1369,8 +1466,8 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
             thetaEnd: Math.PI * 0.48,
             thickness: 0.020,
             bevelInset: 0.007,
-            segPhi: 18,
-            segTheta: 10,
+            segPhi: 26,
+            segTheta: 14,
           }),
           mats.yellowIndustrial
         )
@@ -1379,19 +1476,28 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
       pauldron.add(mainPauldronShell);
       ex.add(mainPauldronShell);
 
-      // Diagonal black hazard stripes seated flush on outer front-upper slope of yellow shoulder
-      for (let st = -1; st <= 1; st++) {
-        const stripe = markDetail(
-          new THREE.Mesh(new THREE.BoxGeometry(0.020, 0.078, 0.020), mats.cavityDark)
-        );
-        const sx = -0.056 + st * 0.030;
-        const sy = 0.072 - st * 0.006;
-        const sz = 0.098 - st * 0.032;
-        stripe.position.set(sx, sy, sz);
-        stripe.rotation.set(-0.56, -0.34, -0.50);
-        pauldron.add(stripe);
-        ex.add(stripe);
-      }
+      // Flush contoured diagonal hazard-striped upper armor panel on front slope of left shoulder
+      const hazardArmorOverlay = markDetail(
+        new THREE.Mesh(
+          getCachedClampArmorPatch('clamp_pauldron_hazard_overlay', {
+            rx: 0.1255,
+            ry: 0.1075,
+            rz: 0.1235,
+            phiStart: -0.14,
+            phiEnd: 1.02,
+            thetaStart: 0.22,
+            thetaEnd: 0.46,
+            thickness: 0.0215,
+            bevelInset: 0.004,
+            segPhi: 22,
+            segTheta: 10,
+          }),
+          mats.hazardPlateMat
+        )
+      );
+      hazardArmorOverlay.rotation.y = -Math.PI * 0.5;
+      pauldron.add(hazardArmorOverlay);
+      ex.add(hazardArmorOverlay);
 
       // Turquoise lower edge wing & recessed silver bolts
       const tealCuffRim = markDetail(
@@ -1430,8 +1536,8 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
             thetaEnd: Math.PI * 0.48,
             thickness: 0.019,
             bevelInset: 0.007,
-            segPhi: 18,
-            segTheta: 10,
+            segPhi: 26,
+            segTheta: 14,
           }),
           mats.yellowIndustrial
         )
@@ -1465,7 +1571,7 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
 
       // Circular glowing cyan dot on outer face of right shoulder
       const dotBezel = markDetail(
-        new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.014, 16), mats.graphiteStructural)
+        new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.014, 22), mats.graphiteStructural)
       );
       dotBezel.rotation.z = Math.PI / 2;
       dotBezel.position.set(0.098, 0.036, 0.032);
@@ -1473,12 +1579,26 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
       ex.add(dotBezel);
 
       const cyanDot = markDetail(
-        new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.018, 14), mats.cyanEmissive)
+        new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.018, 20), mats.cyanEmissive)
       );
       cyanDot.rotation.z = Math.PI / 2;
       cyanDot.position.set(0.100, 0.036, 0.032);
       pauldron.add(cyanDot);
       ex.add(cyanDot);
+
+      const cyanDotHot = markDetail(
+        new THREE.Mesh(new THREE.SphereGeometry(0.009, 14, 12), mats.cyanHotCore)
+      );
+      cyanDotHot.scale.set(0.5, 1, 1);
+      cyanDotHot.position.set(0.107, 0.036, 0.032);
+      pauldron.add(cyanDotHot);
+      ex.add(cyanDotHot);
+
+      const cyanDotHalo = createCharacterLedDiscHalo(0x00eeff, 0.038, 0.34, 'clamp_shoulder_dot_halo');
+      cyanDotHalo.position.set(0.114, 0.036, 0.032);
+      cyanDotHalo.rotation.y = Math.PI / 2;
+      pauldron.add(cyanDotHalo);
+      ex.add(cyanDotHalo);
     }
 
     shoulderGroup.add(pauldron);
@@ -1583,13 +1703,26 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
         ventCyan.position.set(-0.094, vy, 0.008);
         leftShieldGroup.add(ventCyan);
         ex.add(ventCyan);
+
+        const ventHot = markDetail(
+          new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.004, 0.036), mats.cyanHotCore)
+        );
+        ventHot.position.set(-0.097, vy, 0.008);
+        leftShieldGroup.add(ventHot);
+        ex.add(ventHot);
       }
+
+      const forearmVentsHalo = createCharacterLedDiscHalo(0x00eeff, 0.056, 0.34, 'clamp_forearm_vents_halo');
+      forearmVentsHalo.position.set(-0.104, -0.002, 0.008);
+      forearmVentsHalo.rotation.y = -Math.PI / 2;
+      leftShieldGroup.add(forearmVentsHalo);
+      ex.add(forearmVentsHalo);
 
       lowerArmGroup.add(leftShieldGroup);
     } else {
       // VIEWER-RIGHT FOREARM: Yellow Armored Cuff + External Cylindrical Translucent Cyan Energy Capsule
       const silverWristTrim = markDetail(
-        new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.008, 8, 22), mats.silverMetallic)
+        new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.008, 12, 32), mats.silverMetallic)
       );
       silverWristTrim.rotation.x = Math.PI / 2;
       silverWristTrim.position.y = 0.038;
@@ -1610,21 +1743,21 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
 
       // Bottom & top metallic silver endcaps
       const capBottom = markDetail(
-        new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.026, 0.024, 16), mats.silverMetallic)
+        new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.026, 0.024, 24), mats.silverMetallic)
       );
       capBottom.position.y = -0.062;
       capsuleGroup.add(capBottom);
       ex.add(capBottom);
 
       const capTop = markDetail(
-        new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.031, 0.026, 16), mats.silverMetallic)
+        new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.031, 0.026, 24), mats.silverMetallic)
       );
       capTop.position.y = 0.062;
       capsuleGroup.add(capTop);
       ex.add(capTop);
 
       const topNozzle = markDetail(
-        new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.017, 0.026, 12), mats.graphiteStructural)
+        new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.017, 0.026, 18), mats.graphiteStructural)
       );
       topNozzle.position.y = 0.086;
       capsuleGroup.add(topNozzle);
@@ -1632,23 +1765,27 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
 
       // Glowing cyan core rod inside translucent glass reservoir cylinder
       const innerCyanRod = markDetail(
-        new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.104, 14), mats.cyanEmissive)
+        new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.104, 20), mats.cyanEmissive)
       );
       capsuleGroup.add(innerCyanRod);
       ex.add(innerCyanRod);
 
       const innerHotCore = markDetail(
-        new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.092, 10), mats.cyanHotCore)
+        new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.092, 16), mats.cyanHotCore)
       );
       capsuleGroup.add(innerHotCore);
       ex.add(innerHotCore);
 
       const glassSleeve = markDetail(
-        new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.027, 0.108, 16), mats.cyanGlassOuter)
+        new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.027, 0.108, 24), mats.cyanGlassOuter)
       );
       glassSleeve.renderOrder = 10;
       capsuleGroup.add(glassSleeve);
       ex.add(glassSleeve);
+
+      const capsuleHalo = createCharacterLedOrbHalo(0x00f2ff, 0.072, 0.42, 'clamp_capsule_halo');
+      capsuleGroup.add(capsuleHalo);
+      ex.add(capsuleHalo);
 
       lowerArmGroup.add(capsuleGroup);
     }
@@ -1810,6 +1947,18 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
       shinBarGlow.position.set(0, sy, 0.089);
       lowerLegGroup.add(shinBarGlow);
       ex.add(shinBarGlow);
+
+      const shinBarHot = markDetail(
+        new THREE.Mesh(new THREE.BoxGeometry(0.044 - sBar * 0.004, 0.0045, 0.010), mats.cyanHotCore)
+      );
+      shinBarHot.position.set(0, sy, 0.092);
+      lowerLegGroup.add(shinBarHot);
+      ex.add(shinBarHot);
+
+      const shinBarHalo = createCharacterLedDiscHalo(0x00eeff, 0.052, 0.30, `clamp_shin_halo_${side}_${sBar}`);
+      shinBarHalo.position.set(0, sy, 0.098);
+      lowerLegGroup.add(shinBarHalo);
+      ex.add(shinBarHalo);
     }
 
     // Yellow curved ankle collar + side rotary ankle pods
@@ -1921,6 +2070,11 @@ export function buildClampModel(charDef: CharacterDef): THREE.Group {
     toeHotBar.position.set(0, -0.304, 0.187);
     footGroup.add(toeHotBar);
     ex.add(toeHotBar);
+
+    const toeHalo = createCharacterLedDiscHalo(0x00eeff, 0.106, 0.44, `clamp_toe_halo_${side}`);
+    toeHalo.position.set(0, -0.304, 0.194);
+    footGroup.add(toeHalo);
+    ex.add(toeHalo);
 
     const heelCap = markDetail(
       new THREE.Mesh(new THREE.BoxGeometry(0.142, 0.040, 0.044), mats.graphiteStructural)

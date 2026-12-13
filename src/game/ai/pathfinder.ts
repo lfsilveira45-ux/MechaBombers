@@ -205,21 +205,41 @@ export class BotPathfinder {
     hazardMap: HazardMapSystem,
     cols: number,
     rows: number,
-    isEvading: boolean
+    isEvading: boolean,
+    lastMoveDir: Direction = bot.direction
   ): Direction {
     while (queue.length > 0) {
       const target = queue[0];
       const dx = target.x - bot.x;
       const dy = target.y - bot.y;
       const distSq = dx * dx + dy * dy;
-      const arrivalThreshold = isEvading && queue.length === 1 ? 0.05 : 0.12;
+      const arrivalThreshold = isEvading && queue.length === 1 ? 0.10 : 0.18;
 
       if (distSq < arrivalThreshold * arrivalThreshold) {
         queue.shift();
         continue;
       }
 
-      if (Math.abs(dx) > 0.15 && Math.abs(dy) > 0.15) {
+      // Skip already-occupied intermediate waypoint if already progressing cleanly toward the next node
+      if (queue.length > 1) {
+        const next = queue[1];
+        const rx = Math.round(bot.x);
+        const ry = Math.round(bot.y);
+        if (target.x === rx && target.y === ry && distSq < 0.28 * 0.28) {
+          const stepDx = next.x - target.x;
+          const stepDy = next.y - target.y;
+          const alignErr = stepDx !== 0 ? Math.abs(dy) : Math.abs(dx);
+          if (alignErr < 0.24) {
+            queue.shift();
+            continue;
+          }
+        }
+      }
+
+      const hDir: Direction = dx > 0 ? 'right' : 'left';
+      const vDir: Direction = dy > 0 ? 'down' : 'up';
+
+      if (Math.abs(dx) > 0.12 && Math.abs(dy) > 0.12) {
         const rx = Math.round(bot.x);
         const ry = Math.round(bot.y);
         const hStepX = Math.max(1, Math.min(cols - 2, rx + Math.sign(dx)));
@@ -228,22 +248,32 @@ export class BotPathfinder {
         const hWalkable = hazardMap.isWalkableTile(state, hStepX, ry, bot, isEvading, cols, rows);
         const vWalkable = hazardMap.isWalkableTile(state, rx, vStepY, bot, isEvading, cols, rows);
 
-        if (hWalkable && !vWalkable) return dx > 0 ? 'right' : 'left';
-        if (vWalkable && !hWalkable) return dy > 0 ? 'down' : 'up';
+        if (hWalkable && !vWalkable) return hDir;
+        if (vWalkable && !hWalkable) return vDir;
 
         if (hWalkable && vWalkable) {
           const hDanger = dangerGrid[ry * GRID_STRIDE + hStepX];
           const vDanger = dangerGrid[vStepY * GRID_STRIDE + rx];
           if (hDanger !== vDanger) {
-            return hDanger > vDanger ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+            return hDanger > vDanger ? hDir : vDir;
           }
         }
       }
 
-      if (Math.abs(dx) > Math.abs(dy)) {
-        return dx > 0 ? 'right' : 'left';
+      // Direction hysteresis: stick to current axis while it still makes meaningful progress
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+      if (lastMoveDir === hDir && absX > 0.12 && absY < absX + 0.18) {
+        return hDir;
+      }
+      if (lastMoveDir === vDir && absY > 0.12 && absX < absY + 0.18) {
+        return vDir;
+      }
+
+      if (absX > absY) {
+        return hDir;
       } else {
-        return dy > 0 ? 'down' : 'up';
+        return vDir;
       }
     }
 
@@ -299,16 +329,20 @@ export class BotPathfinder {
     cols: number,
     rows: number
   ): Array<{ x: number; y: number }> | null {
-    const targetLength = 2 + Math.floor(Math.random() * 4);
+    const targetLength = 3 + Math.floor(Math.random() * 4);
     const path: Array<{ x: number; y: number }> = [];
     let curX = startX;
     let curY = startY;
+    let prevDx = bot.direction === 'right' ? 1 : bot.direction === 'left' ? -1 : 0;
+    let prevDy = bot.direction === 'down' ? 1 : bot.direction === 'up' ? -1 : 0;
     const stamp = this.nextVisitStamp();
     this.bfsVisited[curY * GRID_STRIDE + curX] = stamp;
 
     for (let i = 0; i < targetLength; i++) {
       const stepDirs = getShuffledCardinalDirs();
-      let moved = false;
+      let bestDir: { dx: number; dy: number; dir: Direction } | null = null;
+      let bestScore = -Infinity;
+
       for (let j = 0; j < 4; j++) {
         const d = stepDirs[j];
         const nx = curX + d.dx;
@@ -323,15 +357,25 @@ export class BotPathfinder {
           hazardMap.isWalkableTile(state, nx, ny, bot, false, cols, rows) &&
           dangerGrid[nIdx] >= SAFE_TIME
         ) {
-          this.bfsVisited[nIdx] = stamp;
-          path.push({ x: nx, y: ny });
-          curX = nx;
-          curY = ny;
-          moved = true;
-          break;
+          // Prefer forward corridor momentum over sharp zig-zags or immediate reversals
+          const dot = d.dx * prevDx + d.dy * prevDy;
+          const momentumBonus = dot > 0 ? (Math.random() < 0.72 ? 4.0 : 0.8) : dot < 0 ? -3.0 : 1.0;
+          const sc = momentumBonus + Math.random() * 1.1;
+          if (sc > bestScore) {
+            bestScore = sc;
+            bestDir = d;
+          }
         }
       }
-      if (!moved) break;
+      if (!bestDir) break;
+      const nx = curX + bestDir.dx;
+      const ny = curY + bestDir.dy;
+      this.bfsVisited[ny * GRID_STRIDE + nx] = stamp;
+      path.push({ x: nx, y: ny });
+      curX = nx;
+      curY = ny;
+      prevDx = bestDir.dx;
+      prevDy = bestDir.dy;
     }
 
     return path.length > 0 ? path : null;
@@ -382,7 +426,7 @@ export class BotPathfinder {
           const itemKey = CLAIM_ITEM | curIdx;
           const penalty = countClaimPenalty(itemKey, 25);
           const eggPriorityBonus = cell.item === 'egg' && bot.mount === null ? -3.0 : 0;
-          const score = curDepth + penalty + eggPriorityBonus + Math.random() * 6.0;
+          const score = curDepth + penalty + eggPriorityBonus + Math.random() * 1.4;
           if (score < bestScore) {
             bestScore = score;
             bestQueuePos = qHead;
@@ -462,7 +506,7 @@ export class BotPathfinder {
           if (cell && cell.type === 'soft_block') {
             const blockKey = CLAIM_BLOCK | curIdx;
             const penalty = countClaimPenalty(blockKey, 25);
-            const score = curDepth + penalty + Math.random() * 6.0;
+            const score = curDepth + penalty + Math.random() * 1.4;
             if (score < bestScore) {
               bestScore = score;
               bestQueuePos = qHead;
@@ -547,7 +591,7 @@ export class BotPathfinder {
       if (hazardMap.enemyTileGrid[curIdx] === 1 && dangerGrid[curIdx] >= SAFE_TIME) {
         const enemyKey = CLAIM_ENEMY | curIdx;
         const penalty = countClaimPenalty(enemyKey, 20);
-        const score = curDepth + penalty + Math.random() * 6.0;
+        const score = curDepth + penalty + Math.random() * 1.4;
         if (score < bestScore) {
           bestScore = score;
           bestQueuePos = qHead;

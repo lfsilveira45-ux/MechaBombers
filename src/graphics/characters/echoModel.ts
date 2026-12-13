@@ -11,7 +11,20 @@ import {
   createArticulatedFist,
   finalizeCharacterModel,
 } from './robotShared';
-import { getRobotArmorNormalTexture, getRobotVisorTexture } from '../textureGenerator';
+import { getRobotVisorTexture } from '../textureGenerator';
+import {
+  createCharacterLedDiscHalo,
+  createCharacterLedOrbHalo,
+  createCleanVisorGlassMaterial,
+  createPureBlackVisorScreenMaterial,
+  getCharArmorNormalTex,
+  getCharArmorRoughnessTex,
+  getCharCarbonNormalTex,
+  getCharCarbonRoughnessTex,
+  getCharCrystalNormalTex,
+  getEchoDishGridTexture,
+  getEchoSoundWaveHubTexture,
+} from './characterMaterials';
 import {
   getCachedEchoArmorPatch,
   getCachedEchoBeveledPlate,
@@ -27,7 +40,7 @@ import {
   getCachedEchoWirelessArc,
 } from './echoGeometry';
 
-function markDetail(obj: THREE.Object3D, name?: string): THREE.Object3D {
+function markDetail<T extends THREE.Object3D>(obj: T, name?: string): T {
   if (name) obj.name = name;
   obj.userData.noOutline = true;
   return obj;
@@ -48,6 +61,8 @@ export interface EchoEnergyMaterials {
 interface EchoPBRMaterials extends EchoEnergyMaterials {
   bluePrimary: THREE.MeshPhysicalMaterial;
   blueSecondary: THREE.MeshPhysicalMaterial;
+  dishGridMat: THREE.MeshStandardMaterial;
+  earHubWaveMat: THREE.MeshStandardMaterial;
   whiteMetallic: THREE.MeshPhysicalMaterial;
   whiteTrim: THREE.MeshPhysicalMaterial;
   silverMetallic: THREE.MeshStandardMaterial;
@@ -59,65 +74,100 @@ interface EchoPBRMaterials extends EchoEnergyMaterials {
 }
 
 function createEchoMaterials(): EchoPBRMaterials {
-  const normalTex = getRobotArmorNormalTexture();
+  const armorNormal = getCharArmorNormalTex();
+  const armorRough = getCharArmorRoughnessTex();
+  const carbonNormal = getCharCarbonNormalTex();
+  const carbonRough = getCharCarbonRoughnessTex();
+  const crystalNormal = getCharCrystalNormalTex();
+  const dishGridTex = getEchoDishGridTexture();
+  const soundWaveHubTex = getEchoSoundWaveHubTexture();
   const visorTex = getRobotVisorTexture('echo', 'idle');
 
   const bluePrimary = new THREE.MeshPhysicalMaterial({
     color: 0x1762e8,
-    roughness: 0.26,
-    metalness: 0.30,
-    clearcoat: 0.44,
-    clearcoatRoughness: 0.16,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.11, 0.11),
-    envMapIntensity: 0.90,
+    roughness: 0.22,
+    roughnessMap: armorRough,
+    metalness: 0.34,
+    clearcoat: 0.56,
+    clearcoatRoughness: 0.13,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.16, 0.16),
+    envMapIntensity: 1.05,
   });
 
   const blueSecondary = new THREE.MeshPhysicalMaterial({
     color: 0x1045a9,
-    roughness: 0.30,
-    metalness: 0.38,
-    clearcoat: 0.32,
-    clearcoatRoughness: 0.20,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.11, 0.11),
-    envMapIntensity: 0.92,
+    roughness: 0.26,
+    roughnessMap: armorRough,
+    metalness: 0.42,
+    clearcoat: 0.42,
+    clearcoatRoughness: 0.16,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.15, 0.15),
+    envMapIntensity: 1.05,
+  });
+
+  const dishGridMat = new THREE.MeshStandardMaterial({
+    map: dishGridTex,
+    emissiveMap: dishGridTex,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.58,
+    metalness: 0.48,
+    roughness: 0.24,
+    envMapIntensity: 1.15,
+  });
+
+  const earHubWaveMat = new THREE.MeshStandardMaterial({
+    map: soundWaveHubTex,
+    emissiveMap: soundWaveHubTex,
+    emissive: 0xffffff,
+    emissiveIntensity: 1.45,
+    roughness: 0.18,
+    metalness: 0.12,
+    toneMapped: false,
   });
 
   const whiteMetallic = new THREE.MeshPhysicalMaterial({
     color: 0xe6e8f0,
-    roughness: 0.24,
-    metalness: 0.20,
-    clearcoat: 0.40,
-    clearcoatRoughness: 0.18,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.09, 0.09),
-    envMapIntensity: 0.96,
+    roughness: 0.20,
+    roughnessMap: armorRough,
+    metalness: 0.22,
+    clearcoat: 0.52,
+    clearcoatRoughness: 0.14,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.13, 0.13),
+    envMapIntensity: 1.06,
   });
 
   const whiteTrim = new THREE.MeshPhysicalMaterial({
     color: 0xd0d5e2,
-    roughness: 0.26,
-    metalness: 0.32,
-    clearcoat: 0.34,
-    clearcoatRoughness: 0.20,
-    envMapIntensity: 0.98,
+    roughness: 0.22,
+    roughnessMap: armorRough,
+    metalness: 0.36,
+    clearcoat: 0.42,
+    clearcoatRoughness: 0.16,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.11, 0.11),
+    envMapIntensity: 1.08,
   });
 
   const silverMetallic = new THREE.MeshStandardMaterial({
-    color: 0xb7c0ce,
-    roughness: 0.18,
-    metalness: 0.86,
-    envMapIntensity: 1.18,
+    color: 0xbec7d6,
+    roughness: 0.15,
+    metalness: 0.90,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.08, 0.08),
+    envMapIntensity: 1.32,
   });
 
   const graphiteStructural = new THREE.MeshStandardMaterial({
     color: 0x202433,
-    roughness: 0.44,
-    metalness: 0.62,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.12, 0.12),
-    envMapIntensity: 0.92,
+    roughness: 0.42,
+    roughnessMap: carbonRough,
+    metalness: 0.64,
+    normalMap: carbonNormal,
+    normalScale: new THREE.Vector2(0.22, 0.22),
+    envMapIntensity: 0.98,
   });
 
   const cavityDark = new THREE.MeshStandardMaterial({
@@ -126,91 +176,100 @@ function createEchoMaterials(): EchoPBRMaterials {
     metalness: 0.32,
   });
 
-  const safetyAmber = new THREE.MeshStandardMaterial({
+  const safetyAmber = new THREE.MeshPhysicalMaterial({
     color: 0xf59e0b,
-    roughness: 0.26,
-    metalness: 0.40,
-    envMapIntensity: 1.0,
+    roughness: 0.22,
+    roughnessMap: armorRough,
+    metalness: 0.44,
+    clearcoat: 0.46,
+    clearcoatRoughness: 0.14,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.10, 0.10),
+    envMapIntensity: 1.08,
   });
 
   const cyanEmissive = new THREE.MeshStandardMaterial({
-    color: 0x00dfff,
-    emissive: 0x00d6ff,
-    emissiveIntensity: 1.72,
-    roughness: 0.14,
-    metalness: 0.10,
-    toneMapped: false,
-  });
-
-  const cyanHotCore = new THREE.MeshStandardMaterial({
-    color: 0xd8fdff,
-    emissive: 0x56f0ff,
-    emissiveIntensity: 2.24,
-    roughness: 0.08,
-    metalness: 0.05,
-    toneMapped: false,
-  });
-
-  const cyanCrystalCore = new THREE.MeshStandardMaterial({
-    color: 0x00dfff,
-    emissive: 0x00c8ff,
-    emissiveIntensity: 1.56,
-    roughness: 0.14,
-    metalness: 0.12,
-    toneMapped: false,
-  });
-
-  const cyanCrystalOuter = new THREE.MeshPhysicalMaterial({
-    color: 0x62f0ff,
-    emissive: 0x0099cc,
-    emissiveIntensity: 0.30,
-    roughness: 0.08,
-    metalness: 0.05,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
-    transparent: true,
-    opacity: 0.72,
-    envMapIntensity: 1.4,
-  });
-
-  const dishRimMat = new THREE.MeshStandardMaterial({
-    color: 0x1ee6ff,
-    emissive: 0x00dfff,
-    emissiveIntensity: 1.84,
-    roughness: 0.14,
-    metalness: 0.12,
-    toneMapped: false,
-  });
-
-  const dishBeaconMat = new THREE.MeshStandardMaterial({
-    color: 0xc2fcff,
-    emissive: 0x00e5ff,
-    emissiveIntensity: 2.30,
-    roughness: 0.08,
-    metalness: 0.05,
-    toneMapped: false,
-  });
-
-  const cableMat = new THREE.MeshStandardMaterial({
-    color: 0x00dfff,
-    emissive: 0x00c4f5,
-    emissiveIntensity: 1.62,
-    roughness: 0.16,
-    metalness: 0.14,
-    toneMapped: false,
-  });
-
-  const waveEmblemMat = new THREE.MeshStandardMaterial({
-    color: 0x8ef7ff,
-    emissive: 0x00dfff,
-    emissiveIntensity: 1.86,
-    roughness: 0.12,
+    color: 0x00e5ff,
+    emissive: 0x00dcff,
+    emissiveIntensity: 2.35,
+    roughness: 0.10,
     metalness: 0.08,
     toneMapped: false,
   });
 
+  const cyanHotCore = new THREE.MeshStandardMaterial({
+    color: 0xe6feff,
+    emissive: 0x72f6ff,
+    emissiveIntensity: 2.95,
+    roughness: 0.06,
+    metalness: 0.04,
+    toneMapped: false,
+  });
+
+  const cyanCrystalCore = new THREE.MeshStandardMaterial({
+    color: 0x1ae8ff,
+    emissive: 0x00d8ff,
+    emissiveIntensity: 2.15,
+    roughness: 0.10,
+    metalness: 0.10,
+    toneMapped: false,
+  });
+
+  const cyanCrystalOuter = new THREE.MeshPhysicalMaterial({
+    color: 0x74f2ff,
+    emissive: 0x00a8dd,
+    emissiveIntensity: 0.42,
+    roughness: 0.06,
+    metalness: 0.04,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    ior: 1.85,
+    normalMap: crystalNormal,
+    normalScale: new THREE.Vector2(0.18, 0.18),
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+    envMapIntensity: 1.55,
+  });
+
+  const dishRimMat = new THREE.MeshStandardMaterial({
+    color: 0x36eeff,
+    emissive: 0x00e5ff,
+    emissiveIntensity: 2.45,
+    roughness: 0.10,
+    metalness: 0.10,
+    toneMapped: false,
+  });
+
+  const dishBeaconMat = new THREE.MeshStandardMaterial({
+    color: 0xd8fdff,
+    emissive: 0x00f0ff,
+    emissiveIntensity: 3.10,
+    roughness: 0.06,
+    metalness: 0.04,
+    toneMapped: false,
+  });
+
+  const cableMat = new THREE.MeshStandardMaterial({
+    color: 0x00e5ff,
+    emissive: 0x00d0ff,
+    emissiveIntensity: 2.15,
+    roughness: 0.12,
+    metalness: 0.12,
+    toneMapped: false,
+  });
+
+  const waveEmblemMat = new THREE.MeshStandardMaterial({
+    color: 0xa6f9ff,
+    emissive: 0x00e8ff,
+    emissiveIntensity: 2.40,
+    roughness: 0.10,
+    metalness: 0.06,
+    toneMapped: false,
+  });
+
   const sonarRingMat = new THREE.MeshBasicMaterial({
-    color: 0x00dfff,
+    color: 0x00e5ff,
     transparent: true,
     opacity: 0.0,
     side: THREE.DoubleSide,
@@ -219,33 +278,15 @@ function createEchoMaterials(): EchoPBRMaterials {
     toneMapped: false,
   });
 
-  const visorScreen = new THREE.MeshStandardMaterial({
-    map: visorTex,
-    emissiveMap: visorTex,
-    emissive: 0xffffff,
-    emissiveIntensity: 2.30,
-    color: 0x02040a,
-    roughness: 0.12,
-    metalness: 0.24,
-    side: THREE.DoubleSide,
-    toneMapped: false,
-  });
+  const visorScreen = createPureBlackVisorScreenMaterial(visorTex, 3.35);
 
-  const visorGlass = new THREE.MeshPhysicalMaterial({
-    color: 0x040b18,
-    roughness: 0.06,
-    metalness: 0.10,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
-    transparent: true,
-    opacity: 0.16,
-    depthWrite: false,
-    envMapIntensity: 1.55,
-  });
+  const visorGlass = createCleanVisorGlassMaterial(0x040b18);
 
   return {
     bluePrimary,
     blueSecondary,
+    dishGridMat,
+    earHubWaveMat,
     whiteMetallic,
     whiteTrim,
     silverMetallic,
@@ -430,6 +471,17 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
     );
     headShell.add(upperVentGlow);
     headEx.add(upperVentGlow);
+
+    const ventTheta = 0.95;
+    const ventPhi = s * 0.56;
+    const upperVentHalo = createCharacterLedOrbHalo(0x00eeff, 0.058, 0.24, `echo_crown_vent_halo_${s}`);
+    upperVentHalo.position.set(
+      (domeRx + 0.024) * Math.cos(ventTheta) * Math.sin(ventPhi),
+      (domeRy + 0.024) * Math.sin(ventTheta),
+      (domeRz + 0.024) * Math.cos(ventTheta) * Math.cos(ventPhi)
+    );
+    headShell.add(upperVentHalo);
+    headEx.add(upperVentHalo);
   }
 
   // Subtle front-left crown signal glyph (present on reference helmet brow)
@@ -448,6 +500,20 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
   browSignalBar2.rotation.set(-0.62, -0.32, -0.48);
   headShell.add(browSignalBar2);
   headEx.add(browSignalBar2);
+
+  const browSignalBar3 = markDetail(
+    new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.007, 0.007), mats.cyanHotCore)
+  );
+  browSignalBar3.position.set(-0.056, 0.200, 0.214);
+  browSignalBar3.rotation.set(-0.62, -0.32, 0.68);
+  headShell.add(browSignalBar3);
+  headEx.add(browSignalBar3);
+
+  const browSignalHalo = createCharacterLedDiscHalo(0x00f4ff, 0.042, 0.30, 'echo_brow_signal_halo');
+  browSignalHalo.position.set(-0.072, 0.202, 0.216);
+  browSignalHalo.rotation.set(-0.62, -0.32, 0);
+  headShell.add(browSignalHalo);
+  headEx.add(browSignalHalo);
 
   // Rear Upper & Lower Helmet Shell + Sculpted Ridge & Safety Yellow Accent
   const rearUpperDome = new THREE.Mesh(
@@ -542,6 +608,18 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
   headShell.add(rearVentGlow);
   headEx.add(rearVentGlow);
 
+  const rearVentHot = markDetail(
+    new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.009, 0.010), mats.cyanHotCore)
+  );
+  rearVentHot.position.set(0, -0.025, -0.324);
+  headShell.add(rearVentHot);
+  headEx.add(rearVentHot);
+
+  const rearVentHalo = createCharacterLedDiscHalo(0x00eeff, 0.062, 0.34, 'echo_rear_vent_halo');
+  rearVentHalo.position.set(0, -0.025, -0.330);
+  headShell.add(rearVentHalo);
+  headEx.add(rearVentHalo);
+
   // Lower White Metallic Chin & Cheek Armor + Real Recessed Cheek Ventilation Slits
   const chinCenter = new THREE.Mesh(
     getCachedEchoArmorPatch('echo_head_chin_center', {
@@ -611,8 +689,8 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
         domeRz + 0.002,
         0.228,
         Math.PI * 0.62,
-        30,
-        16
+        38,
+        22
       ),
       mats.graphiteStructural
     )
@@ -630,8 +708,8 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
         domeRz + 0.008,
         0.205,
         Math.PI * 0.56,
-        32,
-        18
+        40,
+        24
       ),
       mats.visorScreen
     ),
@@ -652,8 +730,8 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
         domeRz + 0.014,
         0.210,
         Math.PI * 0.57,
-        32,
-        18
+        40,
+        24
       ),
       mats.visorGlass
     )
@@ -678,7 +756,7 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
 
     // Graphite inner cylinder core
     const innerBase = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.114, 0.122, 0.044, 24), mats.graphiteStructural)
+      new THREE.Mesh(new THREE.CylinderGeometry(0.114, 0.122, 0.044, 32), mats.graphiteStructural)
     );
     innerBase.rotation.x = Math.PI / 2;
     moduleGroup.add(innerBase);
@@ -687,7 +765,7 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
     // Outer white metallic beveled ear housing drum
     const whiteRing = markDetail(
       new THREE.Mesh(
-        getCachedEchoRing('echo_ear_white_ring', 0.072, 0.118, 0.036, 0.006, 28),
+        getCachedEchoRing('echo_ear_white_ring', 0.072, 0.118, 0.036, 0.006, 40),
         mats.whiteMetallic
       )
     );
@@ -698,7 +776,7 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
     // Intermediate dark blue ring bevel
     const blueRing = markDetail(
       new THREE.Mesh(
-        getCachedEchoRing('echo_ear_blue_ring', 0.062, 0.078, 0.020, 0.003, 24),
+        getCachedEchoRing('echo_ear_blue_ring', 0.062, 0.078, 0.020, 0.003, 36),
         mats.blueSecondary
       )
     );
@@ -706,18 +784,25 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
     moduleGroup.add(blueRing);
     headEx.add(blueRing);
 
-    // Glossy black inner wireless disc
+    // Glossy black inner wireless disc + crisp glowing acoustic wave hub backing
     const blackDisc = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.012, 24), mats.cavityDark)
+      new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.012, 32), mats.cavityDark)
     );
     blackDisc.rotation.x = Math.PI / 2;
     blackDisc.position.z = 0.024;
     moduleGroup.add(blackDisc);
     headEx.add(blackDisc);
 
+    const earHubFace = markDetail(
+      new THREE.Mesh(new THREE.CircleGeometry(0.067, 32), mats.earHubWaveMat)
+    );
+    earHubFace.position.z = 0.0306;
+    moduleGroup.add(earHubFace);
+    headEx.add(earHubFace);
+
     // True 3D Emissive Cyan Wireless Symbol: (( • ))
     const centerDot = markDetail(
-      new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 10), mats.cyanHotCore)
+      new THREE.Mesh(new THREE.SphereGeometry(0.012, 16, 12), mats.cyanHotCore)
     );
     centerDot.scale.set(1, 1, 0.55);
     centerDot.position.z = 0.033;
@@ -747,11 +832,16 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
       headEx.add(rimArc);
     }
 
+    const earHalo = createCharacterLedDiscHalo(0x00eeff, 0.095, 0.38, `${moduleGroup.name}_Halo`);
+    earHalo.position.z = 0.042;
+    moduleGroup.add(earHalo);
+    headEx.add(earHalo);
+
     // Small perimeter screw details on white ring
     for (let rIdx = 0; rIdx < 4; rIdx++) {
       const ang = (rIdx * Math.PI) / 2 + Math.PI / 4;
       const screw = markDetail(
-        new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.008, 8), mats.silverMetallic)
+        new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.008, 12), mats.silverMetallic)
       );
       screw.rotation.x = Math.PI / 2;
       screw.position.set(Math.cos(ang) * 0.098, Math.sin(ang) * 0.098, 0.041);
@@ -816,7 +906,7 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
   headEx.add(dishOuterHull);
 
   const dishInnerFace = markDetail(
-    new THREE.Mesh(getCachedEchoParabolicDishInner('echo_dish_inner'), mats.bluePrimary)
+    new THREE.Mesh(getCachedEchoParabolicDishInner('echo_dish_inner'), mats.dishGridMat)
   );
   dishInnerFace.position.y = 0.003;
   satDish.add(dishInnerFace);
@@ -836,7 +926,7 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
 
   // Center white hub cap inside the dish bowl
   const dishCenterHub = markDetail(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.052, 0.020, 18), mats.whiteMetallic)
+    new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.052, 0.020, 24), mats.whiteMetallic)
   );
   dishCenterHub.position.y = 0.014;
   satDish.add(dishCenterHub);
@@ -851,14 +941,26 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
   satDish.add(dishStatusLed);
   headEx.add(dishStatusLed);
 
+  const dishStatusHalo = createCharacterLedDiscHalo(0x00f0ff, 0.048, 0.34, 'echo_dish_status_halo');
+  dishStatusHalo.position.set(0, 0.016, 0.141);
+  dishStatusHalo.rotation.x = 0.56;
+  satDish.add(dishStatusHalo);
+  headEx.add(dishStatusHalo);
+
   // Continuous thick luminous cyan emissive perimeter rim
   const dishRim = markDetail(
-    new THREE.Mesh(new THREE.TorusGeometry(0.214, 0.0135, 12, 40), mats.dishRimMat)
+    new THREE.Mesh(new THREE.TorusGeometry(0.214, 0.0135, 16, 56), mats.dishRimMat)
   );
   dishRim.rotation.x = Math.PI / 2;
   dishRim.position.y = 0.108;
   satDish.add(dishRim);
   headEx.add(dishRim);
+
+  const dishRimHalo = createCharacterLedDiscHalo(0x00eeff, 0.242, 0.22, 'echo_dish_rim_halo');
+  dishRimHalo.rotation.x = Math.PI / 2;
+  dishRimHalo.position.y = 0.109;
+  satDish.add(dishRimHalo);
+  headEx.add(dishRimHalo);
 
   dishGroup.add(satDish);
 
@@ -915,18 +1017,23 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
   headEx.add(recWhiteBase);
 
   const recBeaconOuter = markDetail(
-    new THREE.Mesh(new THREE.SphereGeometry(0.036, 16, 14), mats.dishRimMat)
+    new THREE.Mesh(new THREE.SphereGeometry(0.036, 24, 18), mats.dishRimMat)
   );
   recBeaconOuter.position.y = 0.026;
   satReceiver.add(recBeaconOuter);
   headEx.add(recBeaconOuter);
 
   const recBeaconCore = markDetail(
-    new THREE.Mesh(new THREE.SphereGeometry(0.024, 14, 12), mats.dishBeaconMat)
+    new THREE.Mesh(new THREE.SphereGeometry(0.024, 20, 16), mats.dishBeaconMat)
   );
   recBeaconCore.position.y = 0.026;
   satReceiver.add(recBeaconCore);
   headEx.add(recBeaconCore);
+
+  const recBeaconHalo = createCharacterLedOrbHalo(0x00f6ff, 0.076, 0.44, 'echo_dish_beacon_halo');
+  recBeaconHalo.position.y = 0.026;
+  satReceiver.add(recBeaconHalo);
+  headEx.add(recBeaconHalo);
 
   dishGroup.add(satReceiver);
 
@@ -1034,6 +1141,20 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
     ribCyanGlow.rotation.set(0.10, -s * 0.34, s * 0.42);
     chestGroup.add(ribCyanGlow);
     torsoEx.add(ribCyanGlow);
+
+    const ribHotStrip = markDetail(
+      new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.006, 0.010), mats.cyanHotCore)
+    );
+    ribHotStrip.position.set(s * 0.078, -0.014, 0.098);
+    ribHotStrip.rotation.set(0.10, -s * 0.34, s * 0.42);
+    chestGroup.add(ribHotStrip);
+    torsoEx.add(ribHotStrip);
+
+    const ribHalo = createCharacterLedDiscHalo(0x00eeff, 0.064, 0.32, `echo_rib_halo_${s}`);
+    ribHalo.position.set(s * 0.078, -0.014, 0.104);
+    ribHalo.rotation.set(0.10, -s * 0.34, s * 0.42);
+    chestGroup.add(ribHalo);
+    torsoEx.add(ribHalo);
   }
 
   // Multi-Layered Circular Cyan Chest Energy Core (5 concentric components + translucent crystal dome)
@@ -1041,7 +1162,7 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
   chestCoreGroup.position.set(0, 0.064, 0.114);
 
   const coreBaseHousing = markDetail(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.068, 0.034, 24), mats.graphiteStructural)
+    new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.068, 0.034, 32), mats.graphiteStructural)
   );
   coreBaseHousing.rotation.x = Math.PI / 2;
   chestCoreGroup.add(coreBaseHousing);
@@ -1049,7 +1170,7 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
 
   const coreWhiteRing = markDetail(
     new THREE.Mesh(
-      getCachedEchoRing('echo_chest_core_white', 0.044, 0.064, 0.018, 0.004, 28),
+      getCachedEchoRing('echo_chest_core_white', 0.044, 0.064, 0.018, 0.004, 40),
       mats.whiteMetallic
     )
   );
@@ -1059,7 +1180,7 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
 
   const coreBlueRing = markDetail(
     new THREE.Mesh(
-      getCachedEchoRing('echo_chest_core_blue', 0.036, 0.048, 0.014, 0.003, 24),
+      getCachedEchoRing('echo_chest_core_blue', 0.036, 0.048, 0.014, 0.003, 36),
       mats.bluePrimary
     )
   );
@@ -1068,7 +1189,7 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
   torsoEx.add(coreBlueRing);
 
   const coreInnerDark = markDetail(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.010, 22), mats.cavityDark)
+    new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.010, 32), mats.cavityDark)
   );
   coreInnerDark.rotation.x = Math.PI / 2;
   coreInnerDark.position.z = 0.019;
@@ -1076,7 +1197,7 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
   torsoEx.add(coreInnerDark);
 
   const coreCyanEmitter = markDetail(
-    new THREE.Mesh(new THREE.SphereGeometry(0.031, 18, 14), mats.cyanCrystalCore)
+    new THREE.Mesh(new THREE.SphereGeometry(0.031, 24, 18), mats.cyanCrystalCore)
   );
   coreCyanEmitter.scale.set(1, 1, 0.56);
   coreCyanEmitter.position.z = 0.023;
@@ -1084,7 +1205,7 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
   torsoEx.add(coreCyanEmitter);
 
   const coreHotSpot = markDetail(
-    new THREE.Mesh(new THREE.SphereGeometry(0.019, 14, 10), mats.cyanHotCore)
+    new THREE.Mesh(new THREE.SphereGeometry(0.019, 18, 14), mats.cyanHotCore)
   );
   coreHotSpot.scale.set(1, 1, 0.55);
   coreHotSpot.position.z = 0.029;
@@ -1092,12 +1213,17 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
   torsoEx.add(coreHotSpot);
 
   const coreLens = markDetail(
-    new THREE.Mesh(new THREE.SphereGeometry(0.036, 18, 14), mats.cyanCrystalOuter)
+    new THREE.Mesh(new THREE.SphereGeometry(0.036, 24, 18), mats.cyanCrystalOuter)
   );
   coreLens.scale.set(1, 1, 0.50);
   coreLens.position.z = 0.026;
   chestCoreGroup.add(coreLens);
   torsoEx.add(coreLens);
+
+  const chestCoreHalo = createCharacterLedOrbHalo(0x00f2ff, 0.094, 0.46, 'echo_chest_core_halo');
+  chestCoreHalo.position.z = 0.030;
+  chestCoreGroup.add(chestCoreHalo);
+  torsoEx.add(chestCoreHalo);
 
   chestGroup.add(chestCoreGroup);
 
@@ -1200,6 +1326,12 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
     hipCyanPocket.rotation.set(0.06, s * 1.18, s * 0.24);
     pelvisGroup.add(hipCyanPocket);
     torsoEx.add(hipCyanPocket);
+
+    const hipCyanHalo = createCharacterLedDiscHalo(0x00eeff, 0.044, 0.28, `echo_hip_halo_${s}`);
+    hipCyanHalo.position.set(s * 0.169, -0.130, 0.030);
+    hipCyanHalo.rotation.set(0.06, s * 1.18, s * 0.24);
+    pelvisGroup.add(hipCyanHalo);
+    torsoEx.add(hipCyanHalo);
   }
 
   // Rear Torso Armor + Asymmetric Compact Transmission Module + Curved Cyan Cable
@@ -1275,6 +1407,12 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
   rearModule.add(sideGlowUpper);
   torsoEx.add(sideGlowUpper);
 
+  const sideGlowUpperHalo = createCharacterLedDiscHalo(0x00eeff, 0.046, 0.34, 'echo_pack_upper_halo');
+  sideGlowUpperHalo.position.set(-0.271, 0.078, -0.156);
+  sideGlowUpperHalo.rotation.y = Math.PI / 2 + 0.16;
+  rearModule.add(sideGlowUpperHalo);
+  torsoEx.add(sideGlowUpperHalo);
+
   const sideGlowLower = markDetail(
     new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.056, 0.050), mats.cyanEmissive)
   );
@@ -1282,6 +1420,12 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
   sideGlowLower.rotation.y = 0.16;
   rearModule.add(sideGlowLower);
   torsoEx.add(sideGlowLower);
+
+  const sideGlowLowerHalo = createCharacterLedDiscHalo(0x00eeff, 0.056, 0.36, 'echo_pack_lower_halo');
+  sideGlowLowerHalo.position.set(-0.274, 0.006, -0.156);
+  sideGlowLowerHalo.rotation.y = Math.PI / 2 + 0.16;
+  rearModule.add(sideGlowLowerHalo);
+  torsoEx.add(sideGlowLowerHalo);
 
   const rearGlowBar = markDetail(
     new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.026, 0.016), mats.cyanHotCore)
@@ -1291,9 +1435,15 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
   rearModule.add(rearGlowBar);
   torsoEx.add(rearGlowBar);
 
+  const rearGlowHalo = createCharacterLedDiscHalo(0x00f4ff, 0.058, 0.38, 'echo_pack_rear_halo');
+  rearGlowHalo.position.set(-0.201, 0.072, -0.248);
+  rearGlowHalo.rotation.y = 0.16;
+  rearModule.add(rearGlowHalo);
+  torsoEx.add(rearGlowHalo);
+
   // Graphite top connector socket + Curved 3D Cyan Transmission Conduit Cable
   const cableSocket = markDetail(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.028, 12), mats.graphiteStructural)
+    new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.028, 16), mats.graphiteStructural)
   );
   cableSocket.position.set(-0.205, 0.150, -0.172);
   rearModule.add(cableSocket);
@@ -1309,6 +1459,11 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
   rearModule.add(cableMesh);
   torsoEx.add(cableMesh);
 
+  const cableMidHalo = createCharacterLedOrbHalo(0x00dfff, 0.048, 0.24, 'echo_cable_mid_halo');
+  cableMidHalo.position.set(-0.345, 0.348, -0.148);
+  rearModule.add(cableMidHalo);
+  torsoEx.add(cableMidHalo);
+
   // Compact secondary cooling vent pod on opposite rear back (+X) for balanced rear silhouette
   const auxPod = markDetail(
     new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.118, 0.046), mats.whiteMetallic)
@@ -1323,6 +1478,11 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
   auxGlow.position.set(0.096, 0.042, -0.152);
   rearModule.add(auxGlow);
   torsoEx.add(auxGlow);
+
+  const auxGlowHalo = createCharacterLedDiscHalo(0x00eeff, 0.056, 0.34, 'echo_aux_pod_halo');
+  auxGlowHalo.position.set(0.096, 0.042, -0.160);
+  rearModule.add(auxGlowHalo);
+  torsoEx.add(auxGlowHalo);
 
   // Lower back belt stabilizer + twin mini vents
   const rearBeltPod = markDetail(
@@ -1416,6 +1576,11 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
     pauldron.add(underCyanVent);
     ex.add(underCyanVent);
 
+    const underVentHalo = createCharacterLedOrbHalo(0x00eeff, 0.054, 0.34, `echo_pauldron_under_halo_${side}`);
+    underVentHalo.position.set(sign * 0.082, -0.018, 0.014);
+    pauldron.add(underVentHalo);
+    ex.add(underVentHalo);
+
     // 3D Electromagnetic Waveform Oscillation Symbol conforming to outer dome surface!
     const waveMesh = markDetail(
       new THREE.Mesh(
@@ -1431,6 +1596,11 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
     );
     pauldron.add(waveMesh);
     ex.add(waveMesh);
+
+    const waveHalo = createCharacterLedOrbHalo(0x00eeff, 0.064, 0.26, `echo_pauldron_wave_halo_${side}`);
+    waveHalo.position.set(sign * 0.088, 0.060, 0.030);
+    pauldron.add(waveHalo);
+    ex.add(waveHalo);
 
     shoulderGroup.add(pauldron);
 
@@ -1527,6 +1697,19 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
     forearmCyanGlow.position.set(sign * 0.082, -0.022, 0.010);
     lowerArmGroup.add(forearmCyanGlow);
     ex.add(forearmCyanGlow);
+
+    const forearmHotCore = markDetail(
+      new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.010, 0.034), mats.cyanHotCore)
+    );
+    forearmHotCore.position.set(sign * 0.085, -0.022, 0.010);
+    lowerArmGroup.add(forearmHotCore);
+    ex.add(forearmHotCore);
+
+    const forearmHalo = createCharacterLedDiscHalo(0x00eeff, 0.048, 0.34, `echo_forearm_halo_${side}`);
+    forearmHalo.position.set(sign * 0.091, -0.022, 0.010);
+    forearmHalo.rotation.y = (sign * Math.PI) / 2;
+    lowerArmGroup.add(forearmHalo);
+    ex.add(forearmHalo);
 
     const wristRing = markDetail(
       new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.010, 8, 22), mats.blueSecondary)
@@ -1648,6 +1831,20 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
     kneeGroup.add(kneeCyanGlow);
     ex.add(kneeCyanGlow);
 
+    const kneeHotCore = markDetail(
+      new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.032, 0.010), mats.cyanHotCore)
+    );
+    kneeHotCore.position.set(0, -0.104, 0.064);
+    kneeHotCore.rotation.x = -0.12;
+    kneeGroup.add(kneeHotCore);
+    ex.add(kneeHotCore);
+
+    const kneeHalo = createCharacterLedDiscHalo(0x00eeff, 0.056, 0.38, `echo_knee_halo_${side}`);
+    kneeHalo.position.set(0, -0.104, 0.070);
+    kneeHalo.rotation.x = -0.12;
+    kneeGroup.add(kneeHalo);
+    ex.add(kneeHalo);
+
     // Elongated Lower Leg Shin Armor (White Primary + Curved Blue Side Plates + Yellow Ankle Tab)
     const shinWhite = new THREE.Mesh(
       getCachedEchoLathe(
@@ -1768,6 +1965,12 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
       ex.add(slitGlow);
     }
 
+    const instepHalo = createCharacterLedDiscHalo(0x00eeff, 0.058, 0.32, `echo_instep_halo_${side}`);
+    instepHalo.position.set(0, -0.254, 0.080);
+    instepHalo.rotation.x = -Math.PI * 0.36;
+    footGroup.add(instepHalo);
+    ex.add(instepHalo);
+
     // White metallic rounded toe hood framing deep front cyan energy emitter
     const toeHoodWhite = markDetail(
       new THREE.Mesh(
@@ -1823,9 +2026,14 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
     footGroup.add(toeHotCore);
     ex.add(toeHotCore);
 
+    const toeHalo = createCharacterLedDiscHalo(0x00eeff, 0.105, 0.44, `echo_toe_halo_${side}`);
+    toeHalo.position.set(0, -0.305, 0.190);
+    footGroup.add(toeHalo);
+    ex.add(toeHalo);
+
     // Circular ankle pivot pod + glowing cyan rim dot + rear heel thruster vent
     const anklePod = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.042, 0.022, 16), mats.graphiteStructural)
+      new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.042, 0.022, 24), mats.graphiteStructural)
     );
     anklePod.rotation.z = Math.PI / 2;
     anklePod.position.set(sign * 0.086, -0.284, -0.004);
@@ -1833,12 +2041,18 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
     ex.add(anklePod);
 
     const anklePodCore = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.026, 14), mats.cyanEmissive)
+      new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.026, 20), mats.cyanEmissive)
     );
     anklePodCore.rotation.z = Math.PI / 2;
     anklePodCore.position.set(sign * 0.087, -0.284, -0.004);
     footGroup.add(anklePodCore);
     ex.add(anklePodCore);
+
+    const ankleHalo = createCharacterLedDiscHalo(0x00eeff, 0.038, 0.30, `echo_ankle_halo_${side}`);
+    ankleHalo.position.set(sign * 0.102, -0.284, -0.004);
+    ankleHalo.rotation.y = (sign * Math.PI) / 2;
+    footGroup.add(ankleHalo);
+    ex.add(ankleHalo);
 
     const heelCap = markDetail(
       new THREE.Mesh(new THREE.BoxGeometry(0.132, 0.034, 0.038), mats.whiteMetallic)
@@ -1853,6 +2067,11 @@ export function buildEchoModel(charDef: CharacterDef): THREE.Group {
     heelGlow.position.set(0, -0.298, -0.092);
     footGroup.add(heelGlow);
     ex.add(heelGlow);
+
+    const heelHalo = createCharacterLedDiscHalo(0x00eeff, 0.056, 0.30, `echo_heel_halo_${side}`);
+    heelHalo.position.set(0, -0.298, -0.101);
+    footGroup.add(heelHalo);
+    ex.add(heelHalo);
 
     return { group: leg, exclude: ex };
   };

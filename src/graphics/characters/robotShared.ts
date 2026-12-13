@@ -34,22 +34,49 @@ export const HOPPER_SPRING_TOP_Y = -0.144;
  *   (so dropping the pelvis by (1 - s) * HOPPER_SPRING_HEIGHT keeps soles planted at y = 0).
  * - s > 1 stretches the helical coil downward during flight.
  */
+interface HopperLegRigCache {
+  spring: THREE.Object3D | null;
+  lowerLeg: THREE.Object3D | null;
+  hasSpringRig: boolean;
+  lastScale: number;
+}
+
 export function applyHopperSpringLeg(
   leg: THREE.Object3D | null | undefined,
   springScaleY: number
 ): void {
   if (!leg) return;
-  leg.scale.set(1, 1, 1);
   const s = THREE.MathUtils.clamp(springScaleY, 0.42, 1.55);
-  const isLeft = leg.name === 'leftLeg';
-  const spring = leg.getObjectByName(isLeft ? 'leftSpring' : 'rightSpring');
-  const lowerLeg = leg.getObjectByName(isLeft ? 'leftLowerLeg' : 'rightLowerLeg');
-  if (spring && lowerLeg) {
+
+  let cache = leg.userData._hopperRigCache as HopperLegRigCache | undefined;
+  if (!cache) {
+    const isLeft = leg.name === 'leftLeg';
+    const spring = leg.getObjectByName(isLeft ? 'leftSpring' : 'rightSpring') ?? null;
+    const lowerLeg = leg.getObjectByName(isLeft ? 'leftLowerLeg' : 'rightLowerLeg') ?? null;
+    cache = {
+      spring,
+      lowerLeg,
+      hasSpringRig: Boolean(spring && lowerLeg),
+      lastScale: NaN,
+    };
+    leg.userData._hopperRigCache = cache;
+  }
+
+  if (cache.hasSpringRig) {
+    if (leg.scale.x !== 1 || leg.scale.y !== 1 || leg.scale.z !== 1) {
+      leg.scale.set(1, 1, 1);
+    }
+    if (cache.lastScale === s) return;
+    cache.lastScale = s;
     const radialBulge = 1 + (1 - s) * 0.08;
-    spring.scale.set(radialBulge, s, radialBulge);
-    spring.position.y = HOPPER_SPRING_TOP_Y - HOPPER_SPRING_HEIGHT * 0.5 * s;
-    lowerLeg.position.y = (1 - s) * HOPPER_SPRING_HEIGHT;
+    cache.spring!.scale.set(radialBulge, s, radialBulge);
+    cache.spring!.position.y = HOPPER_SPRING_TOP_Y - HOPPER_SPRING_HEIGHT * 0.5 * s;
+    cache.lowerLeg!.position.y = (1 - s) * HOPPER_SPRING_HEIGHT;
   } else {
+    if (leg.scale.x === 1 && Math.abs(leg.scale.y - s) < 1e-5 && leg.scale.z === 1) {
+      return;
+    }
+    cache.lastScale = s;
     leg.scale.set(1, s, 1);
   }
 }

@@ -16,6 +16,12 @@ import * as THREE from 'three';
 import { CharacterId } from '../game/types';
 import { CHARACTERS } from '../game/constants';
 import { createBombermanMesh, setRobotVisorExpression } from '../graphics/models';
+import {
+  animateCharacterIdleQuirks,
+  extractCharacterAnimParts,
+  resetCharacterWalkPosture,
+  type CharacterAnimParts,
+} from '../graphics/characters/characterWalkAnimator';
 import { disposeObjectSafely } from '../graphics/outlineUtils';
 import { getCharacterNeonColor, VisorExpression } from '../graphics/textureGenerator';
 import { createStylizedMaterial, updateStylizedLightingContext } from '../graphics/stylizedLighting';
@@ -326,6 +332,7 @@ export const CharacterMural3D: React.FC<CharacterMural3DProps> = ({
       dishGroup: THREE.Object3D | null;
       clampClaw: THREE.Object3D | null;
       aegisShield: THREE.Object3D | null;
+      parts: CharacterAnimParts;
     }
 
     const robotEntries: RobotEntry[] = [];
@@ -440,6 +447,7 @@ export const CharacterMural3D: React.FC<CharacterMural3DProps> = ({
         dishGroup: head?.getObjectByName('dishGroup') || null,
         clampClaw: robotMesh.getObjectByName('clamp_claw') || null,
         aegisShield: robotMesh.getObjectByName('aegisShield') || null,
+        parts: extractCharacterAnimParts(robotMesh),
       });
     });
 
@@ -515,95 +523,88 @@ export const CharacterMural3D: React.FC<CharacterMural3DProps> = ({
         entry.mesh.scale.setScalar(entry.currentScale);
 
         entry.mesh.rotation.set(0, 0, 0);
-
-        const breath = Math.sin(pTime * 2.8);
-        const selectedBounce = isSelected ? Math.abs(Math.sin(time * 4.4)) * 0.055 : 0;
-        const bob = breath * 0.018 + selectedBounce;
-        entry.mesh.position.set(entry.baseX, entry.baseY + bob, entry.baseZ + entry.currentZOffset);
-
         if (entry.torso) {
-          entry.torso.scale.y = 1 + breath * 0.022;
-          entry.torso.scale.x = 1 + Math.cos(pTime * 2.8) * 0.014;
+          entry.torso.scale.set(1, 1, 1);
         }
 
         const leftArm = entry.leftArm;
         const rightArm = entry.rightArm;
-        const armSway = Math.sin(pTime * 2.1) * 0.045;
+        const head = entry.head;
+        let targetExpr: VisorExpression = 'idle';
 
-        if (leftArm && rightArm) {
-          if (isSelected) {
-            // Energetic victory stance
+        if (isSelected) {
+          const selectedBounce = Math.abs(Math.sin(time * 4.4)) * 0.055;
+          entry.mesh.position.set(
+            entry.baseX,
+            entry.baseY + selectedBounce,
+            entry.baseZ + entry.currentZOffset
+          );
+          resetCharacterWalkPosture(entry.parts, { keepArms: true, keepHead: true });
+          if (leftArm && rightArm) {
             leftArm.rotation.z = -0.45 + Math.sin(time * 6) * 0.12;
             leftArm.rotation.x = -0.22;
             rightArm.rotation.z = 0.45 - Math.sin(time * 6) * 0.12;
             rightArm.rotation.x = -0.22;
-          } else {
-            leftArm.rotation.z = -0.17 + armSway;
-            leftArm.rotation.x = Math.sin(pTime * 2.4) * 0.05;
-            rightArm.rotation.z = 0.17 - armSway;
-            rightArm.rotation.x = -Math.sin(pTime * 2.4) * 0.05;
           }
-        }
-
-        // Character-specific living mechanical quirks
-        if (entry.dishGroup) {
-          entry.dishGroup.rotation.y = Math.sin(pTime * 1.4) * 0.36;
-        }
-        if (entry.aegisShield) {
-          entry.aegisShield.rotation.z = time * 0.4;
-        }
-        if (entry.clampClaw) {
-          entry.clampClaw.rotation.x = Math.sin(pTime * 2.2) * 0.12;
-        }
-
-        const head = entry.head;
-        let targetExpr: VisorExpression = 'idle';
-
-        if (head) {
-          if (isSelected) {
+          if (entry.dishGroup) {
+            entry.dishGroup.rotation.y = Math.sin(pTime * 1.4) * 0.36;
+          }
+          if (entry.aegisShield) {
+            entry.aegisShield.rotation.z = time * 0.4;
+          }
+          if (entry.clampClaw) {
+            entry.clampClaw.rotation.x = Math.sin(pTime * 2.2) * 0.12;
+          }
+          if (head) {
             head.rotation.y = Math.sin(time * 2.6) * 0.06;
             head.rotation.x = Math.sin(time * 3.2) * 0.04;
-            targetExpr = 'victory';
-          } else if (timeline >= 3.8 && timeline < 6.8) {
-            const glanceProgress = (timeline - 3.8) / 3.0;
-            const glanceWeight = Math.sin(glanceProgress * Math.PI);
+          }
+          targetExpr = 'victory';
+        } else {
+          const isGlancing = timeline >= 3.8 && timeline < 8.8;
+          resetCharacterWalkPosture(entry.parts);
+          const idleMotion = animateCharacterIdleQuirks(entry.charId, pTime, entry.parts, {
+            overrideHead: isGlancing,
+          });
+          entry.mesh.position.set(
+            entry.baseX,
+            entry.baseY + idleMotion.offsetY,
+            entry.baseZ + entry.currentZOffset
+          );
+          entry.mesh.rotation.set(idleMotion.bodyPitchX, 0, idleMotion.bodyRollZ);
 
-            head.rotation.y = layout.neighborYaw * glanceWeight;
-            head.rotation.x = layout.neighborPitch * glanceWeight;
+          if (head) {
+            if (timeline >= 3.8 && timeline < 6.8) {
+              const glanceProgress = (timeline - 3.8) / 3.0;
+              const glanceWeight = Math.sin(glanceProgress * Math.PI);
 
-            if (glanceWeight > 0.35) {
-              targetExpr = layout.reactionExpr;
-              if (layout.charId === 'hopper') {
-                const wiggle = Math.sin(time * 20) * 0.2 * glanceWeight;
-                if (entry.leftEar) entry.leftEar.rotation.z = 0.35 + wiggle;
-                if (entry.rightEar) entry.rightEar.rotation.z = -0.35 - wiggle;
-              } else if (layout.charId === 'clamp' && rightArm) {
-                rightArm.rotation.x = -0.22 - glanceWeight * 0.24;
+              head.rotation.y = layout.neighborYaw * glanceWeight;
+              head.rotation.x = layout.neighborPitch * glanceWeight;
+
+              if (glanceWeight > 0.35) {
+                targetExpr = layout.reactionExpr;
+                if (layout.charId === 'hopper') {
+                  const wiggle = Math.sin(time * 20) * 0.2 * glanceWeight;
+                  if (entry.leftEar) entry.leftEar.rotation.z = 0.35 + wiggle;
+                  if (entry.rightEar) entry.rightEar.rotation.z = -0.35 - wiggle;
+                } else if (layout.charId === 'clamp' && rightArm) {
+                  rightArm.rotation.x = -0.22 - glanceWeight * 0.24;
+                }
+              } else {
+                targetExpr = 'idle';
               }
+            } else if (timeline >= 6.8 && timeline < 8.8) {
+              const scanProgress = (timeline - 6.8) / 2.0;
+              const scanWeight = Math.sin(scanProgress * Math.PI);
+              const secondaryYaw = layout.secondaryYaw ?? -layout.neighborYaw * 0.4;
+
+              head.rotation.y = secondaryYaw * scanWeight;
+              head.rotation.x = -0.07 * scanWeight;
+              targetExpr = scanWeight > 0.4 && layout.secondaryExpr ? layout.secondaryExpr : 'idle';
             } else {
-              targetExpr = 'idle';
-              if (layout.charId === 'hopper') {
-                if (entry.leftEar) entry.leftEar.rotation.z = 0.38;
-                if (entry.rightEar) entry.rightEar.rotation.z = -0.38;
-              }
+              const blinkCycle = (pTime + i * 1.15) % 3.8;
+              targetExpr = blinkCycle < 0.16 ? 'blink' : 'idle';
             }
-          } else if (timeline >= 6.8 && timeline < 8.8) {
-            const scanProgress = (timeline - 6.8) / 2.0;
-            const scanWeight = Math.sin(scanProgress * Math.PI);
-            const secondaryYaw = layout.secondaryYaw ?? -layout.neighborYaw * 0.4;
-
-            head.rotation.y = secondaryYaw * scanWeight;
-            head.rotation.x = -0.07 * scanWeight;
-            targetExpr = scanWeight > 0.4 && layout.secondaryExpr ? layout.secondaryExpr : 'idle';
-          } else {
-            head.rotation.y = Math.sin(pTime * 1.4) * 0.045;
-            head.rotation.x = Math.sin(pTime * 1.8) * 0.03;
-            if (layout.charId === 'hopper') {
-              if (entry.leftEar) entry.leftEar.rotation.z = 0.38 + Math.sin(pTime * 4) * 0.06;
-              if (entry.rightEar) entry.rightEar.rotation.z = -0.38 - Math.sin(pTime * 4) * 0.06;
-            }
-            const blinkCycle = (pTime + i * 1.15) % 3.8;
-            targetExpr = blinkCycle < 0.16 ? 'blink' : 'idle';
           }
         }
 

@@ -44,6 +44,9 @@ export class BotController {
       decisionJitter: Math.random() * 0.15,
       personalitySeed: Math.random(),
       mountActionCooldown: 0,
+      lastMoveDir: 'none',
+      dirCommitTimer: 0,
+      blockedTileTimer: 0,
     };
   }
 
@@ -103,6 +106,7 @@ export class BotController {
       plan.waitTimer = Math.max(0, plan.waitTimer - deltaTime);
       plan.thinkCooldown = Math.max(0, plan.thinkCooldown - deltaTime);
       plan.mountActionCooldown = Math.max(0, plan.mountActionCooldown - deltaTime);
+      plan.dirCommitTimer = Math.max(0, plan.dirCommitTimer - deltaTime);
 
       const botCellX = Math.max(1, Math.min(cols - 2, Math.round(bot.x)));
       const botCellY = Math.max(1, Math.min(rows - 2, Math.round(bot.y)));
@@ -233,19 +237,24 @@ export class BotController {
             this.hazardMap,
             cols,
             rows,
-            true
+            true,
+            plan.lastMoveDir
           );
           if (moveDir !== 'none') {
+            if (moveDir !== plan.lastMoveDir) {
+              plan.lastMoveDir = moveDir;
+              plan.dirCommitTimer = 0.12;
+            }
             movePlayer(state, bot, moveDir, deltaTime);
             const mdx = bot.x - prevX;
             const mdy = bot.y - prevY;
             if (mdx * mdx + mdy * mdy < 0.000009) {
               plan.stuckTimer += deltaTime;
-              if (plan.stuckTimer > 0.15) {
+              if (plan.stuckTimer > 0.24) {
                 plan.stuckTimer = 0;
                 plan.pathQueue = [];
                 plan.safeTile = null;
-                plan.waitTimer = 0.6 + Math.random() * 0.4;
+                plan.waitTimer = 0.55 + Math.random() * 0.35;
                 bot.isMoving = false;
               }
             } else {
@@ -293,13 +302,28 @@ export class BotController {
 
       if (plan.mode !== 'evading' && plan.pathQueue.length > 0) {
         const nextTile = plan.pathQueue[0];
-        const nextDanger = dangerGrid[nextTile.y * GRID_STRIDE + nextTile.x];
-        if (
-          nextDanger < SAFE_TIME ||
-          !this.hazardMap.isWalkableTile(state, nextTile.x, nextTile.y, bot, false, cols, rows)
-        ) {
+        const nextIdx = nextTile.y * GRID_STRIDE + nextTile.x;
+        const nextDanger = dangerGrid[nextIdx];
+        const tileWalkable = this.hazardMap.isWalkableTile(state, nextTile.x, nextTile.y, bot, false, cols, rows);
+        const onlyPlayerBlocked =
+          !tileWalkable &&
+          this.hazardMap.otherPlayerGrid[nextIdx] === 1 &&
+          state.grid[nextTile.y]?.[nextTile.x]?.type === 'empty' &&
+          this.hazardMap.activeBombGrid[nextIdx] === 0;
+
+        if (nextDanger < SAFE_TIME || (!tileWalkable && !onlyPlayerBlocked)) {
           plan.pathQueue = [];
           plan.thinkCooldown = 0;
+          plan.blockedTileTimer = 0;
+        } else if (onlyPlayerBlocked) {
+          plan.blockedTileTimer += deltaTime;
+          if (plan.blockedTileTimer > 0.22) {
+            plan.pathQueue = [];
+            plan.thinkCooldown = 0;
+            plan.blockedTileTimer = 0;
+          }
+        } else {
+          plan.blockedTileTimer = 0;
         }
       }
 
@@ -367,19 +391,24 @@ export class BotController {
           this.hazardMap,
           cols,
           rows,
-          false
+          false,
+          plan.lastMoveDir
         );
         if (moveDir !== 'none') {
+          if (moveDir !== plan.lastMoveDir) {
+            plan.lastMoveDir = moveDir;
+            plan.dirCommitTimer = 0.14;
+          }
           movePlayer(state, bot, moveDir, deltaTime);
           const mdx = bot.x - prevX;
           const mdy = bot.y - prevY;
           if (mdx * mdx + mdy * mdy < 0.000009) {
             plan.stuckTimer += deltaTime;
-            if (plan.stuckTimer > 0.15) {
+            if (plan.stuckTimer > 0.25) {
               plan.pathQueue = [];
               plan.stuckTimer = 0;
               plan.thinkCooldown = 0;
-              plan.waitTimer = 0.6 + Math.random() * 0.4;
+              plan.waitTimer = 0.55 + Math.random() * 0.35;
               bot.isMoving = false;
             }
           } else {

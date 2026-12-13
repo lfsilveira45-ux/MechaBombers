@@ -49,6 +49,12 @@ export interface CharacterWalkMotionResult {
   bodyRollZ: number;
 }
 
+export interface CharacterIdleMotionResult {
+  offsetY: number;
+  bodyPitchX: number;
+  bodyRollZ: number;
+}
+
 export function extractCharacterAnimParts(root: THREE.Object3D): CharacterAnimParts {
   const head = root.getObjectByName('head') || null;
   return {
@@ -138,7 +144,7 @@ export function resetCharacterWalkPosture(
   if (parts.clampRig && !options?.keepClamp) {
     parts.clampRig.segB.rotation.set(0, 0, 0);
     updateClampCranePistons(parts.clampRig, 0);
-    parts.clampRig.clawHead.rotation.set(0.04, -0.14, 0.04);
+    parts.clampRig.clawHead.rotation.set(0.04, -0.06, 0.04);
     parts.clampRig.leftJaw.rotation.set(0, 0, 0);
     parts.clampRig.rightJaw.rotation.set(0, 0, 0);
   }
@@ -530,11 +536,11 @@ export function animateCharacterWalk(
       if (!options?.overrideClamp && parts.clampRig) {
         const rig = parts.clampRig;
         const bobX = step * 0.06;
-        rig.cranePivot.rotation.set(bobX, Math.sin(time * 2.4) * 0.04, 0);
+        rig.cranePivot.rotation.set(bobX, Math.sin(time * 2.4) * 0.025, 0);
         const segBRotX = -step * 0.05;
         rig.segB.rotation.set(segBRotX, 0, 0);
         updateClampCranePistons(rig, segBRotX);
-        rig.clawHead.rotation.set(0.04 - bobX * 0.6, -0.14, 0.04);
+        rig.clawHead.rotation.set(0.04 - bobX * 0.6, -0.06, 0.04);
         const jawSwing = 0.06 + step * 0.06;
         rig.leftJaw.rotation.set(0, 0, -jawSwing);
         rig.rightJaw.rotation.set(0, 0, jawSwing);
@@ -592,19 +598,23 @@ export function animateCharacterWalk(
 }
 
 /**
- * Subtle personality-driven idle quirks when standing still (non-intrusive).
+ * Dedicated per-character mechanical & personality-driven robotic idle animation.
+ * Zero organic chest breathing or torso inflation — every robot runs crisp servo,
+ * hydraulic, magnetic-levitation, or sensor-calibration idle routines.
  */
 export function animateCharacterIdleQuirks(
   charId: CharacterId,
   time: number,
   parts: CharacterAnimParts,
-  options?: { overrideHead?: boolean; overrideArms?: boolean }
-): void {
+  options?: { overrideHead?: boolean; overrideArms?: boolean; overrideLegs?: boolean }
+): CharacterIdleMotionResult {
   const {
     head,
     torso,
     leftArm,
     rightArm,
+    leftLeg,
+    rightLeg,
     leftEar,
     rightEar,
     leftHorn,
@@ -617,95 +627,352 @@ export function animateCharacterIdleQuirks(
     aegisKiteShield,
   } = parts;
 
-  const breath = Math.sin(time * 2.4);
+  const moveHead = !options?.overrideHead;
+  const moveArms = !options?.overrideArms;
+  const moveLegs = !options?.overrideLegs;
+
+  // Ensure rigid metallic chassis never scales like organic lungs
   if (torso) {
-    torso.rotation.set(0, 0, 0);
-    if (charId === 'bastion') {
-      const magmaBreath = Math.sin(time * 2.1);
-      torso.scale.set(1 - magmaBreath * 0.006, 1 + magmaBreath * 0.014, 1 - magmaBreath * 0.006);
-    } else {
-      torso.scale.set(1 - breath * 0.008, 1 + breath * 0.018, 1 - breath * 0.008);
+    torso.scale.set(1, 1, 1);
+  }
+
+  let offsetY = 0;
+  let bodyPitchX = 0;
+  let bodyRollZ = 0;
+
+  // Helper for crisp robotic stepped servo poses (smooth glide then clean hold)
+  const servoStep = (t: number, period: number, points: number[]): number => {
+    const segCount = points.length;
+    const phase = ((t % period) + period) % period;
+    const segDur = period / segCount;
+    const idx = Math.floor(phase / segDur) % segCount;
+    const nextIdx = (idx + 1) % segCount;
+    const local = (phase - idx * segDur) / segDur;
+    // Hold for 68% of segment, crisp eased transition in final 32%
+    const moveT = THREE.MathUtils.clamp((local - 0.68) / 0.32, 0, 1);
+    const eased = moveT * moveT * (3 - 2 * moveT);
+    return THREE.MathUtils.lerp(points[idx], points[nextIdx], eased);
+  };
+
+  switch (charId) {
+    case 'vektor': {
+      // Cyber Sprinter Calibration: crisp optic target-locks, aerodynamic weight shift & wrist thruster checks
+      const headYaw = servoStep(time, 5.2, [0, 0.16, 0.16, -0.14, 0]);
+      const headPitch = servoStep(time, 5.2, [-0.03, -0.05, 0.02, -0.04, -0.03]);
+      const stanceShift = servoStep(time, 4.4, [-1, -1, 1, 1]);
+      const checkBurst = Math.pow(Math.max(0, Math.sin(time * 2.2)), 14);
+      bodyPitchX = 0.035;
+      bodyRollZ = stanceShift * 0.018;
+
+      if (torso) {
+        torso.rotation.set(0.05, headYaw * 0.35, stanceShift * 0.024);
+      }
+      if (moveHead && head) {
+        head.rotation.set(headPitch, headYaw, -stanceShift * 0.02);
+      }
+      if (moveLegs) {
+        if (leftLeg) leftLeg.rotation.set(stanceShift > 0 ? -0.06 : 0.04, 0, -0.04);
+        if (rightLeg) rightLeg.rotation.set(stanceShift > 0 ? 0.04 : -0.06, 0, 0.04);
+      }
+      if (moveArms && leftArm && rightArm) {
+        leftArm.rotation.set(-0.28 - checkBurst * 0.18, 0.12, -0.15 - checkBurst * 0.06);
+        rightArm.rotation.set(-0.24 + stanceShift * 0.05, -0.12, 0.15);
+      }
+      break;
     }
-  }
-  if (!options?.overrideHead && head) {
-    head.rotation.set(
-      Math.sin(time * 1.9) * (charId === 'bastion' ? 0.018 : 0.025),
-      Math.sin(time * 1.1) * (charId === 'bastion' ? 0.032 : 0.045),
-      0
-    );
-  }
-  if (!options?.overrideArms && leftArm && rightArm) {
-    const sway = Math.sin(time * 2.0) * 0.035;
-    if (charId === 'aegis') {
-      leftArm.rotation.set(-0.32, 0.20, -0.14);
-      rightArm.rotation.set(sway, 0, 0.14);
-    } else if (charId === 'bastion') {
-      leftArm.rotation.set(sway * 0.75, 0, -0.24);
-      rightArm.rotation.set(-sway * 0.75, 0, 0.24);
-    } else if (charId === 'sprout') {
-      leftArm.rotation.set(sway * 0.9, 0, -0.16);
-      rightArm.rotation.set(-sway * 0.9, 0, 0.16);
-    } else if (charId === 'prism') {
-      leftArm.rotation.set(sway * 0.85, 0, -0.20);
-      rightArm.rotation.set(-sway * 0.85, 0, 0.20);
-    } else if (charId === 'fuse') {
-      leftArm.rotation.set(sway * 0.85, 0, -0.20);
-      rightArm.rotation.set(-sway * 0.85, 0, 0.20);
-    } else if (charId === 'echo') {
-      leftArm.rotation.set(-0.04 + sway * 0.85, 0, -0.16);
-      rightArm.rotation.set(-0.04 - sway * 0.85, 0, 0.16);
-    } else {
-      leftArm.rotation.set(sway, 0, -0.10);
-      rightArm.rotation.set(-sway, 0, 0.10);
+
+    case 'bastion': {
+      // Magma Forge Pressure-Vent & Turret Scan: hydraulic vent drop, steam tremor in horns, heavy turret sweep
+      const ventCycle = time % 4.6;
+      const ventDrop =
+        ventCycle > 2.6 && ventCycle < 3.45
+          ? Math.sin(((ventCycle - 2.6) / 0.85) * Math.PI)
+          : 0;
+      const turretYaw = servoStep(time, 6.4, [0, 0.08, 0.08, -0.08, 0]);
+      const forgeRumble = ventDrop * Math.sin(time * 42) * 0.014;
+      offsetY = -ventDrop * 0.022;
+      bodyPitchX = ventDrop * 0.045;
+
+      if (torso) {
+        torso.rotation.set(0.03 + ventDrop * 0.06, turretYaw, forgeRumble * 0.5);
+      }
+      if (moveHead && head) {
+        head.rotation.set(0.02 + ventDrop * 0.08, turretYaw * 1.35, 0);
+      }
+      if (moveLegs) {
+        if (leftLeg) leftLeg.rotation.set(-ventDrop * 0.10, 0, -0.05);
+        if (rightLeg) rightLeg.rotation.set(-ventDrop * 0.10, 0, 0.05);
+      }
+      if (moveArms && leftArm && rightArm) {
+        const fistClench = Math.pow(Math.max(0, Math.sin(time * 1.8)), 10) * 0.12;
+        leftArm.rotation.set(-0.10 - fistClench + ventDrop * 0.10, 0, -0.26 - ventDrop * 0.06);
+        rightArm.rotation.set(-0.10 + fistClench * 0.4 + ventDrop * 0.10, 0, 0.26 + ventDrop * 0.06);
+      }
+      if (leftHorn) leftHorn.rotation.set(forgeRumble * 1.4, 0, -ventDrop * 0.035);
+      if (rightHorn) rightHorn.rotation.set(forgeRumble * 1.4, 0, ventDrop * 0.035);
+      break;
+    }
+
+    case 'sprout': {
+      // Botanical Solar-Tracker: crisp sun-angle servo nods, cheerful foot tap & fluttering dual leaves
+      const sunYaw = servoStep(time, 5.4, [-0.10, 0.04, 0.12, -0.04]);
+      const sunPitch = servoStep(time, 5.4, [-0.08, -0.12, -0.05, 0.02]);
+      const tapCycle = time % 3.2;
+      const footTap =
+        tapCycle > 1.2 && tapCycle < 2.1
+          ? Math.abs(Math.sin(((tapCycle - 1.2) / 0.9) * Math.PI * 2)) * 0.16
+          : 0;
+      const sway = Math.sin(time * 1.6);
+      offsetY = footTap * 0.035;
+      bodyRollZ = sway * 0.022;
+
+      if (torso) {
+        torso.rotation.set(0, sunYaw * 0.35, sway * 0.035);
+      }
+      if (moveHead && head) {
+        head.rotation.set(sunPitch, sunYaw, -sway * 0.045);
+      }
+      if (moveLegs) {
+        if (leftLeg) leftLeg.rotation.set(0, 0, -0.03);
+        if (rightLeg) rightLeg.rotation.set(-footTap, 0, 0.03);
+      }
+      if (moveArms && leftArm && rightArm) {
+        leftArm.rotation.set(-0.08 + sway * 0.08, 0, -0.20 - footTap * 0.18);
+        rightArm.rotation.set(-0.08 - sway * 0.08, 0, 0.20 + footTap * 0.18);
+      }
+      if (sproutTop) {
+        sproutTop.rotation.set(sunPitch * 0.6 + Math.sin(time * 2.8) * 0.04, 0, Math.cos(time * 2.0) * 0.08);
+      }
+      if (leafStem) {
+        leafStem.rotation.set(Math.sin(time * 3.1 - 0.4) * 0.03, 0, Math.cos(time * 2.2) * 0.04);
+      }
+      const leafFlutter = 0.06 + footTap * 0.25;
+      if (leftLeaf) {
+        leftLeaf.rotation.set(Math.sin(time * 3.6 + 0.3) * leafFlutter, 0, -Math.sin(time * 2.6) * leafFlutter);
+      }
+      if (rightLeaf) {
+        rightLeaf.rotation.set(Math.sin(time * 3.6 + 1.1) * leafFlutter, 0, Math.sin(time * 2.6 + 0.5) * leafFlutter);
+      }
+      break;
+    }
+
+    case 'prism': {
+      // Royal Crystalline Gyro-Hover: weightless magnetic levitation & poised prism-gauntlet inspection
+      const floatWave = Math.sin(time * 1.9);
+      const orbitYaw = Math.sin(time * 0.95);
+      const inspectCycle = time % 5.8;
+      const inspectAmt =
+        inspectCycle > 2.2 && inspectCycle < 4.2
+          ? Math.sin(((inspectCycle - 2.2) / 2.0) * Math.PI)
+          : 0;
+      offsetY = 0.036 + floatWave * 0.022;
+      bodyRollZ = orbitYaw * 0.020;
+
+      if (torso) {
+        torso.rotation.set(-0.025 + Math.cos(time * 1.4) * 0.018, orbitYaw * 0.07, orbitYaw * 0.026);
+      }
+      if (moveHead && head) {
+        head.rotation.set(-0.03 + inspectAmt * 0.08, -orbitYaw * 0.06 + inspectAmt * 0.16, orbitYaw * 0.024);
+      }
+      if (moveArms && leftArm && rightArm) {
+        leftArm.rotation.set(-0.12 + floatWave * 0.04, 0.10, -0.24 - floatWave * 0.03);
+        rightArm.rotation.set(-0.12 - inspectAmt * 0.52, -0.10 - inspectAmt * 0.22, 0.24 + floatWave * 0.03);
+      }
+      break;
+    }
+
+    case 'fuse': {
+      // High-Voltage Dynamo Capacitor Routine: crisp electric servo ticks & alternating dynamo arm pumps
+      const tickA = Math.pow(Math.max(0, Math.sin(time * 3.1)), 14);
+      const tickB = Math.pow(Math.max(0, Math.sin(time * 4.7 + 1.1)), 16);
+      const pumpCycle = time % 4.0;
+      const pumpPhase = pumpCycle > 1.8 && pumpCycle < 2.9 ? (pumpCycle - 1.8) / 1.1 : 0;
+      const armPump = pumpPhase > 0 ? Math.sin(pumpPhase * Math.PI * 2) * 0.18 : 0;
+      const headTick = servoStep(time, 3.8, [0, 0.12, -0.10, 0.05, 0]);
+      bodyPitchX = 0.045;
+      offsetY = Math.abs(armPump) * 0.035;
+
+      if (torso) {
+        torso.rotation.set(0.06, headTick * 0.35, (tickA - tickB) * 0.028);
+      }
+      if (moveHead && head) {
+        head.rotation.set(0.02 - tickB * 0.06, headTick, (tickA - tickB) * 0.055);
+      }
+      if (moveArms && leftArm && rightArm) {
+        leftArm.rotation.set(-0.24 + armPump - tickA * 0.08, 0, -0.22);
+        rightArm.rotation.set(-0.24 - armPump - tickB * 0.08, 0, 0.22);
+      }
+      break;
+    }
+
+    case 'aegis': {
+      // Shield Sentinel Patrol Check: crisp 3-bearing sentry head sweep + deliberate kite-shield guard check
+      const sentryYaw = servoStep(time, 6.0, [-0.14, 0, 0.14, 0]);
+      const guardCycle = time % 5.2;
+      const guardLift =
+        guardCycle > 2.0 && guardCycle < 3.8
+          ? Math.sin(((guardCycle - 2.0) / 1.8) * Math.PI)
+          : 0;
+      offsetY = 0;
+
+      if (torso) {
+        torso.rotation.set(0.02, 0.08 + sentryYaw * 0.35 + guardLift * 0.10, 0);
+      }
+      if (moveHead && head) {
+        head.rotation.set(-guardLift * 0.03, -0.05 + sentryYaw, 0);
+      }
+      if (moveArms && leftArm && rightArm) {
+        leftArm.rotation.set(-0.38 - guardLift * 0.24, 0.22 + guardLift * 0.16, -0.14);
+        rightArm.rotation.set(-0.14 - guardLift * 0.08, 0, 0.18);
+      }
+      if (aegisKiteShield) {
+        aegisKiteShield.rotation.set(0.04 + guardLift * 0.06, -0.54 + guardLift * 0.24, 0);
+      }
+      break;
+    }
+
+    case 'hopper': {
+      // Elastic Pogo-Coil Diagnostics: crisp double-bounce spring tests + independent antenna-ear telemetry
+      const hopCycle = time % 3.6;
+      let springCompression = 1.0;
+      let hopLift = 0;
+      if (hopCycle > 1.8 && hopCycle < 2.65) {
+        const sub = (hopCycle - 1.8) / 0.85;
+        const bounce = Math.abs(Math.sin(sub * Math.PI * 2));
+        springCompression = 0.78 + bounce * 0.34;
+        hopLift = bounce * 0.075;
+      } else {
+        // Preload micro-coil settle
+        springCompression = 0.96 + Math.sin(time * 2.2) * 0.02;
+      }
+      offsetY = hopLift - Math.max(0, 1 - springCompression) * HOPPER_SPRING_HEIGHT;
+      bodyPitchX = 0.025 - hopLift * 0.35;
+
+      if (moveLegs) {
+        if (leftLeg) {
+          applyHopperSpringLeg(leftLeg, springCompression);
+          leftLeg.rotation.set(0, 0, 0);
+        }
+        if (rightLeg) {
+          applyHopperSpringLeg(rightLeg, springCompression);
+          rightLeg.rotation.set(0, 0, 0);
+        }
+      }
+      const headLock = servoStep(time, 4.2, [0, 0.10, 0.10, -0.12, 0]);
+      if (torso) {
+        torso.rotation.set(0.04 - hopLift * 0.3, headLock * 0.3, 0);
+      }
+      if (moveHead && head) {
+        head.rotation.set(-0.02 - hopLift * 0.25, headLock, Math.sin(time * 2.0) * 0.02);
+      }
+      if (moveArms && leftArm && rightArm) {
+        leftArm.rotation.set(-0.34 - hopLift * 1.4, 0, -0.16 - hopLift * 0.6);
+        rightArm.rotation.set(-0.34 - hopLift * 1.4, 0, 0.16 + hopLift * 0.6);
+      }
+      if (leftEar && rightEar) {
+        const earTickL = servoStep(time, 3.0, [0, 0.18, -0.05, 0.12, 0]);
+        const earTickR = servoStep(time + 0.4, 3.0, [0, -0.04, 0.20, 0.08, 0]);
+        leftEar.rotation.set(-0.16 + earTickL * 0.55 - hopLift * 0.8, 0.10, 0.34 + earTickL);
+        rightEar.rotation.set(-0.16 + earTickR * 0.55 - hopLift * 0.8, -0.10, -0.34 - earTickR);
+      }
+      break;
+    }
+
+    case 'echo': {
+      // Tactical Radar Recon Sweep: dish sweeps bearings, locks signal, head pivots to triangulate
+      const dishSweep = servoStep(time, 5.6, [-0.46, -0.46, 0.08, 0.48, 0.48, 0]);
+      const pingPulse = Math.pow(Math.max(0, Math.sin(time * 3.4)), 12);
+      offsetY = 0;
+
+      if (torso) {
+        torso.rotation.set(0.02, dishSweep * 0.16, 0);
+      }
+      if (moveHead && head) {
+        head.rotation.set(-0.03 + pingPulse * 0.04, dishSweep * 0.28, 0);
+      }
+      if (moveArms && leftArm && rightArm) {
+        leftArm.rotation.set(-0.12, 0, -0.16);
+        // Right forearm subtly raises to monitor wrist comm readout during signal lock
+        rightArm.rotation.set(-0.24 - Math.abs(dishSweep) * 0.18, -0.14, 0.18);
+      }
+      if (dishGroup) {
+        dishGroup.rotation.set(0.32 - pingPulse * 0.06, 0.06 + dishSweep, -0.34);
+      }
+      break;
+    }
+
+    case 'clamp': {
+      // Industrial Crane & Pincer Calibration: dorsal boom lifts & checks clearance + crisp pincer clacks
+      const craneCycle = time % 5.4;
+      const boomLift =
+        craneCycle > 1.6 && craneCycle < 4.2
+          ? Math.sin(((craneCycle - 1.6) / 2.6) * Math.PI)
+          : 0;
+      const jawSnap =
+        craneCycle > 2.2 && craneCycle < 3.6
+          ? Math.abs(Math.sin(((craneCycle - 2.2) / 1.4) * Math.PI * 2)) * 0.24
+          : 0.04;
+      const headLook = servoStep(time, 5.4, [0.02, -0.06, 0.10, 0.02]);
+      offsetY = 0;
+
+      if (torso) {
+        torso.rotation.set(0.03, -0.04 + headLook * 0.35, 0);
+      }
+      if (moveHead && head) {
+        head.rotation.set(0.01 - boomLift * 0.04, 0.04 + headLook, 0);
+      }
+      if (moveArms && leftArm && rightArm) {
+        leftArm.rotation.set(-0.04 + boomLift * 0.08, 0, -0.18);
+        rightArm.rotation.set(-0.18 - boomLift * 0.12, 0, 0.22);
+      }
+      if (parts.clampRig) {
+        const rig = parts.clampRig;
+        const segBRotX = -0.02 + boomLift * 0.10;
+        rig.cranePivot.rotation.set(boomLift * 0.14, Math.sin(time * 0.9) * 0.05, 0);
+        rig.segB.rotation.set(segBRotX, 0, 0);
+        updateClampCranePistons(rig, segBRotX);
+        rig.clawHead.rotation.set(0.04 - segBRotX * 0.7, -0.06 + headLook * 0.4, 0.04);
+        rig.leftJaw.rotation.set(0, 0, -jawSnap);
+        rig.rightJaw.rotation.set(0, 0, jawSnap);
+      }
+      break;
+    }
+
+    case 'nova':
+    default: {
+      // Solar Vanguard Hover-Trim: proud zero-G thruster hover + alternating dorsal launcher pod checks
+      const hover = Math.sin(time * 2.0);
+      const podCheck = Math.sin(time * 1.4);
+      const headScan = servoStep(time, 5.8, [0, 0.10, 0, -0.10]);
+      offsetY = 0.018 + hover * 0.016;
+      bodyRollZ = Math.sin(time * 1.1) * 0.014;
+
+      if (torso) {
+        torso.rotation.set(-0.025, headScan * 0.3, Math.sin(time * 1.1) * 0.015);
+      }
+      if (moveHead && head) {
+        head.rotation.set(-0.03 + hover * 0.015, headScan, 0);
+      }
+      if (moveArms && leftArm && rightArm) {
+        leftArm.rotation.set(-0.12 + hover * 0.03, 0, -0.18);
+        rightArm.rotation.set(-0.12 - hover * 0.03, 0, 0.18);
+      }
+      if (parts.novaRig) {
+        const nRig = parts.novaRig;
+        const lr = nRig.baseLauncherRot;
+        const ar = nRig.baseAntennaRot;
+        const leftPod = Math.max(0, podCheck) * 0.055;
+        const rightPod = Math.max(0, -podCheck) * 0.055;
+        const antWave = servoStep(time, 4.4, [0, 0.04, -0.03, 0]);
+        nRig.leftLauncher.rotation.set(lr.x + leftPod, -lr.y, -lr.z - leftPod * 0.4);
+        nRig.rightLauncher.rotation.set(lr.x + rightPod, lr.y, lr.z + rightPod * 0.4);
+        nRig.leftAntenna.rotation.set(ar.x + antWave, -ar.y, ar.z);
+        nRig.rightAntenna.rotation.set(ar.x - antWave, ar.y, -ar.z);
+        nRig.solarChestCore.scale.setScalar(1.0 + Math.sin(time * 3.2) * 0.028);
+      }
+      break;
     }
   }
 
-  if (charId === 'bastion') {
-    const hornPulse = Math.sin(time * 2.1) * 0.008;
-    if (leftHorn) leftHorn.rotation.set(0, 0, -hornPulse);
-    if (rightHorn) rightHorn.rotation.set(0, 0, hornPulse);
-  } else if (charId === 'hopper' && leftEar && rightEar) {
-    const twitch = Math.sin(time * 4.2) * 0.065;
-    leftEar.rotation.set(-0.16 + twitch * 0.55, 0.10, 0.34 + twitch * 0.85);
-    rightEar.rotation.set(-0.16 + twitch * 0.55, -0.10, -0.34 - twitch * 0.85);
-  } else if (charId === 'echo' && dishGroup) {
-    dishGroup.rotation.set(0.32, 0.06 + Math.sin(time * 1.6) * 0.36, -0.34);
-  } else if (charId === 'sprout') {
-    if (sproutTop) {
-      sproutTop.rotation.set(Math.sin(time * 2.1) * 0.045, 0, Math.cos(time * 1.6) * 0.055);
-    }
-    if (leafStem) {
-      leafStem.rotation.set(Math.sin(time * 2.6 - 0.4) * 0.025, 0, Math.cos(time * 2.1) * 0.03);
-    }
-    if (leftLeaf) {
-      leftLeaf.rotation.set(Math.sin(time * 2.4 + 0.3) * 0.045, 0, -Math.sin(time * 1.9) * 0.05);
-    }
-    if (rightLeaf) {
-      rightLeaf.rotation.set(Math.sin(time * 2.4 + 1.1) * 0.045, 0, Math.sin(time * 1.9 + 0.5) * 0.05);
-    }
-  } else if (charId === 'aegis' && aegisKiteShield) {
-    aegisKiteShield.rotation.set(0.04, -0.58 + Math.sin(time * 2.0) * 0.025, 0);
-  } else if (charId === 'clamp' && parts.clampRig) {
-    const rig = parts.clampRig;
-    const craneWave = Math.sin(time * 2.0);
-    const segBRotX = Math.sin(time * 1.7) * 0.05;
-    rig.cranePivot.rotation.set(craneWave * 0.035, Math.sin(time * 1.1) * 0.04, 0);
-    rig.segB.rotation.set(segBRotX, 0, 0);
-    updateClampCranePistons(rig, segBRotX);
-    rig.clawHead.rotation.set(0.04 - segBRotX * 0.7, -0.14, 0.04);
-    const jawIdle = 0.05 + (Math.sin(time * 2.6) * 0.5 + 0.5) * 0.09;
-    rig.leftJaw.rotation.set(0, 0, -jawIdle);
-    rig.rightJaw.rotation.set(0, 0, jawIdle);
-  } else if (charId === 'nova' && parts.novaRig) {
-    const nRig = parts.novaRig;
-    const lr = nRig.baseLauncherRot;
-    const ar = nRig.baseAntennaRot;
-    const podIdle = Math.sin(time * 2.2) * 0.022;
-    const antWave = Math.sin(time * 3.1) * 0.018;
-    nRig.leftLauncher.rotation.set(lr.x + podIdle, -lr.y, -lr.z - podIdle * 0.5);
-    nRig.rightLauncher.rotation.set(lr.x + podIdle, lr.y, lr.z + podIdle * 0.5);
-    nRig.leftAntenna.rotation.set(ar.x + antWave, -ar.y, ar.z);
-    nRig.rightAntenna.rotation.set(ar.x + antWave, ar.y, -ar.z);
-    nRig.solarChestCore.scale.setScalar(1.0 + Math.sin(time * 2.8) * 0.024);
-  }
+  return { offsetY, bodyPitchX, bodyRollZ };
 }

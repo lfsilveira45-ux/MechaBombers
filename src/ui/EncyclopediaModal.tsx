@@ -474,27 +474,6 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({
               <div className="mb-panel bg-white/95 dark:bg-[#0b1529]/95 p-3 sm:p-5 [@media(max-height:460px)]:p-2.5 space-y-2 sm:space-y-3 [@media(max-height:460px)]:space-y-1.5 shadow-[0_12px_28px_rgba(10,29,59,0.28)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.65)]">
                 {activeTab === 'characters' && (() => {
                   const charDef = CHARACTERS[activeChar] || CHARACTERS.vektor;
-                  const diffLabel =
-                    charDef.difficultyRating === 'easy'
-                      ? isPt
-                        ? 'FÁCIL'
-                        : 'EASY'
-                      : charDef.difficultyRating === 'medium'
-                      ? isPt
-                        ? 'MÉDIO'
-                        : 'MEDIUM'
-                      : charDef.difficultyRating === 'hard'
-                      ? isPt
-                        ? 'DIFÍCIL'
-                        : 'HARD'
-                      : 'PRO';
-
-                  const statRows = [
-                    { label: isPt ? 'VELOC.' : 'SPEED', val: charDef.speedStat, bar: 'bg-[#1668F0]' },
-                    { label: isPt ? 'FOGO' : 'FIRE', val: charDef.fireStat, bar: 'bg-[#EA580C]' },
-                    { label: isPt ? 'BOMBAS' : 'BOMBS', val: charDef.bombStat, bar: 'bg-[#EAB308]' },
-                    { label: isPt ? 'DEFESA' : 'ARMOR', val: charDef.defenseStat, bar: 'bg-[#16A34A]' },
-                  ];
 
                   return (
                     <>
@@ -507,31 +486,6 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({
                             {charDef.title}
                           </p>
                         </div>
-
-                        <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg border-2 border-[#0F2B5B] bg-[#FFD014] text-[#0A1D3B] font-ui font-black text-[10px] sm:text-[11px] shrink-0">
-                          {diffLabel}
-                        </span>
-                      </div>
-
-                      {/* Compact 2x2 Attribute Grid */}
-                      <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 py-1 border-b border-[#E2E8F0] dark:border-slate-800">
-                        {statRows.map((st) => (
-                          <div key={st.label} className="flex items-center gap-1.5 min-w-0">
-                            <span className="font-ui font-extrabold text-[9px] sm:text-[10px] text-[#475569] dark:text-slate-300 w-11 sm:w-12 shrink-0 uppercase">
-                              {st.label}
-                            </span>
-                            <div className="flex-1 flex gap-0.5 h-2 bg-[#E2E8F0] dark:bg-slate-800 rounded p-[1px]">
-                              {Array.from({ length: 5 }).map((_, i) => (
-                                <div
-                                  key={i}
-                                  className={`flex-1 rounded-[1px] ${
-                                    i < st.val ? st.bar : 'bg-[#CBD5E1] dark:bg-slate-700'
-                                  }`}
-                                />
-                              ))}
-                            </div>
-                          </div>
-                        ))}
                       </div>
 
                       {/* Special Ability */}

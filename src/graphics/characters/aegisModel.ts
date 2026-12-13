@@ -10,9 +10,21 @@ import {
   LimbAssembly,
   finalizeCharacterModel,
 } from './robotShared';
-import { getRobotArmorNormalTexture, getRobotVisorTexture } from '../textureGenerator';
+import { getRobotVisorTexture } from '../textureGenerator';
 import { getOutlineMaterial } from '../outlineUtils';
 import { createMagicShieldMaterials } from '../shaders/magicShieldShader';
+import {
+  getCharArmorNormalTex,
+  getCharArmorRoughnessTex,
+  getCharCarbonNormalTex,
+  getCharCarbonRoughnessTex,
+  getCharCrystalNormalTex,
+  getAegisShieldFaceTexture,
+  createCharacterLedDiscHalo,
+  createCharacterLedOrbHalo,
+  createCleanVisorGlassMaterial,
+  createPureBlackVisorScreenMaterial,
+} from './characterMaterials';
 import {
   getCachedAegisArmorPatch,
   getCachedAegisBeveledPlate,
@@ -43,7 +55,7 @@ export interface AegisEnergyMaterials {
 interface AegisPBRMaterials extends AegisEnergyMaterials {
   whitePrimary: THREE.MeshPhysicalMaterial;
   whiteSecondary: THREE.MeshPhysicalMaterial;
-  shieldArmorTeal: THREE.MeshStandardMaterial;
+  shieldArmorTeal: THREE.MeshPhysicalMaterial;
   goldMetallic: THREE.MeshPhysicalMaterial;
   silverMetallic: THREE.MeshStandardMaterial;
   graphiteStructural: THREE.MeshStandardMaterial;
@@ -121,139 +133,138 @@ function createDorsalHexBarrierMaterial(): THREE.ShaderMaterial {
 }
 
 function createAegisMaterials(): AegisPBRMaterials {
-  const normalTex = getRobotArmorNormalTexture();
+  const armorNormal = getCharArmorNormalTex();
+  const armorRough = getCharArmorRoughnessTex();
+  const carbonNormal = getCharCarbonNormalTex();
+  const carbonRough = getCharCarbonRoughnessTex();
+  const crystalNormal = getCharCrystalNormalTex();
+  const shieldFaceTex = getAegisShieldFaceTexture();
   const visorTex = getRobotVisorTexture('aegis', 'idle');
 
   const whitePrimary = new THREE.MeshPhysicalMaterial({
-    color: 0xeaebf2,
-    roughness: 0.24,
+    color: 0xeef2f9,
+    roughness: 0.23,
+    roughnessMap: armorRough,
     metalness: 0.16,
-    clearcoat: 0.42,
-    clearcoatRoughness: 0.16,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.11, 0.11),
-    envMapIntensity: 0.96,
+    clearcoat: 0.58,
+    clearcoatRoughness: 0.14,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.18, 0.18),
+    envMapIntensity: 1.08,
   });
 
   const whiteSecondary = new THREE.MeshPhysicalMaterial({
-    color: 0xc9cfd9,
-    roughness: 0.26,
+    color: 0xcdd5e2,
+    roughness: 0.25,
+    roughnessMap: armorRough,
     metalness: 0.34,
-    clearcoat: 0.32,
-    clearcoatRoughness: 0.20,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.11, 0.11),
-    envMapIntensity: 1.02,
+    clearcoat: 0.44,
+    clearcoatRoughness: 0.18,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.16, 0.16),
+    envMapIntensity: 1.08,
   });
 
-  const shieldArmorTeal = new THREE.MeshStandardMaterial({
-    color: 0x2a8899,
-    emissive: 0x063540,
-    emissiveIntensity: 0.28,
-    roughness: 0.22,
-    metalness: 0.62,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.10, 0.10),
-    envMapIntensity: 1.18,
+  const shieldArmorTeal = new THREE.MeshPhysicalMaterial({
+    color: 0x3bd8e8,
+    map: shieldFaceTex,
+    emissive: 0x064a5a,
+    emissiveIntensity: 0.38,
+    roughness: 0.18,
+    roughnessMap: armorRough,
+    metalness: 0.64,
+    clearcoat: 0.72,
+    clearcoatRoughness: 0.10,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.14, 0.14),
+    envMapIntensity: 1.28,
   });
 
   const goldMetallic = new THREE.MeshPhysicalMaterial({
-    color: 0xe8af36,
-    roughness: 0.21,
-    metalness: 0.84,
-    clearcoat: 0.38,
-    clearcoatRoughness: 0.14,
-    envMapIntensity: 1.24,
+    color: 0xf4ba3e,
+    roughness: 0.18,
+    roughnessMap: armorRough,
+    metalness: 0.88,
+    clearcoat: 0.56,
+    clearcoatRoughness: 0.10,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.10, 0.10),
+    envMapIntensity: 1.32,
   });
 
   const silverMetallic = new THREE.MeshStandardMaterial({
-    color: 0xb6becb,
-    roughness: 0.22,
-    metalness: 0.88,
-    envMapIntensity: 1.18,
+    color: 0xbec7d5,
+    roughness: 0.18,
+    metalness: 0.90,
+    envMapIntensity: 1.24,
   });
 
   const graphiteStructural = new THREE.MeshStandardMaterial({
-    color: 0x222a39,
+    color: 0x1d2534,
     roughness: 0.44,
-    metalness: 0.68,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.14, 0.14),
-    envMapIntensity: 0.90,
+    roughnessMap: carbonRough,
+    metalness: 0.62,
+    normalMap: carbonNormal,
+    normalScale: new THREE.Vector2(0.22, 0.22),
+    envMapIntensity: 0.94,
   });
 
   const cavityDark = new THREE.MeshStandardMaterial({
-    color: 0x0b0e16,
+    color: 0x090d16,
     roughness: 0.62,
     metalness: 0.36,
-    envMapIntensity: 0.48,
+    envMapIntensity: 0.50,
   });
 
   const cyanEmissive = new THREE.MeshStandardMaterial({
-    color: 0x00e9f5,
-    emissive: 0x00d9ef,
-    emissiveIntensity: 1.68,
-    roughness: 0.16,
+    color: 0x00f2ff,
+    emissive: 0x00e5ff,
+    emissiveIntensity: 2.25,
+    roughness: 0.14,
     metalness: 0.06,
     toneMapped: false,
   });
 
   const cyanHotCore = new THREE.MeshStandardMaterial({
-    color: 0xbefdff,
-    emissive: 0x52f7ff,
-    emissiveIntensity: 2.15,
-    roughness: 0.12,
+    color: 0xe6ffff,
+    emissive: 0x8efaff,
+    emissiveIntensity: 2.95,
+    roughness: 0.08,
     metalness: 0.04,
     toneMapped: false,
   });
 
   const cyanCrystalOuter = new THREE.MeshPhysicalMaterial({
-    color: 0x00d8f5,
-    emissive: 0x0099bb,
-    emissiveIntensity: 0.42,
+    color: 0x1ae8ff,
+    emissive: 0x00aacc,
+    emissiveIntensity: 0.52,
     roughness: 0.05,
-    metalness: 0.12,
+    metalness: 0.10,
+    ior: 1.9,
     clearcoat: 1.0,
     clearcoatRoughness: 0.04,
+    normalMap: crystalNormal,
+    normalScale: new THREE.Vector2(0.55, 0.55),
     transparent: true,
-    opacity: 0.76,
+    opacity: 0.78,
     depthWrite: false,
-    envMapIntensity: 1.42,
+    envMapIntensity: 1.48,
     flatShading: true,
   });
 
   const cyanCrystalCore = new THREE.MeshStandardMaterial({
-    color: 0xd8ffff,
-    emissive: 0x00efff,
-    emissiveIntensity: 1.78,
-    roughness: 0.10,
-    metalness: 0.08,
+    color: 0xe4ffff,
+    emissive: 0x00f6ff,
+    emissiveIntensity: 2.45,
+    roughness: 0.08,
+    metalness: 0.06,
     toneMapped: false,
     flatShading: true,
   });
 
-  const visorScreen = new THREE.MeshStandardMaterial({
-    color: 0x03050c,
-    map: visorTex,
-    emissive: 0xffffff,
-    emissiveMap: visorTex,
-    emissiveIntensity: 1.92,
-    roughness: 0.12,
-    metalness: 0.08,
-    toneMapped: false,
-  });
+  const visorScreen = createPureBlackVisorScreenMaterial(visorTex, 3.35);
 
-  const visorGlass = new THREE.MeshPhysicalMaterial({
-    color: 0x050812,
-    roughness: 0.04,
-    metalness: 0.06,
-    clearcoat: 0.86,
-    clearcoatRoughness: 0.05,
-    transparent: true,
-    opacity: 0.08,
-    depthWrite: false,
-    envMapIntensity: 0.48,
-  });
+  const visorGlass = createCleanVisorGlassMaterial(0x040b18);
 
   const dorsalHexMat = createDorsalHexBarrierMaterial();
 
@@ -429,6 +440,11 @@ function buildHead(mats: AegisPBRMaterials): LimbAssembly {
   markDetail(rearSpineCyan, 'helmet_rear_cyan_strip');
   head.add(rearSpineCyan);
 
+  const rearSpineHalo = createCharacterLedDiscHalo(0x00eeff, 0.068, 0.32, 'aegis_rear_spine_halo');
+  rearSpineHalo.position.set(0, 0.004, -0.318);
+  ex.add(rearSpineHalo);
+  head.add(rearSpineHalo);
+
   // 3. Arched Top Gold Crest w/ Recessed Luminous Cyan Energy Channel (Signature Guardian Crown!)
   const crestBase = new THREE.Mesh(
     getCachedAegisTopCrest(
@@ -441,7 +457,7 @@ function buildHead(mats: AegisPBRMaterials): LimbAssembly {
       0.088,
       0.028,
       0.003,
-      22
+      32
     ),
     mats.graphiteStructural
   );
@@ -460,7 +476,7 @@ function buildHead(mats: AegisPBRMaterials): LimbAssembly {
       0.082,
       0.058,
       0.005,
-      24
+      32
     ),
     mats.goldMetallic
   );
@@ -480,13 +496,18 @@ function buildHead(mats: AegisPBRMaterials): LimbAssembly {
       0.036,
       0.044,
       0.0025,
-      22
+      32
     ),
     mats.cyanHotCore
   );
   crestCyanInlay.position.y = 0.004;
   markDetail(crestCyanInlay, 'helmet_crest_cyan_inlay');
   head.add(crestCyanInlay);
+
+  const crestCyanHalo = createCharacterLedOrbHalo(0x00f4ff, 0.082, 0.34, 'aegis_crest_halo');
+  crestCyanHalo.position.set(0, 0.285, 0.140);
+  ex.add(crestCyanHalo);
+  head.add(crestCyanHalo);
 
   // Silver clamp pin at front tip of crest
   const crestFrontClamp = new THREE.Mesh(
@@ -675,13 +696,19 @@ function buildHead(mats: AegisPBRMaterials): LimbAssembly {
 
     // Protruding domed luminous cyan energy lens
     const earLens = new THREE.Mesh(
-      new THREE.SphereGeometry(0.054, 18, 14),
+      new THREE.SphereGeometry(0.054, 24, 18),
       mats.cyanHotCore
     );
     earLens.scale.set(0.55, 1.0, 1.0);
     earLens.position.x = s * 0.042;
     markDetail(earLens, `ear_cyan_lens_${s > 0 ? 'R' : 'L'}`);
     earPod.add(earLens);
+
+    const earHalo = createCharacterLedDiscHalo(0x00eeff, 0.090, 0.40, `aegis_ear_halo_${s > 0 ? 'R' : 'L'}`);
+    earHalo.rotation.y = Math.PI / 2;
+    earHalo.position.x = s * 0.068;
+    ex.add(earHalo);
+    earPod.add(earHalo);
 
     head.add(earPod);
   }
@@ -823,6 +850,21 @@ function buildTorso(mats: AegisPBRMaterials): LimbAssembly {
     ribGlowBar.rotation.set(0.14, s * 0.34, -s * 0.22);
     markDetail(ribGlowBar, `chest_rib_cyan_${s > 0 ? 'R' : 'L'}`);
     torso.add(ribGlowBar);
+
+    const ribHot = new THREE.Mesh(
+      new THREE.BoxGeometry(0.042, 0.005, 0.008),
+      mats.cyanHotCore
+    );
+    ribHot.position.set(s * 0.106, -0.038, 0.130);
+    ribHot.rotation.set(0.14, s * 0.34, -s * 0.22);
+    markDetail(ribHot);
+    torso.add(ribHot);
+
+    const ribHalo = createCharacterLedDiscHalo(0x00eeff, 0.050, 0.26, `aegis_rib_halo_${s > 0 ? 'R' : 'L'}`);
+    ribHalo.position.set(s * 0.110, -0.038, 0.134);
+    ribHalo.rotation.set(0.14, s * 0.34, -s * 0.22);
+    ex.add(ribHalo);
+    torso.add(ribHalo);
   }
 
   // Central glowing horizontal abdominal cyan indicator bar above waist belt
@@ -842,12 +884,25 @@ function buildTorso(mats: AegisPBRMaterials): LimbAssembly {
   markDetail(absGlowBar, 'abs_cyan_bar');
   torso.add(absGlowBar);
 
+  const absHotBar = new THREE.Mesh(
+    new THREE.BoxGeometry(0.048, 0.006, 0.008),
+    mats.cyanHotCore
+  );
+  absHotBar.position.set(0, -0.068, 0.134);
+  markDetail(absHotBar);
+  torso.add(absHotBar);
+
+  const absHalo = createCharacterLedDiscHalo(0x00eeff, 0.058, 0.28, 'aegis_abs_halo');
+  absHalo.position.set(0, -0.068, 0.139);
+  ex.add(absHalo);
+  torso.add(absHalo);
+
   // 3. Central Circular Chest Core Reactor (Graphite Base + Gold Ring + Silver Collar + Cyan Halo + Core Orb)
   const coreGrp = new THREE.Group();
   coreGrp.position.set(0, 0.040, 0.146);
 
   const coreBase = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.102, 0.110, 0.034, 28),
+    new THREE.CylinderGeometry(0.102, 0.110, 0.034, 34),
     mats.graphiteStructural
   );
   coreBase.rotation.x = Math.PI / 2;
@@ -855,14 +910,14 @@ function buildTorso(mats: AegisPBRMaterials): LimbAssembly {
   coreGrp.add(coreBase);
 
   const coreGoldOuterRing = new THREE.Mesh(
-    getCachedAegisRing('aegis_chest_gold_ring', 0.072, 0.104, 0.028, 0.005, 32),
+    getCachedAegisRing('aegis_chest_gold_ring', 0.072, 0.104, 0.028, 0.005, 40),
     mats.goldMetallic
   );
   coreGoldOuterRing.position.z = 0.012;
   coreGrp.add(coreGoldOuterRing);
 
   const coreSilverRing = new THREE.Mesh(
-    getCachedAegisRing('aegis_chest_silver_ring', 0.062, 0.074, 0.018, 0.002, 28),
+    getCachedAegisRing('aegis_chest_silver_ring', 0.062, 0.074, 0.018, 0.002, 34),
     mats.silverMetallic
   );
   coreSilverRing.position.z = 0.018;
@@ -870,7 +925,7 @@ function buildTorso(mats: AegisPBRMaterials): LimbAssembly {
   coreGrp.add(coreSilverRing);
 
   const coreCavity = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.062, 0.062, 0.014, 24),
+    new THREE.CylinderGeometry(0.062, 0.062, 0.014, 30),
     mats.cavityDark
   );
   coreCavity.rotation.x = Math.PI / 2;
@@ -879,7 +934,7 @@ function buildTorso(mats: AegisPBRMaterials): LimbAssembly {
   coreGrp.add(coreCavity);
 
   const coreCyanHalo = new THREE.Mesh(
-    getCachedAegisRing('aegis_chest_cyan_ring', 0.040, 0.060, 0.014, 0.002, 28),
+    getCachedAegisRing('aegis_chest_cyan_ring', 0.040, 0.060, 0.014, 0.002, 36),
     mats.cyanEmissive
   );
   coreCyanHalo.position.z = 0.024;
@@ -887,13 +942,18 @@ function buildTorso(mats: AegisPBRMaterials): LimbAssembly {
   coreGrp.add(coreCyanHalo);
 
   const coreOrb = new THREE.Mesh(
-    new THREE.SphereGeometry(0.042, 18, 14),
+    new THREE.SphereGeometry(0.042, 24, 18),
     mats.cyanHotCore
   );
   coreOrb.scale.set(1, 1, 0.56);
   coreOrb.position.z = 0.026;
   markDetail(coreOrb, 'chest_core_orb');
   coreGrp.add(coreOrb);
+
+  const coreVolHalo = createCharacterLedOrbHalo(0x00f4ff, 0.120, 0.46, 'aegis_chest_core_halo');
+  coreVolHalo.position.z = 0.038;
+  ex.add(coreVolHalo);
+  coreGrp.add(coreVolHalo);
 
   torso.add(coreGrp);
 
@@ -938,13 +998,18 @@ function buildTorso(mats: AegisPBRMaterials): LimbAssembly {
   dorsalPod.add(dorsalGoldRing);
 
   const dorsalCoreGlow = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.056, 0.056, 0.018, 18),
+    new THREE.CylinderGeometry(0.056, 0.056, 0.018, 24),
     mats.cyanEmissive
   );
   dorsalCoreGlow.rotation.x = Math.PI / 2;
   dorsalCoreGlow.position.z = -0.016;
   markDetail(dorsalCoreGlow, 'dorsal_emitter_core');
   dorsalPod.add(dorsalCoreGlow);
+
+  const dorsalPodHalo = createCharacterLedDiscHalo(0x00eeff, 0.076, 0.34, 'aegis_dorsal_pod_halo');
+  dorsalPodHalo.position.z = -0.026;
+  ex.add(dorsalPodHalo);
+  dorsalPod.add(dorsalPodHalo);
 
   torso.add(dorsalPod);
 
@@ -960,7 +1025,7 @@ function buildTorso(mats: AegisPBRMaterials): LimbAssembly {
 
   // 5. Armored Waist Belt, White Side Tassets, Gold Belt Frames & Pendant Cyan Codpiece Shield
   const waistBelt = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.148, 0.146, 0.046, 20),
+    new THREE.CylinderGeometry(0.148, 0.146, 0.046, 26),
     mats.graphiteStructural
   );
   waistBelt.scale.set(1.06, 1.0, 0.88);
@@ -1019,6 +1084,33 @@ function buildTorso(mats: AegisPBRMaterials): LimbAssembly {
   codpieceCyanCore.rotation.x = 0.08;
   markDetail(codpieceCyanCore, 'codpiece_cyan_core');
   torso.add(codpieceCyanCore);
+
+  const codpieceHot = new THREE.Mesh(
+    getCachedAegisBeveledPlate(
+      'aegis_codpiece_cyan_hot',
+      [
+        [-0.016, 0.012],
+        [0.016, 0.012],
+        [0.014, -0.010],
+        [0.0, -0.024],
+        [-0.014, -0.010],
+      ],
+      0.010,
+      0.002,
+      0.002,
+      2
+    ),
+    mats.cyanHotCore
+  );
+  codpieceHot.position.set(0, -0.160, 0.136);
+  codpieceHot.rotation.x = 0.08;
+  markDetail(codpieceHot);
+  torso.add(codpieceHot);
+
+  const codpieceHalo = createCharacterLedDiscHalo(0x00eeff, 0.062, 0.34, 'aegis_codpiece_halo');
+  codpieceHalo.position.set(0, -0.160, 0.145);
+  ex.add(codpieceHalo);
+  torso.add(codpieceHalo);
 
   // Flanking gold front belt blocks + segmented white armored hip tassets
   for (const s of [-1, 1]) {
@@ -1192,6 +1284,10 @@ function buildKiteShield(mats: AegisPBRMaterials): THREE.Group {
   markDetail(topCyanSlot, 'shield_top_cyan_slot');
   shield.add(topCyanSlot);
 
+  const topSlotHalo = createCharacterLedDiscHalo(0x00eeff, 0.056, 0.34, 'aegis_shield_top_halo');
+  topSlotHalo.position.set(0, 0.172, 0.034);
+  shield.add(topSlotHalo);
+
   // Bottom central white spear wedge + glowing vertical cyan bar
   const bottomWhiteWedge = new THREE.Mesh(
     getCachedAegisBeveledPlate(
@@ -1220,6 +1316,10 @@ function buildKiteShield(mats: AegisPBRMaterials): THREE.Group {
   botCyanSlot.position.set(0, -0.162, 0.024);
   markDetail(botCyanSlot, 'shield_bot_cyan_slot');
   shield.add(botCyanSlot);
+
+  const botSlotHalo = createCharacterLedDiscHalo(0x00eeff, 0.052, 0.32, 'aegis_shield_bot_halo');
+  botSlotHalo.position.set(0, -0.162, 0.034);
+  shield.add(botSlotHalo);
 
   // Symmetric White Outer Gussets & Cyan-Teal Brushed Metallic Inner Quadrants + Rivets
   for (const s of [-1, 1]) {
@@ -1257,8 +1357,9 @@ function buildKiteShield(mats: AegisPBRMaterials): THREE.Group {
         0.022,
         0.004,
         0.004,
-        2,
-        s < 0
+        3,
+        s < 0,
+        true
       ),
       mats.shieldArmorTeal
     );
@@ -1299,8 +1400,9 @@ function buildKiteShield(mats: AegisPBRMaterials): THREE.Group {
         0.022,
         0.004,
         0.004,
-        2,
-        s < 0
+        3,
+        s < 0,
+        true
       ),
       mats.shieldArmorTeal
     );
@@ -1316,6 +1418,10 @@ function buildKiteShield(mats: AegisPBRMaterials): THREE.Group {
     sideCyanFin.rotation.z = s * 0.10;
     markDetail(sideCyanFin, `shield_side_cyan_${s > 0 ? 'R' : 'L'}`);
     shield.add(sideCyanFin);
+
+    const sideFinHalo = createCharacterLedDiscHalo(0x00eeff, 0.054, 0.34, `aegis_shield_side_halo_${s > 0 ? 'R' : 'L'}`);
+    sideFinHalo.position.set(s * 0.118, 0.012, 0.034);
+    shield.add(sideFinHalo);
 
     // Brushed silver armor corner rivets
     for (const [rx, ry] of [
@@ -1369,6 +1475,10 @@ function buildKiteShield(mats: AegisPBRMaterials): THREE.Group {
   diamondShell.renderOrder = 8;
   markDetail(diamondShell, 'shield_diamond_shell');
   shield.add(diamondShell);
+
+  const diamondHalo = createCharacterLedOrbHalo(0x00f6ff, 0.125, 0.48, 'aegis_shield_diamond_halo');
+  diamondHalo.position.set(0, 0.010, 0.048);
+  shield.add(diamondHalo);
 
   return shield;
 }
@@ -1446,6 +1556,12 @@ function buildArm(mats: AegisPBRMaterials, side: 'left' | 'right'): LimbAssembly
   markDetail(shoulderTopSlot, `pauldron_cyan_slot_${side}`);
   pauldron.add(shoulderTopSlot);
 
+  const shoulderTopHalo = createCharacterLedDiscHalo(0x00eeff, 0.048, 0.30, `aegis_pauldron_top_halo_${side}`);
+  shoulderTopHalo.position.set(sign * 0.046, 0.098, 0);
+  shoulderTopHalo.rotation.x = Math.PI / 2;
+  ex.add(shoulderTopHalo);
+  pauldron.add(shoulderTopHalo);
+
   const shoulderUnderGlow = new THREE.Mesh(
     new THREE.BoxGeometry(0.016, 0.016, 0.056),
     mats.cyanEmissive
@@ -1453,6 +1569,12 @@ function buildArm(mats: AegisPBRMaterials, side: 'left' | 'right'): LimbAssembly
   shoulderUnderGlow.position.set(sign * 0.086, -0.016, 0.014);
   markDetail(shoulderUnderGlow, `pauldron_under_cyan_${side}`);
   pauldron.add(shoulderUnderGlow);
+
+  const shoulderUnderHalo = createCharacterLedDiscHalo(0x00eeff, 0.054, 0.32, `aegis_pauldron_under_halo_${side}`);
+  shoulderUnderHalo.position.set(sign * 0.088, -0.024, 0.014);
+  shoulderUnderHalo.rotation.x = Math.PI / 2;
+  ex.add(shoulderUnderHalo);
+  pauldron.add(shoulderUnderHalo);
 
   for (const rz of [-0.054, 0.054]) {
     const bolt = new THREE.Mesh(
@@ -1564,12 +1686,26 @@ function buildArm(mats: AegisPBRMaterials, side: 'left' | 'right'): LimbAssembly
         [0.094, 0.0],
         [0.078, 0.004],
       ],
-      24
+      34
     ),
     mats.cyanEmissive
   );
   markDetail(forearmCyanRing, `forearm_cyan_ring_${side}`);
   forearm.add(forearmCyanRing);
+
+  const forearmHotRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.096, 0.0045, 10, 32),
+    mats.cyanHotCore
+  );
+  forearmHotRing.rotation.x = Math.PI / 2;
+  forearmHotRing.position.y = -0.016;
+  markDetail(forearmHotRing);
+  forearm.add(forearmHotRing);
+
+  const forearmHalo = createCharacterLedOrbHalo(0x00eeff, 0.112, 0.36, `aegis_forearm_halo_${side}`);
+  forearmHalo.position.y = -0.016;
+  ex.add(forearmHalo);
+  forearm.add(forearmHalo);
 
   // Sculpted white/silver lower wrist cuff collar
   const wristCuff = new THREE.Mesh(
@@ -1799,6 +1935,12 @@ function buildLeg(mats: AegisPBRMaterials, side: 'left' | 'right'): LimbAssembly
   markDetail(kneeCyanPlate, `knee_cyan_core_${side}`);
   leg.add(kneeCyanPlate);
 
+  const kneeHalo = createCharacterLedDiscHalo(0x00eeff, 0.064, 0.34, `aegis_knee_halo_${side}`);
+  kneeHalo.position.set(0, -0.114, 0.086);
+  kneeHalo.rotation.x = -0.18;
+  ex.add(kneeHalo);
+  leg.add(kneeHalo);
+
   // 4. Flared White Shin Carapace + Vertical Cyan Energy Shin Bar + Rear Calf Detail
   const shinCarapace = new THREE.Mesh(
     getCachedAegisBeveledPlate(
@@ -1848,6 +1990,12 @@ function buildLeg(mats: AegisPBRMaterials, side: 'left' | 'right'): LimbAssembly
   markDetail(shinCyanStrip, `shin_cyan_bar_${side}`);
   leg.add(shinCyanStrip);
 
+  const shinHalo = createCharacterLedDiscHalo(0x00eeff, 0.054, 0.28, `aegis_shin_halo_${side}`);
+  shinHalo.position.set(0, -0.180, 0.086);
+  shinHalo.rotation.x = -0.08;
+  ex.add(shinHalo);
+  leg.add(shinHalo);
+
   // Silver rivets on flared lower shin armor
   for (const rx of [-0.056, 0.056]) {
     const shinRivet = new THREE.Mesh(
@@ -1862,7 +2010,7 @@ function buildLeg(mats: AegisPBRMaterials, side: 'left' | 'right'): LimbAssembly
 
   // 5. Circular Gold & Cyan Side Ankle Hubs + Heavy Grounded White/Gold/Cyan Boot (sole y = -0.340)
   const bootAnkleAxle = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.044, 0.044, 0.194, 18),
+    new THREE.CylinderGeometry(0.044, 0.044, 0.194, 24),
     mats.graphiteStructural
   );
   bootAnkleAxle.rotation.z = Math.PI / 2;
@@ -1872,7 +2020,7 @@ function buildLeg(mats: AegisPBRMaterials, side: 'left' | 'right'): LimbAssembly
 
   // Signature circular gold ankle housing ring + luminous cyan lens on outer ankle (reference match!)
   const ankleGoldRing = new THREE.Mesh(
-    getCachedAegisRing('aegis_ankle_gold_ring', 0.024, 0.048, 0.018, 0.003, 24),
+    getCachedAegisRing('aegis_ankle_gold_ring', 0.024, 0.048, 0.018, 0.003, 32),
     mats.goldMetallic
   );
   ankleGoldRing.rotation.y = Math.PI / 2;
@@ -1881,13 +2029,19 @@ function buildLeg(mats: AegisPBRMaterials, side: 'left' | 'right'): LimbAssembly
   leg.add(ankleGoldRing);
 
   const ankleCyanCore = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.022, 0.022, 0.014, 18),
+    new THREE.CylinderGeometry(0.022, 0.022, 0.014, 24),
     mats.cyanEmissive
   );
   ankleCyanCore.rotation.z = Math.PI / 2;
   ankleCyanCore.position.set(sign * 0.104, -0.278, -0.014);
   markDetail(ankleCyanCore, `ankle_cyan_lens_${side}`);
   leg.add(ankleCyanCore);
+
+  const ankleHalo = createCharacterLedDiscHalo(0x00eeff, 0.054, 0.34, `aegis_ankle_halo_${side}`);
+  ankleHalo.rotation.y = Math.PI / 2;
+  ankleHalo.position.set(sign * 0.114, -0.278, -0.014);
+  ex.add(ankleHalo);
+  leg.add(ankleHalo);
 
   // Lower cyan-teal-silver perimeter bumper wrapping toe and sides
   const bootTealBumper = new THREE.Mesh(
@@ -1955,6 +2109,11 @@ function buildLeg(mats: AegisPBRMaterials, side: 'left' | 'right'): LimbAssembly
   toeVentGlow.position.set(0, -0.298, 0.134);
   markDetail(toeVentGlow, `toe_cyan_vent_${side}`);
   leg.add(toeVentGlow);
+
+  const toeHalo = createCharacterLedDiscHalo(0x00eeff, 0.095, 0.40, `aegis_toe_halo_${side}`);
+  toeHalo.position.set(0, -0.298, 0.148);
+  ex.add(toeHalo);
+  leg.add(toeHalo);
 
   // Lugged dark graphite sole: center y = -0.326, height = 0.028 => bottom exactly -0.340!
   const soleBase = new THREE.Mesh(

@@ -11,8 +11,20 @@ import {
   createArticulatedFist,
   finalizeCharacterModel,
 } from './robotShared';
-import { getRobotArmorNormalTexture, getRobotVisorTexture } from '../textureGenerator';
+import { getRobotVisorTexture } from '../textureGenerator';
 import { getOutlineMaterial } from '../outlineUtils';
+import {
+  createCharacterLedDiscHalo,
+  createCharacterLedOrbHalo,
+  createCleanVisorGlassMaterial,
+  createPureBlackVisorScreenMaterial,
+  getCharArmorNormalTex,
+  getCharArmorRoughnessTex,
+  getCharCarbonNormalTex,
+  getCharCarbonRoughnessTex,
+  getCharCrystalNormalTex,
+  getNovaSolarCoreTexture,
+} from './characterMaterials';
 import {
   getCachedNovaAntennaBlade,
   getCachedNovaArmorPatch,
@@ -59,6 +71,9 @@ interface NovaPBRMaterials extends NovaEnergyMaterials {
   redSecondary: THREE.MeshPhysicalMaterial;
   whiteArmor: THREE.MeshPhysicalMaterial;
   goldMetallic: THREE.MeshPhysicalMaterial;
+  foreheadCrystalMat: THREE.MeshPhysicalMaterial;
+  missileSolarConeMat: THREE.MeshPhysicalMaterial;
+  chestSolarTexMat: THREE.MeshStandardMaterial;
   graphiteStructural: THREE.MeshStandardMaterial;
   cavityDark: THREE.MeshStandardMaterial;
   silverMetallic: THREE.MeshStandardMaterial;
@@ -67,60 +82,108 @@ interface NovaPBRMaterials extends NovaEnergyMaterials {
 }
 
 function createNovaMaterials(): NovaPBRMaterials {
-  const normalTex = getRobotArmorNormalTexture();
+  const armorNormal = getCharArmorNormalTex();
+  const armorRough = getCharArmorRoughnessTex();
+  const carbonNormal = getCharCarbonNormalTex();
+  const carbonRough = getCharCarbonRoughnessTex();
+  const crystalNormal = getCharCrystalNormalTex();
+  const solarCoreTex = getNovaSolarCoreTexture();
   const visorTex = getRobotVisorTexture('nova', 'idle');
 
   const redPrimary = new THREE.MeshPhysicalMaterial({
-    color: 0xd81b24,
-    roughness: 0.30,
-    metalness: 0.34,
-    clearcoat: 0.38,
-    clearcoatRoughness: 0.18,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.12, 0.12),
-    envMapIntensity: 0.90,
+    color: 0xe01c26,
+    roughness: 0.34,
+    roughnessMap: armorRough,
+    metalness: 0.38,
+    clearcoat: 0.62,
+    clearcoatRoughness: 0.14,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.18, 0.18),
+    envMapIntensity: 1.05,
   });
 
   const redSecondary = new THREE.MeshPhysicalMaterial({
-    color: 0xa8121a,
-    roughness: 0.36,
-    metalness: 0.40,
-    clearcoat: 0.30,
-    clearcoatRoughness: 0.22,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.12, 0.12),
-    envMapIntensity: 0.86,
+    color: 0xad121c,
+    roughness: 0.38,
+    roughnessMap: armorRough,
+    metalness: 0.44,
+    clearcoat: 0.48,
+    clearcoatRoughness: 0.18,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.18, 0.18),
+    envMapIntensity: 0.98,
   });
 
   const whiteArmor = new THREE.MeshPhysicalMaterial({
-    color: 0xdde1e8,
-    roughness: 0.25,
-    metalness: 0.26,
-    clearcoat: 0.44,
-    clearcoatRoughness: 0.18,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.11, 0.11),
-    envMapIntensity: 0.95,
+    color: 0xe2e6ee,
+    roughness: 0.30,
+    roughnessMap: armorRough,
+    metalness: 0.28,
+    clearcoat: 0.66,
+    clearcoatRoughness: 0.14,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.16, 0.16),
+    envMapIntensity: 1.08,
   });
 
   const goldMetallic = new THREE.MeshPhysicalMaterial({
-    color: 0xffb51b,
-    roughness: 0.22,
-    metalness: 0.78,
-    clearcoat: 0.46,
-    clearcoatRoughness: 0.14,
-    normalMap: normalTex,
+    color: 0xffb81e,
+    roughness: 0.24,
+    roughnessMap: armorRough,
+    metalness: 0.86,
+    clearcoat: 0.68,
+    clearcoatRoughness: 0.10,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.12, 0.12),
+    envMapIntensity: 1.32,
+  });
+
+  const foreheadCrystalMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffcc2a,
+    emissive: 0xff8c00,
+    emissiveIntensity: 0.26,
+    roughness: 0.14,
+    metalness: 0.65,
+    clearcoat: 0.92,
+    clearcoatRoughness: 0.06,
+    ior: 1.9,
+    normalMap: crystalNormal,
+    normalScale: new THREE.Vector2(0.24, 0.24),
+    envMapIntensity: 1.45,
+  });
+
+  const missileSolarConeMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffc632,
+    emissive: 0xff7e00,
+    emissiveIntensity: 1.25,
+    roughness: 0.16,
+    metalness: 0.45,
+    clearcoat: 0.78,
+    clearcoatRoughness: 0.08,
+    normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.08, 0.08),
-    envMapIntensity: 1.15,
+    envMapIntensity: 1.25,
+    toneMapped: false,
+  });
+
+  const chestSolarTexMat = new THREE.MeshStandardMaterial({
+    map: solarCoreTex,
+    emissiveMap: solarCoreTex,
+    emissive: 0xffffff,
+    emissiveIntensity: 2.15,
+    roughness: 0.12,
+    metalness: 0.04,
+    toneMapped: false,
   });
 
   const graphiteStructural = new THREE.MeshStandardMaterial({
-    color: 0x252638,
-    roughness: 0.46,
-    metalness: 0.64,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(0.14, 0.14),
-    envMapIntensity: 0.94,
+    color: 0x222436,
+    roughness: 0.56,
+    roughnessMap: carbonRough,
+    metalness: 0.68,
+    normalMap: carbonNormal,
+    normalScale: new THREE.Vector2(0.24, 0.24),
+    envMapIntensity: 1.0,
   });
 
   const cavityDark = new THREE.MeshStandardMaterial({
@@ -130,82 +193,71 @@ function createNovaMaterials(): NovaPBRMaterials {
   });
 
   const silverMetallic = new THREE.MeshStandardMaterial({
-    color: 0x9aa6b8,
-    roughness: 0.20,
-    metalness: 0.88,
-    envMapIntensity: 1.24,
+    color: 0xa4b0c2,
+    roughness: 0.24,
+    roughnessMap: armorRough,
+    metalness: 0.90,
+    normalMap: armorNormal,
+    normalScale: new THREE.Vector2(0.10, 0.10),
+    envMapIntensity: 1.32,
   });
 
   const solarEmissive = new THREE.MeshStandardMaterial({
-    color: 0xff7b00,
-    emissive: 0xff6a00,
-    emissiveIntensity: 2.05,
-    roughness: 0.14,
-    metalness: 0.10,
+    color: 0xff8200,
+    emissive: 0xff6f00,
+    emissiveIntensity: 2.55,
+    roughness: 0.12,
+    metalness: 0.08,
     toneMapped: false,
   });
 
   const solarHotCore = new THREE.MeshStandardMaterial({
-    color: 0xffdf4d,
-    emissive: 0xffaa00,
-    emissiveIntensity: 2.55,
-    roughness: 0.08,
-    metalness: 0.04,
+    color: 0xffe866,
+    emissive: 0xffb800,
+    emissiveIntensity: 3.15,
+    roughness: 0.06,
+    metalness: 0.02,
     toneMapped: false,
   });
 
   const solarGlassOuter = new THREE.MeshPhysicalMaterial({
     color: 0xffaa1d,
     emissive: 0xff7700,
-    emissiveIntensity: 0.45,
+    emissiveIntensity: 0.55,
     roughness: 0.06,
-    metalness: 0.08,
+    metalness: 0.06,
     clearcoat: 1.0,
     clearcoatRoughness: 0.04,
+    ior: 1.85,
+    normalMap: crystalNormal,
+    normalScale: new THREE.Vector2(0.14, 0.14),
     transparent: true,
-    opacity: 0.52,
-    depthWrite: false,
-    envMapIntensity: 1.5,
-  });
-
-  const launcherIndicatorMat = new THREE.MeshStandardMaterial({
-    color: 0xff8c00,
-    emissive: 0xff7300,
-    emissiveIntensity: 1.85,
-    roughness: 0.14,
-    metalness: 0.12,
-    toneMapped: false,
-  });
-
-  const visorScreen = new THREE.MeshStandardMaterial({
-    map: visorTex,
-    emissiveMap: visorTex,
-    emissive: 0xffffff,
-    emissiveIntensity: 2.45,
-    color: 0x02040a,
-    roughness: 0.12,
-    metalness: 0.24,
-    side: THREE.DoubleSide,
-    toneMapped: false,
-  });
-
-  const visorGlass = new THREE.MeshPhysicalMaterial({
-    color: 0x06040d,
-    roughness: 0.06,
-    metalness: 0.10,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
-    transparent: true,
-    opacity: 0.18,
+    opacity: 0.46,
     depthWrite: false,
     envMapIntensity: 1.55,
   });
+
+  const launcherIndicatorMat = new THREE.MeshStandardMaterial({
+    color: 0xff9200,
+    emissive: 0xff7800,
+    emissiveIntensity: 2.35,
+    roughness: 0.12,
+    metalness: 0.10,
+    toneMapped: false,
+  });
+
+  const visorScreen = createPureBlackVisorScreenMaterial(visorTex, 3.40);
+
+  const visorGlass = createCleanVisorGlassMaterial(0x06040d);
 
   return {
     redPrimary,
     redSecondary,
     whiteArmor,
     goldMetallic,
+    foreheadCrystalMat,
+    missileSolarConeMat,
+    chestSolarTexMat,
     graphiteStructural,
     cavityDark,
     silverMetallic,
@@ -236,7 +288,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
   head.add(headShell);
 
   const innerSkull = markDetail(
-    new THREE.Mesh(new THREE.SphereGeometry(0.270, 24, 18), mats.cavityDark),
+    new THREE.Mesh(new THREE.SphereGeometry(0.270, 32, 24), mats.cavityDark),
     'HeadInnerSkull'
   );
   innerSkull.scale.set(1.02, 0.88, 0.95);
@@ -244,7 +296,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
 
   // Unified crisp silhouette outline around rounded helmet dome (avoids per-patch thick haloing)
   const domeOutline = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.72),
+    new THREE.SphereGeometry(1, 44, 24, 0, Math.PI * 2, 0, Math.PI * 0.72),
     getOutlineMaterial(0x05050b)
   );
   domeOutline.scale.set(0.334 * 1.022, 0.298 * 1.022, 0.316 * 1.022);
@@ -255,14 +307,14 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
 
   // Articulated graphite neck column + metallic collar ring bridging into chest
   const neckCollar = markDetail(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.112, 0.138, 0.095, 18), mats.graphiteStructural),
+    new THREE.Mesh(new THREE.CylinderGeometry(0.112, 0.138, 0.095, 24), mats.graphiteStructural),
     'NeckColumn'
   );
   neckCollar.position.set(0, -0.258, -0.008);
   headShell.add(neckCollar);
 
   const neckSilverRing = markDetail(
-    new THREE.Mesh(new THREE.TorusGeometry(0.120, 0.014, 10, 22), mats.silverMetallic),
+    new THREE.Mesh(new THREE.TorusGeometry(0.120, 0.014, 14, 30), mats.silverMetallic),
     'NeckRing'
   );
   neckSilverRing.rotation.x = Math.PI / 2;
@@ -359,8 +411,8 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
         thetaEnd: -0.34,
         thickness: 0.018,
         bevelInset: 0.005,
-        segPhi: 14,
-        segTheta: 8,
+        segPhi: 20,
+        segTheta: 12,
       }),
       mats.whiteArmor
     ),
@@ -380,8 +432,8 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
         thetaEnd: -0.34,
         thickness: 0.018,
         bevelInset: 0.005,
-        segPhi: 14,
-        segTheta: 8,
+        segPhi: 20,
+        segTheta: 12,
       }),
       mats.whiteArmor
     ),
@@ -402,8 +454,8 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
         thetaEnd: -0.26,
         thickness: 0.020,
         bevelInset: 0.006,
-        segPhi: 14,
-        segTheta: 10,
+        segPhi: 20,
+        segTheta: 14,
       }),
       mats.whiteArmor
     ),
@@ -424,8 +476,8 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
           thetaEnd: -0.18,
           thickness: 0.019,
           bevelInset: 0.006,
-          segPhi: 16,
-          segTheta: 10,
+          segPhi: 22,
+          segTheta: 14,
         }),
         mats.whiteArmor
       ),
@@ -445,8 +497,8 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
           thetaEnd: 0.24,
           thickness: 0.019,
           bevelInset: 0.005,
-          segPhi: 10,
-          segTheta: 8,
+          segPhi: 16,
+          segTheta: 12,
         }),
         mats.whiteArmor
       ),
@@ -489,7 +541,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
 
     // Small recessed silver rivet bolt on upper temple plate & cheek corner
     const templeBolt = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.012, 10), mats.silverMetallic),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.012, 14), mats.silverMetallic),
       `TempleBolt_${s < 0 ? 'L' : 'R'}`
     );
     templeBolt.position.set(s * 0.195, 0.165, 0.232);
@@ -497,7 +549,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     headShell.add(templeBolt);
 
     const cheekBolt = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.010, 10), mats.silverMetallic),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.010, 14), mats.silverMetallic),
       `CheekBolt_${s < 0 ? 'L' : 'R'}`
     );
     cheekBolt.position.set(s * 0.242, -0.105, 0.195);
@@ -545,6 +597,20 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
   rearLowerAccent.rotation.x = -0.34;
   headShell.add(rearLowerAccent);
 
+  const rearLowerHot = markDetail(
+    new THREE.Mesh(new THREE.BoxGeometry(0.116, 0.009, 0.013), mats.solarHotCore),
+    'RearHeadLightHot'
+  );
+  rearLowerHot.position.set(0, -0.140, -0.284);
+  rearLowerHot.rotation.x = -0.34;
+  headShell.add(rearLowerHot);
+
+  const rearHeadHalo = createCharacterLedDiscHalo(0xff8c00, 0.078, 0.36, 'RearHeadLightHalo');
+  rearHeadHalo.position.set(0, -0.142, -0.294);
+  rearHeadHalo.rotation.set(0.34, Math.PI, 0);
+  headShell.add(rearHeadHalo);
+  headEx.add(rearHeadHalo);
+
   // Red arched Top Crest (`TopArmor`) sweeping cleanly over crown & rear dome + white raised bevel ridge
   const topCrest = markDetail(
     new THREE.Mesh(
@@ -558,8 +624,8 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
         thetaEnd: Math.PI * 0.94,
         thickness: 0.028,
         bevelInset: 0.008,
-        segPhi: 10,
-        segTheta: 22,
+        segPhi: 16,
+        segTheta: 28,
       }),
       mats.redPrimary
     ),
@@ -579,8 +645,8 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
         thetaEnd: Math.PI * 0.88,
         thickness: 0.012,
         bevelInset: 0.004,
-        segPhi: 6,
-        segTheta: 18,
+        segPhi: 10,
+        segTheta: 24,
       }),
       mats.whiteArmor
     ),
@@ -649,13 +715,18 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
   const foreheadCrystal = markDetail(
     new THREE.Mesh(
       getCachedNovaDiamondCrystal('nova_forehead_crystal_v2', 0.036, 0.050, 0.028, 0.008),
-      mats.goldMetallic
+      mats.foreheadCrystalMat
     ),
     'ForeheadCrystal'
   );
   foreheadCrystal.position.set(0, 0.150, 0.312);
   foreheadCrystal.rotation.x = -0.34;
   head.add(foreheadCrystal);
+
+  const foreheadCrystalHalo = createCharacterLedOrbHalo(0xffc833, 0.056, 0.24, 'ForeheadCrystalHalo');
+  foreheadCrystalHalo.position.set(0, 0.150, 0.324);
+  head.add(foreheadCrystalHalo);
+  headEx.add(foreheadCrystalHalo);
 
   // Curved Panoramic Glossy Black OLED Visor + Clear Protective Glass Dome
   const visorGroup = new THREE.Group();
@@ -665,7 +736,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
 
   const visorBezel = markDetail(
     new THREE.Mesh(
-      getCachedNovaVisorLens('nova_visor_bezel', 0.322, 0.285, 0.308, 0.194, Math.PI * 0.56, 28, 12),
+      getCachedNovaVisorLens('nova_visor_bezel', 0.322, 0.285, 0.308, 0.194, Math.PI * 0.56, 40, 20),
       mats.graphiteStructural
     ),
     'VisorBezel'
@@ -675,7 +746,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
 
   const visorScreenMesh = markDetail(
     new THREE.Mesh(
-      getCachedNovaVisorLens('nova_visor_screen', 0.326, 0.289, 0.312, 0.168, Math.PI * 0.52, 32, 18),
+      getCachedNovaVisorLens('nova_visor_screen', 0.326, 0.289, 0.312, 0.168, Math.PI * 0.52, 44, 24),
       mats.visorScreen
     ),
     'head_screen_mesh'
@@ -685,7 +756,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
 
   const visorGlassMesh = markDetail(
     new THREE.Mesh(
-      getCachedNovaVisorLens('nova_visor_glass', 0.330, 0.293, 0.316, 0.172, Math.PI * 0.53, 30, 14),
+      getCachedNovaVisorLens('nova_visor_glass', 0.330, 0.293, 0.316, 0.172, Math.PI * 0.53, 40, 20),
       mats.visorGlass
     ),
     'VisorGlass'
@@ -715,14 +786,14 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
 
     // Outer stepped white ear shroud collar + dark recessed socket base
     const earWhiteCollar = markDetail(
-      new THREE.Mesh(getCachedNovaRing('nova_ear_white_collar', 0.102, 0.124, 0.026, 0.005, 26), mats.whiteArmor),
+      new THREE.Mesh(getCachedNovaRing('nova_ear_white_collar', 0.102, 0.124, 0.026, 0.005, 36), mats.whiteArmor),
       `${earGroup.name}_WhiteCollar`
     );
     earWhiteCollar.position.z = -0.012;
     earGroup.add(earWhiteCollar);
 
     const earSocket = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.114, 0.118, 0.036, 24), mats.graphiteStructural),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.114, 0.118, 0.036, 32), mats.graphiteStructural),
       `${earGroup.name}_Socket`
     );
     earSocket.rotation.x = Math.PI / 2;
@@ -731,7 +802,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
 
     // Outer Red chamfered housing ring + 4 micro housing bolts
     const redHousing = markDetail(
-      new THREE.Mesh(getCachedNovaRing('nova_ear_red_ring', 0.084, 0.112, 0.032, 0.006, 26), mats.redPrimary),
+      new THREE.Mesh(getCachedNovaRing('nova_ear_red_ring', 0.084, 0.112, 0.032, 0.006, 36), mats.redPrimary),
       `${earGroup.name}_RedHousing`
     );
     redHousing.position.z = 0.008;
@@ -740,7 +811,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     for (let b = 0; b < 4; b++) {
       const ba = (b * Math.PI) / 2 + Math.PI / 4;
       const earBolt = markDetail(
-        new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.008, 8), mats.silverMetallic),
+        new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.008, 12), mats.silverMetallic),
         `${earGroup.name}_Bolt_${b}`
       );
       earBolt.rotation.x = Math.PI / 2;
@@ -750,15 +821,15 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
 
     // Inner Gold bezel ring + dark recessed separator ring
     const goldBezel = markDetail(
-      new THREE.Mesh(getCachedNovaRing('nova_ear_gold_ring', 0.062, 0.084, 0.022, 0.004, 24), mats.goldMetallic),
+      new THREE.Mesh(getCachedNovaRing('nova_ear_gold_ring', 0.062, 0.084, 0.022, 0.004, 34), mats.goldMetallic),
       `${earGroup.name}_GoldBezel`
     );
     goldBezel.position.z = 0.016;
     earGroup.add(goldBezel);
 
-    // Concentric Solar Energy Disc + Hot Center + Glass Cover
+    // Concentric Solar Energy Disc + Hot Center + Glass Cover + LED Halo
     const earSolarRim = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.060, 0.060, 0.014, 22), mats.solarEmissive),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.060, 0.060, 0.014, 32), mats.solarEmissive),
       `${earGroup.name}_SolarDisc`
     );
     earSolarRim.rotation.x = Math.PI / 2;
@@ -766,7 +837,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     earGroup.add(earSolarRim);
 
     const earSolarHot = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.016, 18), mats.solarHotCore),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.016, 26), mats.solarHotCore),
       `${earGroup.name}_SolarCore`
     );
     earSolarHot.rotation.x = Math.PI / 2;
@@ -774,13 +845,17 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     earGroup.add(earSolarHot);
 
     const earGlass = markDetail(
-      new THREE.Mesh(new THREE.SphereGeometry(0.056, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.45), mats.solarGlassOuter),
+      new THREE.Mesh(new THREE.SphereGeometry(0.056, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.45), mats.solarGlassOuter),
       `${earGroup.name}_Lens`
     );
     earGlass.rotation.x = Math.PI / 2;
     earGlass.scale.set(1, 0.45, 1);
     earGlass.position.z = 0.016;
     earGroup.add(earGlass);
+
+    const earHalo = createCharacterLedDiscHalo(0xff981a, 0.092, 0.44, `${earGroup.name}_Halo`);
+    earHalo.position.z = 0.036;
+    earGroup.add(earHalo);
 
     // Tall Asymmetric Angular Golden V-Antenna (`LeftAntenna`, `RightAntenna`)
     const antPivot = new THREE.Group();
@@ -872,7 +947,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
 
   // Inner dark graphite mechanical spine & abdominal chassis
   const spineCore = markDetail(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.142, 0.124, 0.29, 16), mats.graphiteStructural),
+    new THREE.Mesh(new THREE.CylinderGeometry(0.142, 0.124, 0.29, 24), mats.graphiteStructural),
     'SpineChassis'
   );
   spineCore.position.set(0, -0.02, -0.01);
@@ -881,7 +956,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
   // Segmented graphite abdominal hydraulic ribs + silver chevron edge bevels
   for (let r = 0; r < 3; r++) {
     const abRib = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.132 - r * 0.008, 0.126 - r * 0.008, 0.024, 16), mats.cavityDark),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.132 - r * 0.008, 0.126 - r * 0.008, 0.024, 24), mats.cavityDark),
       `AbRib_${r}`
     );
     abRib.scale.set(1.12, 1, 0.88);
@@ -1011,14 +1086,14 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
   torsoEx.add(solarChestCore);
 
   const coreBackHousing = markDetail(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.096, 0.104, 0.036, 24), mats.graphiteStructural),
+    new THREE.Mesh(new THREE.CylinderGeometry(0.096, 0.104, 0.036, 32), mats.graphiteStructural),
     'SolarCoreBase'
   );
   coreBackHousing.rotation.x = Math.PI / 2;
   solarChestCore.add(coreBackHousing);
 
   const coreGoldBezel = markDetail(
-    new THREE.Mesh(getCachedNovaRing('nova_chest_core_gold', 0.066, 0.098, 0.024, 0.006, 28), mats.goldMetallic),
+    new THREE.Mesh(getCachedNovaRing('nova_chest_core_gold', 0.066, 0.098, 0.024, 0.006, 36), mats.goldMetallic),
     'SolarCoreGoldRing'
   );
   coreGoldBezel.position.z = 0.014;
@@ -1026,7 +1101,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
 
   // Inner metallic silver containment lip framing the plasma sphere
   const coreSilverRim = markDetail(
-    new THREE.Mesh(getCachedNovaRing('nova_chest_core_silver', 0.060, 0.068, 0.014, 0.003, 24), mats.silverMetallic),
+    new THREE.Mesh(getCachedNovaRing('nova_chest_core_silver', 0.060, 0.068, 0.014, 0.003, 32), mats.silverMetallic),
     'SolarCoreSilverRim'
   );
   coreSilverRim.position.z = 0.018;
@@ -1045,7 +1120,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
 
     const dAng = ang + Math.PI / 4;
     const lugBolt = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.010, 8), mats.cavityDark),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.010, 12), mats.cavityDark),
       `SolarCoreBolt_${i}`
     );
     lugBolt.rotation.x = Math.PI / 2;
@@ -1054,29 +1129,40 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
   }
 
   const coreSolarRing = markDetail(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.016, 24), mats.solarEmissive),
+    new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.016, 32), mats.solarEmissive),
     'SolarCorePlasmaRing'
   );
   coreSolarRing.rotation.x = Math.PI / 2;
   coreSolarRing.position.z = 0.012;
   solarChestCore.add(coreSolarRing);
 
+  const coreSolarFlareDisc = markDetail(
+    new THREE.Mesh(new THREE.CircleGeometry(0.064, 32), mats.chestSolarTexMat),
+    'SolarCoreFlareTexture'
+  );
+  coreSolarFlareDisc.position.z = 0.016;
+  solarChestCore.add(coreSolarFlareDisc);
+
   const coreSolarHot = markDetail(
-    new THREE.Mesh(new THREE.SphereGeometry(0.046, 18, 14), mats.solarHotCore),
+    new THREE.Mesh(new THREE.SphereGeometry(0.044, 24, 18), mats.solarHotCore),
     'SolarCoreHotOrb'
   );
-  coreSolarHot.scale.set(1, 1, 0.52);
-  coreSolarHot.position.z = 0.016;
+  coreSolarHot.scale.set(1, 1, 0.50);
+  coreSolarHot.position.z = 0.0175;
   solarChestCore.add(coreSolarHot);
 
   const coreSolarGlass = markDetail(
-    new THREE.Mesh(new THREE.SphereGeometry(0.066, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), mats.solarGlassOuter),
+    new THREE.Mesh(new THREE.SphereGeometry(0.066, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), mats.solarGlassOuter),
     'SolarCoreGlassDome'
   );
   coreSolarGlass.rotation.x = Math.PI / 2;
   coreSolarGlass.scale.set(1, 0.44, 1);
-  coreSolarGlass.position.z = 0.015;
+  coreSolarGlass.position.z = 0.016;
   solarChestCore.add(coreSolarGlass);
+
+  const chestCoreHalo = createCharacterLedOrbHalo(0xff9d1a, 0.122, 0.52, 'SolarChestCoreHalo');
+  chestCoreHalo.position.z = 0.028;
+  solarChestCore.add(chestCoreHalo);
 
   // Armored Red Waist Belt, Side Hip Tassets, Golden Trims & Glowing Solar Buckle
   const waistBeltMain = new THREE.Mesh(
@@ -1132,15 +1218,21 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     torso.add(tassetGoldTrim);
 
     const tassetVent = markDetail(
-      new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.018, 0.044), mats.solarEmissive),
+      new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.018, 0.044), mats.solarHotCore),
       `HipSolarVent_${s < 0 ? 'L' : 'R'}`
     );
     tassetVent.position.set(s * 0.238, -0.172, 0.010);
     tassetVent.rotation.z = -s * 0.20;
     torso.add(tassetVent);
 
+    const tassetHalo = createCharacterLedDiscHalo(0xff961a, 0.044, 0.34, `HipSolarHalo_${s < 0 ? 'L' : 'R'}`);
+    tassetHalo.position.set(s * 0.250, -0.172, 0.010);
+    tassetHalo.rotation.y = s * (Math.PI / 2);
+    torso.add(tassetHalo);
+    torsoEx.add(tassetHalo);
+
     const tassetBolt = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.014, 10), mats.silverMetallic),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.014, 12), mats.silverMetallic),
       `HipHingeBolt_${s < 0 ? 'L' : 'R'}`
     );
     tassetBolt.rotation.x = Math.PI / 2;
@@ -1157,7 +1249,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     torso.add(beltStrap);
 
     const beltRivet = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.014, 10), mats.goldMetallic),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.014, 12), mats.goldMetallic),
       `BeltRivet_${s < 0 ? 'L' : 'R'}`
     );
     beltRivet.rotation.x = Math.PI / 2;
@@ -1202,6 +1294,11 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
   waistEnergyPanel.position.set(0, -0.145, 0.161);
   torso.add(waistEnergyPanel);
   torsoEx.add(waistEnergyPanel);
+
+  const waistHalo = createCharacterLedDiscHalo(0xffa61f, 0.072, 0.40, 'WaistEnergyHalo');
+  waistHalo.position.set(0, -0.145, 0.174);
+  torso.add(waistHalo);
+  torsoEx.add(waistHalo);
 
   // Red armored codpiece below buckle + crisp center ridge & dark hip axle
   const codpiece = new THREE.Mesh(
@@ -1268,24 +1365,29 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
   torso.add(backCoreCell);
 
   const backCoreSilverRing = markDetail(
-    new THREE.Mesh(getCachedNovaRing('nova_back_vent_ring', 0.034, 0.048, 0.012, 0.003, 18), mats.silverMetallic),
+    new THREE.Mesh(getCachedNovaRing('nova_back_vent_ring', 0.034, 0.048, 0.012, 0.003, 28), mats.silverMetallic),
     'BackpackVentRing'
   );
   backCoreSilverRing.position.set(0, 0.030, -0.202);
   torso.add(backCoreSilverRing);
 
   const backVentCore = markDetail(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.022, 16), mats.solarEmissive),
+    new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.022, 24), mats.solarHotCore),
     'BackpackSolarVent'
   );
   backVentCore.rotation.x = Math.PI / 2;
   backVentCore.position.set(0, 0.030, -0.204);
   torso.add(backVentCore);
 
+  const backVentHalo = createCharacterLedOrbHalo(0xff941a, 0.058, 0.36, 'BackpackSolarHalo');
+  backVentHalo.position.set(0, 0.030, -0.220);
+  torso.add(backVentHalo);
+  torsoEx.add(backVentHalo);
+
   for (const s of [-1, 1] as const) {
     // Upper backpack gold manifold cap + twin dark cooling louver slits
     const backManifold = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.024, 12), mats.goldMetallic),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.024, 16), mats.goldMetallic),
       `BackManifold_${s < 0 ? 'L' : 'R'}`
     );
     backManifold.position.set(s * 0.092, 0.122, -0.148);
@@ -1301,7 +1403,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     }
 
     const backThruster = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.040, 0.058, 12), mats.graphiteStructural),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.040, 0.058, 18), mats.graphiteStructural),
       `BackThruster_${s < 0 ? 'L' : 'R'}`
     );
     backThruster.position.set(s * 0.088, -0.095, -0.172);
@@ -1309,7 +1411,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     torso.add(backThruster);
 
     const backThrusterCollar = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.034, 0.014, 12), mats.silverMetallic),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.034, 0.014, 18), mats.silverMetallic),
       `BackThrusterCollar_${s < 0 ? 'L' : 'R'}`
     );
     backThrusterCollar.position.set(s * 0.088, -0.072, -0.166);
@@ -1317,12 +1419,17 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     torso.add(backThrusterCollar);
 
     const backThrusterGlow = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.014, 12), mats.solarHotCore),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.014, 18), mats.solarHotCore),
       `BackThrusterGlow_${s < 0 ? 'L' : 'R'}`
     );
     backThrusterGlow.position.set(s * 0.088, -0.118, -0.178);
     backThrusterGlow.rotation.x = 0.28;
     torso.add(backThrusterGlow);
+
+    const thrusterHalo = createCharacterLedOrbHalo(0xffa21f, 0.046, 0.34, `BackThrusterHalo_${s < 0 ? 'L' : 'R'}`);
+    thrusterHalo.position.set(s * 0.088, -0.128, -0.184);
+    torso.add(thrusterHalo);
+    torsoEx.add(thrusterHalo);
   }
 
   // Twin Dorsal Shoulder-Mounted Missile Launchers (`LeftMissileLauncher`, `RightMissileLauncher`)
@@ -1333,26 +1440,35 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
   let leftMissiles!: [THREE.Group, THREE.Group, THREE.Group];
   let rightMissiles!: [THREE.Group, THREE.Group, THREE.Group];
 
-  const baseLauncherRot = { x: -0.08, y: -0.18, z: -0.44 };
+  const baseLauncherRot = { x: 0.06, y: 0.26, z: -0.42 };
 
   for (const side of ['left', 'right'] as const) {
     const sign = side === 'left' ? -1 : 1;
 
-    // Dorsal articulated graphite arm connecting backpack to elevated outer launcher mount
+    // Dorsal articulated graphite arm connecting backpack cleanly to rearward-elevated launcher hinge
+    const backAnchor = new THREE.Vector3(sign * 0.125, 0.100, -0.145);
+    const hingePos = new THREE.Vector3(sign * 0.290, 0.244, -0.228);
+    const armDelta = hingePos.clone().sub(backAnchor);
+    const armLen = armDelta.length();
+    const armQuat = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(sign, 0, 0),
+      armDelta.clone().normalize()
+    );
+
     const dorsalMountArm = markDetail(
-      new THREE.Mesh(new THREE.BoxGeometry(0.220, 0.062, 0.072), mats.graphiteStructural),
+      new THREE.Mesh(new THREE.BoxGeometry(armLen, 0.060, 0.068), mats.graphiteStructural),
       `DorsalArm_${side}`
     );
-    dorsalMountArm.position.set(sign * 0.212, 0.145, -0.120);
-    dorsalMountArm.rotation.set(-0.08, -sign * 0.16, sign * 0.56);
+    dorsalMountArm.position.copy(backAnchor).addScaledVector(armDelta, 0.5);
+    dorsalMountArm.quaternion.copy(armQuat);
     torso.add(dorsalMountArm);
 
     const dorsalRedBrace = markDetail(
-      new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.048, 0.082), mats.redSecondary),
+      new THREE.Mesh(new THREE.BoxGeometry(armLen * 0.76, 0.046, 0.078), mats.redSecondary),
       `DorsalRedBrace_${side}`
     );
-    dorsalRedBrace.position.set(sign * 0.202, 0.142, -0.118);
-    dorsalRedBrace.rotation.set(-0.08, -sign * 0.16, sign * 0.56);
+    dorsalRedBrace.position.copy(backAnchor).addScaledVector(armDelta, 0.48);
+    dorsalRedBrace.quaternion.copy(armQuat);
     torso.add(dorsalRedBrace);
 
     const hingeDrum = markDetail(
@@ -1360,12 +1476,12 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
       `DorsalHinge_${side}`
     );
     hingeDrum.rotation.x = Math.PI / 2;
-    hingeDrum.position.set(sign * 0.294, 0.210, -0.110);
+    hingeDrum.position.copy(hingePos);
     torso.add(hingeDrum);
 
     const launcher = new THREE.Group();
     launcher.name = side === 'left' ? 'LeftMissileLauncher' : 'RightMissileLauncher';
-    launcher.position.set(sign * 0.298, 0.212, -0.106);
+    launcher.position.set(sign * 0.292, 0.246, -0.232);
     launcher.rotation.set(
       baseLauncherRot.x,
       sign * baseLauncherRot.y,
@@ -1444,6 +1560,11 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     statusBar.rotation.z = -sign * 0.10;
     launcher.add(statusBar);
 
+    const statusHalo = createCharacterLedDiscHalo(0xff941a, 0.056, 0.36, `${launcher.name}_StatusHalo`);
+    statusHalo.position.set(sign * 0.044, 0.184, 0.074);
+    statusHalo.rotation.z = -sign * 0.10;
+    launcher.add(statusHalo);
+
     // Animated Front Containment Bay Door (`LeftLauncherDoor`, `RightLauncherDoor`)
     const doorPivot = new THREE.Group();
     doorPivot.name = side === 'left' ? 'LeftLauncherDoor' : 'RightLauncherDoor';
@@ -1484,23 +1605,23 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     doorGoldAccent.position.set(-sign * 0.036, 0, 0.008);
     doorPivot.add(doorGoldAccent);
 
-    // Downward-Outward Triangular White & Gold Stabilizer Fin framing outside of shoulders
+    // Downward-Outward Triangular White & Gold Stabilizer Fin swept cleanly behind arms
     const finGroup = new THREE.Group();
     finGroup.name = `${launcher.name}_StabilizerFin`;
-    finGroup.position.set(sign * 0.068, -0.112, -0.002);
+    finGroup.position.set(sign * 0.072, -0.096, -0.012);
     launcher.add(finGroup);
 
     const whiteFin = markDetail(
       new THREE.Mesh(
         getCachedNovaBeveledPlate(
-          'nova_stabilizer_fin_white_v4',
+          'nova_stabilizer_fin_white_v5',
           [
-            [-0.028, 0.058],
-            [0.088, 0.036],
-            [0.275, -0.155],
-            [-0.004, -0.056],
+            [-0.022, 0.052],
+            [0.092, 0.038],
+            [0.255, -0.108],
+            [-0.004, -0.044],
           ],
-          0.028,
+          0.026,
           0.006,
           0.006,
           2,
@@ -1516,14 +1637,14 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     const goldFinEdge = markDetail(
       new THREE.Mesh(
         getCachedNovaBeveledPlate(
-          'nova_stabilizer_fin_gold_v4',
+          'nova_stabilizer_fin_gold_v5',
           [
-            [-0.014, 0.034],
-            [0.056, 0.024],
-            [0.252, -0.135],
-            [-0.004, -0.046],
+            [-0.012, 0.032],
+            [0.060, 0.024],
+            [0.230, -0.092],
+            [-0.004, -0.036],
           ],
-          0.034,
+          0.032,
           0.004,
           0.004,
           1,
@@ -1553,7 +1674,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
 
       // Cylindrical dark metallic fuselage seated in bay rail
       const fuselage = markDetail(
-        new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.027, 0.072, 14), mats.graphiteStructural),
+        new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.027, 0.072, 20), mats.graphiteStructural),
         `${missileGroup.name}_Fuselage`
       );
       fuselage.position.y = -0.006;
@@ -1561,7 +1682,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
 
       // Bright glowing solar propellant ring
       const propellantRing = markDetail(
-        new THREE.Mesh(new THREE.CylinderGeometry(0.029, 0.029, 0.020, 14), mats.solarEmissive),
+        new THREE.Mesh(new THREE.CylinderGeometry(0.029, 0.029, 0.020, 20), mats.solarHotCore),
         `${missileGroup.name}_Ring`
       );
       propellantRing.position.y = 0.034;
@@ -1569,13 +1690,13 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
 
       // Crisp dark metallic collar ring framing warhead base
       const warheadCollar = markDetail(
-        new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.031, 0.009, 14), mats.cavityDark),
+        new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.031, 0.009, 20), mats.cavityDark),
         `${missileGroup.name}_Collar`
       );
       warheadCollar.position.y = 0.045;
       missileGroup.add(warheadCollar);
 
-      // Sleek sculpted metallic golden conical warhead
+      // Sleek sculpted glowing solar-golden conical warhead
       const warhead = markDetail(
         new THREE.Mesh(
           getCachedNovaLathe(
@@ -1587,14 +1708,18 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
               [0.009, 0.106],
               [0.0, 0.128],
             ],
-            16
+            26
           ),
-          mats.goldMetallic
+          mats.missileSolarConeMat
         ),
         `${missileGroup.name}_Warhead`
       );
       warhead.position.y = 0.042;
       missileGroup.add(warhead);
+
+      const missileHalo = createCharacterLedOrbHalo(0xff9e1a, 0.054, 0.34, `${missileGroup.name}_Halo`);
+      missileHalo.position.y = 0.090;
+      missileGroup.add(missileHalo);
     }
 
     if (side === 'left') {
@@ -1615,7 +1740,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     const ex = new Set<THREE.Object3D>();
 
     // Shoulder ball joint + upper arm shaft
-    arm.add(new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), mats.graphiteStructural));
+    arm.add(new THREE.Mesh(new THREE.SphereGeometry(0.068, 18, 14), mats.graphiteStructural));
 
     // Stepped Pauldron: Lower Red Plate with glowing Solar Bar + Upper White Cap with Gold Trim
     const pauldronGroup = new THREE.Group();
@@ -1656,6 +1781,11 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     );
     shoulderSolarInset.position.set(sign * 0.032, -0.022, 0.098);
     pauldronGroup.add(shoulderSolarInset);
+
+    const shoulderHalo = createCharacterLedDiscHalo(0xff9a1a, 0.058, 0.38, `${arm.name}_ShoulderHalo`);
+    shoulderHalo.position.set(sign * 0.032, -0.022, 0.112);
+    pauldronGroup.add(shoulderHalo);
+    ex.add(shoulderHalo);
 
     const upperWhiteCap = new THREE.Mesh(
       getCachedNovaBeveledPlate(
@@ -1703,19 +1833,19 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     pauldronGroup.add(shoulderGoldTrim);
 
     // Bicep, silver rotator ring & Mechanical Elbow Drum Joint
-    const bicep = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.048, 0.095, 12), mats.graphiteStructural);
+    const bicep = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.048, 0.095, 18), mats.graphiteStructural);
     bicep.position.y = -0.072;
     arm.add(bicep);
 
     const bicepSilverCollar = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.016, 14), mats.silverMetallic),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.016, 20), mats.silverMetallic),
       `${arm.name}_BicepCollar`
     );
     bicepSilverCollar.position.y = -0.058;
     arm.add(bicepSilverCollar);
 
     const elbowDrum = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.054, 0.072, 14), mats.graphiteStructural),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.054, 0.072, 20), mats.graphiteStructural),
       `${arm.name}_Elbow`
     );
     elbowDrum.rotation.z = Math.PI / 2;
@@ -1723,7 +1853,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     arm.add(elbowDrum);
 
     const elbowSilverPin = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.082, 12), mats.silverMetallic),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.082, 18), mats.silverMetallic),
       `${arm.name}_ElbowPin`
     );
     elbowSilverPin.rotation.z = Math.PI / 2;
@@ -1744,7 +1874,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
           [0.110, 0.045],
           [0.092, 0.072],
         ],
-        16
+        24
       ),
       mats.whiteArmor
     );
@@ -1753,7 +1883,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     // Silver micro-rivets on white mid-gauntlet band
     for (const zR of [-0.045, 0.065]) {
       const armBolt = markDetail(
-        new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.014, 8), mats.silverMetallic),
+        new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.014, 12), mats.silverMetallic),
         `${arm.name}_GauntletBolt`
       );
       armBolt.rotation.z = Math.PI / 2;
@@ -1770,7 +1900,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
           [0.116, 0.062],
           [0.096, 0.078],
         ],
-        16
+        24
       ),
       mats.redPrimary
     );
@@ -1813,6 +1943,12 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     forearmSolarBar.rotation.y = -sign * 0.18;
     forearmGroup.add(forearmSolarBar);
 
+    const forearmHalo = createCharacterLedDiscHalo(0xff9a1a, 0.062, 0.38, `${arm.name}_ForearmHalo`);
+    forearmHalo.position.set(sign * 0.136, 0.022, 0.020);
+    forearmHalo.rotation.y = sign * (Math.PI / 2) - sign * 0.18;
+    forearmGroup.add(forearmHalo);
+    ex.add(forearmHalo);
+
     // Thick Red Wrist Collar + Recessed Solar Wrist Panel
     const wristCollar = new THREE.Mesh(
       getCachedNovaLathe(
@@ -1822,7 +1958,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
           [0.108, -0.062],
           [0.106, -0.036],
         ],
-        16
+        24
       ),
       mats.redPrimary
     );
@@ -1851,6 +1987,12 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     wristSolarBar.position.set(sign * 0.116, -0.058, 0.016);
     wristSolarBar.rotation.y = -sign * 0.18;
     forearmGroup.add(wristSolarBar);
+
+    const wristHalo = createCharacterLedDiscHalo(0xff9a1a, 0.046, 0.34, `${arm.name}_WristHalo`);
+    wristHalo.position.set(sign * 0.128, -0.058, 0.016);
+    wristHalo.rotation.y = sign * (Math.PI / 2) - sign * 0.18;
+    forearmGroup.add(wristHalo);
+    ex.add(wristHalo);
 
     // Articulated 5-Finger Dark Graphite Fist
     const fist = createArticulatedFist(
@@ -1884,7 +2026,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     const ex = new Set<THREE.Object3D>();
 
     // Hip Joint + Compact Sculpted White Thigh
-    leg.add(new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), mats.graphiteStructural));
+    leg.add(new THREE.Mesh(new THREE.SphereGeometry(0.068, 18, 14), mats.graphiteStructural));
 
     const thighArmor = new THREE.Mesh(
       getCachedNovaBeveledPlate(
@@ -1914,7 +2056,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     leg.add(thighSeam);
 
     const thighBolt = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.014, 8), mats.silverMetallic),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.014, 12), mats.silverMetallic),
       `${leg.name}_ThighBolt`
     );
     thighBolt.rotation.z = Math.PI / 2;
@@ -1923,7 +2065,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
 
     // Mechanical Graphite Knee Drum + Silver Side Axle Caps
     const kneeJoint = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.050, 0.115, 14), mats.graphiteStructural),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.050, 0.115, 20), mats.graphiteStructural),
       `${leg.name}_KneeJoint`
     );
     kneeJoint.rotation.z = Math.PI / 2;
@@ -1931,7 +2073,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     leg.add(kneeJoint);
 
     const kneeAxleCap = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.126, 12), mats.silverMetallic),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.126, 18), mats.silverMetallic),
       `${leg.name}_KneeAxleCap`
     );
     kneeAxleCap.rotation.z = Math.PI / 2;
@@ -2030,6 +2172,11 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     kneeSolarCore.position.set(0, -0.004, 0.022);
     kneeGroup.add(kneeSolarCore);
 
+    const kneeHalo = createCharacterLedDiscHalo(0xff9a1a, 0.054, 0.38, `${leg.name}_KneeHalo`);
+    kneeHalo.position.set(0, -0.004, 0.034);
+    kneeGroup.add(kneeHalo);
+    ex.add(kneeHalo);
+
     // Upper Red Calf Collar + Sculpted White Shin Armor + Chiseled Front Shin Plate + Outer Calf Pod
     const upperShinCollar = new THREE.Mesh(
       getCachedNovaLathe(
@@ -2039,7 +2186,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
           [0.098, 0.022],
           [0.076, 0.032],
         ],
-        16
+        24
       ),
       mats.redPrimary
     );
@@ -2054,7 +2201,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
           [0.098, 0.028],
           [0.086, 0.052],
         ],
-        16
+        24
       ),
       mats.whiteArmor
     );
@@ -2224,6 +2371,11 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     toeSolarThruster.position.set(0, -0.016, 0.136);
     boot.add(toeSolarThruster);
 
+    const toeHalo = createCharacterLedDiscHalo(0xff9a1a, 0.096, 0.46, `${leg.name}_ToeHalo`);
+    toeHalo.position.set(0, -0.016, 0.148);
+    boot.add(toeHalo);
+    ex.add(toeHalo);
+
     // Rear heel thruster housing block
     const heelBlock = markDetail(
       new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.040, 0.034), mats.graphiteStructural),
@@ -2234,7 +2386,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
 
     // Outer Ankle Circular Silver/Graphite Pivot + Gold Trim Ring + Red Side Thruster Pod with Solar Slit
     const ankleJoint = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.026, 14), mats.graphiteStructural),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.026, 20), mats.graphiteStructural),
       `${leg.name}_AnkleDrum`
     );
     ankleJoint.rotation.z = Math.PI / 2;
@@ -2242,7 +2394,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     boot.add(ankleJoint);
 
     const ankleGoldRing = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.029, 14), mats.goldMetallic),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.029, 20), mats.goldMetallic),
       `${leg.name}_AnkleGoldRing`
     );
     ankleGoldRing.rotation.z = Math.PI / 2;
@@ -2250,7 +2402,7 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     boot.add(ankleGoldRing);
 
     const ankleHub = markDetail(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.034, 12), mats.silverMetallic),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.034, 18), mats.silverMetallic),
       `${leg.name}_AnkleHub`
     );
     ankleHub.rotation.z = Math.PI / 2;
@@ -2284,11 +2436,17 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     boot.add(sideSolarBezel);
 
     const sideSolarBar = markDetail(
-      new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.015, 0.050), mats.solarEmissive),
+      new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.015, 0.050), mats.solarHotCore),
       `${leg.name}_SideSolarBar`
     );
     sideSolarBar.position.set(sign * 0.123, -0.018, -0.030);
     boot.add(sideSolarBar);
+
+    const sideSolarHalo = createCharacterLedDiscHalo(0xff9a1a, 0.050, 0.34, `${leg.name}_SideSolarHalo`);
+    sideSolarHalo.position.set(sign * 0.134, -0.018, -0.030);
+    sideSolarHalo.rotation.y = sign * (Math.PI / 2);
+    boot.add(sideSolarHalo);
+    ex.add(sideSolarHalo);
 
     return { group: leg, exclude: ex };
   };
@@ -2426,9 +2584,9 @@ export function applyNovaSalvoAnimation(
   if (mats) {
     const pulse = Math.sin(time * 14) * 0.5 + 0.5;
     const surge = (0.95 * aimLift + 0.25 * (leftRecoil + rightRecoil)) * intensityMultiplier;
-    mats.solarEmissive.emissiveIntensity = 2.05 + pulse * 0.35 + surge;
-    mats.solarHotCore.emissiveIntensity = 2.55 + pulse * 0.45 + surge * 1.15;
-    mats.solarGlassOuter.emissiveIntensity = 0.45 + pulse * 0.16 + surge * 0.45;
-    mats.launcherIndicatorMat.emissiveIntensity = 1.85 + pulse * 0.45 + surge * 1.25;
+    mats.solarEmissive.emissiveIntensity = 2.55 + pulse * 0.35 + surge;
+    mats.solarHotCore.emissiveIntensity = 3.15 + pulse * 0.45 + surge * 1.15;
+    mats.solarGlassOuter.emissiveIntensity = 0.55 + pulse * 0.16 + surge * 0.45;
+    mats.launcherIndicatorMat.emissiveIntensity = 2.35 + pulse * 0.45 + surge * 1.25;
   }
 }

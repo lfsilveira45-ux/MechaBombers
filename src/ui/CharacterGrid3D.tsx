@@ -9,6 +9,12 @@ import * as THREE from 'three';
 import { CharacterId } from '../game/types';
 import { CHARACTERS } from '../game/constants';
 import { createBombermanMesh, setRobotVisorExpression } from '../graphics/models';
+import {
+  animateCharacterIdleQuirks,
+  extractCharacterAnimParts,
+  resetCharacterWalkPosture,
+  type CharacterAnimParts,
+} from '../graphics/characters/characterWalkAnimator';
 import { disposeObjectSafely } from '../graphics/outlineUtils';
 import { VisorExpression } from '../graphics/textureGenerator';
 import { createStylizedMaterial, updateStylizedLightingContext } from '../graphics/stylizedLighting';
@@ -88,6 +94,7 @@ interface CharacterRig {
   dishGroup: THREE.Object3D | null;
   clampClaw: THREE.Object3D | null;
   aegisShield: THREE.Object3D | null;
+  parts: CharacterAnimParts;
   currentScale: number;
 }
 
@@ -245,6 +252,7 @@ export const CharacterGrid3D: React.FC<CharacterGrid3DProps> = ({
         dishGroup: head?.getObjectByName('dishGroup') || null,
         clampClaw: robot.getObjectByName('clamp_claw') || null,
         aegisShield: robot.getObjectByName('aegisShield') || null,
+        parts: extractCharacterAnimParts(robot),
         currentScale: 1.0,
       });
     });
@@ -289,59 +297,60 @@ export const CharacterGrid3D: React.FC<CharacterGrid3DProps> = ({
         return;
       }
 
-      // Animate each rig
+      // Animate each rig with dedicated robotic idles (zero lung breathing)
       rigs.forEach((rig, i) => {
         const isSel = rig.charId === selected;
         const isHov = rig.charId === hovered;
         const phase = i * 1.9;
         const pTime = time + phase;
-        const breath = Math.sin(pTime * 2.6);
 
         const targetScale = isSel ? 1.08 : isHov ? 1.04 : 0.98;
         rig.currentScale = THREE.MathUtils.damp(rig.currentScale, targetScale, 12, dt);
         rig.robot.scale.setScalar(rig.currentScale);
 
-        const bounce = isSel ? Math.abs(Math.sin(time * 4.5)) * 0.045 : 0;
-        rig.robot.position.y = 0.01 + breath * 0.014 + bounce;
-        rig.robot.rotation.y = isSel ? Math.sin(time * 2.2) * 0.14 : Math.sin(pTime * 0.9) * 0.08;
-
         if (rig.torso) {
-          rig.torso.scale.y = 1 + breath * 0.02;
-          rig.torso.scale.x = 1 + Math.cos(pTime * 2.6) * 0.012;
+          rig.torso.scale.set(1, 1, 1);
         }
 
-        if (rig.leftArm && rig.rightArm) {
-          if (isSel) {
+        if (isSel) {
+          const bounce = Math.abs(Math.sin(time * 4.5)) * 0.045;
+          rig.robot.position.y = 0.01 + bounce;
+          rig.robot.rotation.set(0, Math.sin(time * 2.2) * 0.14, 0);
+          resetCharacterWalkPosture(rig.parts, { keepArms: true, keepHead: true });
+
+          if (rig.leftArm && rig.rightArm) {
             rig.leftArm.rotation.z = -0.34 + Math.sin(time * 5.2) * 0.09;
             rig.leftArm.rotation.x = -0.16;
             rig.rightArm.rotation.z = 0.34 - Math.sin(time * 5.2) * 0.09;
             rig.rightArm.rotation.x = -0.16;
-          } else {
-            const sway = Math.sin(pTime * 2.0) * 0.04;
-            rig.leftArm.rotation.z = -0.17 + sway;
-            rig.leftArm.rotation.x = Math.sin(pTime * 2.3) * 0.04;
-            rig.rightArm.rotation.z = 0.17 - sway;
-            rig.rightArm.rotation.x = -Math.sin(pTime * 2.3) * 0.04;
           }
-        }
-
-        if (rig.head) {
-          rig.head.rotation.y = Math.sin(pTime * 1.4) * 0.07;
-          rig.head.rotation.x = Math.sin(pTime * 1.9) * 0.03;
-        }
-        if (rig.dishGroup) {
-          rig.dishGroup.rotation.y = Math.sin(pTime * 1.5) * 0.36;
-        }
-        if (rig.aegisShield) {
-          rig.aegisShield.rotation.z = time * 0.45;
-        }
-        if (rig.clampClaw) {
-          rig.clampClaw.rotation.x = Math.sin(pTime * 2.4) * 0.12;
-        }
-        if (rig.charId === 'hopper' && rig.leftEar && rig.rightEar) {
-          const w = Math.sin(pTime * 4.2) * 0.08;
-          rig.leftEar.rotation.z = 0.36 + w;
-          rig.rightEar.rotation.z = -0.36 - w;
+          if (rig.head) {
+            rig.head.rotation.y = Math.sin(time * 2.4) * 0.07;
+            rig.head.rotation.x = Math.sin(time * 3.0) * 0.03;
+          }
+          if (rig.dishGroup) {
+            rig.dishGroup.rotation.y = Math.sin(pTime * 1.5) * 0.36;
+          }
+          if (rig.aegisShield) {
+            rig.aegisShield.rotation.z = time * 0.45;
+          }
+          if (rig.clampClaw) {
+            rig.clampClaw.rotation.x = Math.sin(pTime * 2.4) * 0.12;
+          }
+          if (rig.charId === 'hopper' && rig.leftEar && rig.rightEar) {
+            const w = Math.sin(pTime * 4.2) * 0.08;
+            rig.leftEar.rotation.z = 0.36 + w;
+            rig.rightEar.rotation.z = -0.36 - w;
+          }
+        } else {
+          resetCharacterWalkPosture(rig.parts);
+          const idleMotion = animateCharacterIdleQuirks(rig.charId, pTime, rig.parts);
+          rig.robot.position.y = 0.01 + idleMotion.offsetY;
+          rig.robot.rotation.set(
+            idleMotion.bodyPitchX,
+            Math.sin(pTime * 0.9) * 0.06,
+            idleMotion.bodyRollZ
+          );
         }
 
         let expr: VisorExpression = 'idle';
