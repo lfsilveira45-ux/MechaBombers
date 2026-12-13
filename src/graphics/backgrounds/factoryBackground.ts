@@ -1,10 +1,20 @@
 import * as THREE from 'three';
-import { GameState } from '../../game/logic';
+import { GameState, setGridCellItem } from '../../game/logic';
 import { PowerUpType } from '../../game/types';
-import { attachInvertedHullOutline, mergeStaticGroupMeshes } from '../outlineUtils';
+import { attachInvertedHullOutline, mergeStaticGroupMeshes, disposeObjectSafely } from '../outlineUtils';
 import { createSoftBlockMesh, createPowerUpMesh } from '../models';
-import type { ArenaBackgroundController } from './types';
-import { buildNormalTextureFromHeightDraw } from '../textures/normalMapHelper';
+import type { ArenaBackgroundController, BackgroundBuildOptions } from './types';
+import {
+  createTexture as bgCreateTexture,
+  createNormalMapTexture as bgCreateNormalMapTexture,
+} from './backgroundTextureUtils';
+import {
+  bakeFakeLightsIntoGroup,
+  cleanupMergedVertexClones,
+  consolidateSolidMaterialsForBatching,
+  createStylizedMaterial,
+  type FakeColoredLight,
+} from '../stylizedLighting';
 
 // Reusable scratch math helpers to avoid GC in render loop
 const _tempVecA = new THREE.Vector3();
@@ -16,38 +26,13 @@ const _descendTargetPos = new THREE.Vector3();
 const _liftTargetPos = new THREE.Vector3();
 const _boxRestPos = new THREE.Vector3();
 
-const factoryStaticTexCache = new Map<string, THREE.CanvasTexture>();
-const factoryBeltCanvasCache = new Map<string, HTMLCanvasElement>();
-
-// Texture helper with mipmapping & 4x anisotropy for grazing-angle clarity
 function createTexture(
   width: number,
   height: number,
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   cacheKey?: string
-): THREE.CanvasTexture {
-  if (cacheKey && factoryStaticTexCache.has(cacheKey)) {
-    return factoryStaticTexCache.get(cacheKey)!;
-  }
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d')!;
-  draw(ctx, width, height);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = 4;
-  if (cacheKey) {
-    tex.userData.isSharedCache = true;
-    factoryStaticTexCache.set(cacheKey, tex);
-  }
-  return tex;
+): THREE.Texture {
+  return bgCreateTexture(width, height, draw, cacheKey ? `factory_${cacheKey}` : undefined);
 }
 
 function createFactoryNormalMap(
@@ -56,13 +41,8 @@ function createFactoryNormalMap(
   drawHeight: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   strength: number,
   cacheKey: string
-): THREE.CanvasTexture {
-  if (factoryStaticTexCache.has(cacheKey)) {
-    return factoryStaticTexCache.get(cacheKey)!;
-  }
-  const tex = buildNormalTextureFromHeightDraw(width, height, drawHeight, strength, true);
-  factoryStaticTexCache.set(cacheKey, tex);
-  return tex;
+): THREE.Texture {
+  return bgCreateNormalMapTexture(width, height, drawHeight, strength, `factory_${cacheKey}`);
 }
 
 /**
@@ -145,8 +125,11 @@ export function createEnclosedFactoryBackground(
   cols: number,
   rows: number,
   centerX: number,
-  centerZ: number
+  centerZ: number,
+  options?: BackgroundBuildOptions
 ): ArenaBackgroundController {
+  const shadowsEnabled = options?.shadowsEnabled ?? true;
+  const isDeathmatch = Boolean(options?.isDeathmatch);
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
 
@@ -251,14 +234,13 @@ export function createEnclosedFactoryBackground(
 
   const floorGeom = new THREE.PlaneGeometry(roomW + 8, roomD + 8);
   geometries.push(floorGeom);
-  const floorMat = new THREE.MeshStandardMaterial({
+  const floorMat = createStylizedMaterial('metal', {
     map: floorTex,
     normalMap: floorNormTex,
     normalScale: new THREE.Vector2(0.75, 0.75),
     color: 0xb6c5d8,
     metalness: 0.36,
     roughness: 0.38,
-    envMapIntensity: 0.48,
   });
   materials.push(floorMat);
 
@@ -333,113 +315,101 @@ export function createEnclosedFactoryBackground(
   }, 2.5, 'factory_wall_norm_v3');
   wallNormTex.repeat.set(4, 2);
 
-  const wallSteelMat = new THREE.MeshStandardMaterial({
+  const wallSteelMat = createStylizedMaterial('metal', {
     map: wallTex,
     normalMap: wallNormTex,
     normalScale: new THREE.Vector2(0.88, 0.88),
     color: 0x3b4a5e,
     metalness: 0.68,
     roughness: 0.40,
-    envMapIntensity: 0.52,
   });
   materials.push(wallSteelMat);
 
-  const girderSteelMat = new THREE.MeshStandardMaterial({
+  const girderSteelMat = createStylizedMaterial('metal', {
     color: 0x162030,
     metalness: 0.82,
     roughness: 0.30,
-    envMapIntensity: 0.55,
   });
   materials.push(girderSteelMat);
 
-  const columnSteelMat = new THREE.MeshStandardMaterial({
+  const columnSteelMat = createStylizedMaterial('metal', {
     color: 0x222f42,
     metalness: 0.78,
     roughness: 0.32,
-    envMapIntensity: 0.55,
   });
   materials.push(columnSteelMat);
 
-  const robotChassisMat = new THREE.MeshStandardMaterial({
+  const robotChassisMat = createStylizedMaterial('painted_armor', {
     color: 0xf7a400, // Rich industrial safety yellow-amber
     metalness: 0.42,
     roughness: 0.28,
-    envMapIntensity: 0.58,
   });
   materials.push(robotChassisMat);
 
-  const robotJointMat = new THREE.MeshStandardMaterial({
+  const robotJointMat = createStylizedMaterial('metal', {
     color: 0x273446,
     metalness: 0.86,
     roughness: 0.26,
-    envMapIntensity: 0.58,
   });
   materials.push(robotJointMat);
 
-  const chromeRodMat = new THREE.MeshStandardMaterial({
+  const chromeRodMat = createStylizedMaterial('chrome_gold', {
     color: 0xdbe4ef,
     metalness: 0.92,
     roughness: 0.16,
-    envMapIntensity: 0.68,
   });
   materials.push(chromeRodMat);
 
-  const rollerSteelMat = new THREE.MeshStandardMaterial({
+  const rollerSteelMat = createStylizedMaterial('metal', {
     color: 0x9aa8ba,
     metalness: 0.86,
     roughness: 0.22,
-    envMapIntensity: 0.62,
   });
   materials.push(rollerSteelMat);
 
-  const clawPincerMat = new THREE.MeshStandardMaterial({
+  const clawPincerMat = createStylizedMaterial('metal', {
     color: 0x141b26,
     metalness: 0.88,
     roughness: 0.24,
-    envMapIntensity: 0.55,
   });
   materials.push(clawPincerMat);
 
-  const clawGripPadMat = new THREE.MeshStandardMaterial({
+  const clawGripPadMat = createStylizedMaterial('matte', {
     color: 0xe59000,
     roughness: 0.72,
     metalness: 0.18,
   });
   materials.push(clawGripPadMat);
 
-  const conveyorFrameMat = new THREE.MeshStandardMaterial({
+  const conveyorFrameMat = createStylizedMaterial('metal', {
     color: 0x182334,
     metalness: 0.84,
     roughness: 0.32,
-    envMapIntensity: 0.52,
   });
   materials.push(conveyorFrameMat);
 
-  const legSteelMat = new THREE.MeshStandardMaterial({
+  const legSteelMat = createStylizedMaterial('metal', {
     color: 0x101826,
     metalness: 0.86,
     roughness: 0.28,
-    envMapIntensity: 0.48,
   });
   materials.push(legSteelMat);
 
-  const platformMat = new THREE.MeshStandardMaterial({
+  const platformMat = createStylizedMaterial('metal', {
     color: 0x1b2638,
     metalness: 0.82,
     roughness: 0.32,
-    envMapIntensity: 0.52,
   });
   materials.push(platformMat);
 
-  const platformTopMat = new THREE.MeshStandardMaterial({
+  const platformTopMat = createStylizedMaterial('metal', {
     color: 0x2c3b4f,
     metalness: 0.68,
     roughness: 0.38,
-    envMapIntensity: 0.50,
   });
   materials.push(platformTopMat);
 
-  const bumperRubberMat = new THREE.MeshStandardMaterial({
+  const bumperRubberMat = createStylizedMaterial('matte', {
     color: 0x0b1018,
     roughness: 0.88,
     metalness: 0.12,
@@ -449,15 +419,14 @@ export function createEnclosedFactoryBackground(
   const beaconGreenMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
   materials.push(beaconGreenMat);
 
-  const doorShutterMat = new THREE.MeshStandardMaterial({
+  const doorShutterMat = createStylizedMaterial('metal', {
     color: 0x3b495e,
     metalness: 0.76,
     roughness: 0.36,
-    envMapIntensity: 0.52,
   });
   materials.push(doorShutterMat);
 
-  const doorLightMat = new THREE.MeshStandardMaterial({
+  const doorLightMat = createStylizedMaterial('gloss_candy', {
     color: 0xa5f3fc,
     emissive: 0x22d3ee,
     emissiveIntensity: 2.0,
@@ -466,8 +435,7 @@ export function createEnclosedFactoryBackground(
   materials.push(doorLightMat);
 
   // CRATE CONVEYOR WARNING LIGHT MATERIALS (RED: Idle/Grabbed | GREEN: Upcoming/In-transit)
-  // "A luz deve ser vermelha, ficando verde quando a está prestes a sair pela porta, ficando vermelha quando a caixa for pega pela garra."
-  const crateLightRedMat = new THREE.MeshStandardMaterial({
+  const crateLightRedMat = createStylizedMaterial('gloss_candy', {
     color: 0xff2a3c,
     emissive: 0xff2a3c,
     emissiveIntensity: 2.8,
@@ -476,7 +444,7 @@ export function createEnclosedFactoryBackground(
   });
   materials.push(crateLightRedMat);
 
-  const crateLightCyanMat = new THREE.MeshStandardMaterial({
+  const crateLightCyanMat = createStylizedMaterial('gloss_candy', {
     color: 0x67e8f9,
     emissive: 0x22d3ee,
     emissiveIntensity: 2.4,
@@ -485,7 +453,7 @@ export function createEnclosedFactoryBackground(
   });
   materials.push(crateLightCyanMat);
 
-  const crateLightGreenMat = new THREE.MeshStandardMaterial({
+  const crateLightGreenMat = createStylizedMaterial('gloss_candy', {
     color: 0x22c55e,
     emissive: 0x22c55e,
     emissiveIntensity: 2.8,
@@ -494,7 +462,7 @@ export function createEnclosedFactoryBackground(
   });
   materials.push(crateLightGreenMat);
 
-  const crateLightOffMat = new THREE.MeshStandardMaterial({
+  const crateLightOffMat = createStylizedMaterial('matte', {
     color: 0x0f172a,
     roughness: 0.8,
     metalness: 0.2,
@@ -504,13 +472,12 @@ export function createEnclosedFactoryBackground(
   interface CrateConveyorIndicator {
     doorLight: THREE.Mesh | null;
     singleBeaconLens: THREE.Mesh | null;
-    pointLight: THREE.PointLight | null;
   }
   const crateIndicators: CrateConveyorIndicator[] = [
-    { doorLight: null, singleBeaconLens: null, pointLight: null },
-    { doorLight: null, singleBeaconLens: null, pointLight: null },
-    { doorLight: null, singleBeaconLens: null, pointLight: null },
-    { doorLight: null, singleBeaconLens: null, pointLight: null },
+    { doorLight: null, singleBeaconLens: null },
+    { doorLight: null, singleBeaconLens: null },
+    { doorLight: null, singleBeaconLens: null },
+    { doorLight: null, singleBeaconLens: null },
   ];
 
   const setCrateConveyorLightState = (track: number, isGreen: boolean) => {
@@ -521,13 +488,6 @@ export function createEnclosedFactoryBackground(
     const activeMat = isGreen ? crateLightGreenMat : crateLightRedMat;
     if (ind.doorLight) ind.doorLight.material = activeMat;
     if (ind.singleBeaconLens) ind.singleBeaconLens.material = isGreen ? crateLightGreenMat : idleBeaconMat;
-
-    if (ind.pointLight) {
-      ind.pointLight.color.setHex(
-        isGreen ? 0x22c55e : ((track === 1 || track === 3) ? 0x38bdf8 : 0xff2a3c)
-      );
-      ind.pointLight.intensity = isGreen ? 5.2 : 3.2;
-    }
   };
 
   // REALISTIC ROLLING CONVEYOR BELT TEXTURES (512x512 with distinct steel hinges, ribs & safety chevrons)
@@ -642,26 +602,14 @@ export function createEnclosedFactoryBackground(
     }
   };
 
-  const createBeltTexture = (direction: 'north' | 'south' | 'west' | 'east', repX = 1, repY = 1): THREE.CanvasTexture => {
-    let canvas = factoryBeltCanvasCache.get(direction);
-    if (!canvas) {
-      canvas = document.createElement('canvas');
-      canvas.width = 512;
-      canvas.height = 512;
-      const ctx = canvas.getContext('2d')!;
-      drawConveyorBeltPattern(ctx, 512, 512, direction);
-      factoryBeltCanvasCache.set(direction, canvas);
-    }
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.generateMipmaps = true;
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
-    tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = 4;
-    tex.repeat.set(repX, repY);
-    return tex;
+  const createBeltTexture = (direction: 'north' | 'south' | 'west' | 'east', repX = 1, repY = 1): THREE.Texture => {
+    return bgCreateTexture(
+      512,
+      512,
+      (ctx, w, h) => drawConveyorBeltPattern(ctx, w, h, direction),
+      `factory_belt_${direction}_${repX}_${repY}`,
+      { repeatX: repX, repeatY: repY }
+    );
   };
 
   const rollingBeltTexNorth = createBeltTexture('north');
@@ -669,28 +617,28 @@ export function createEnclosedFactoryBackground(
   const rollingBeltTexWest = createBeltTexture('west');
   const rollingBeltTexEast = createBeltTexture('east');
 
-  const beltMatNorth = new THREE.MeshStandardMaterial({
+  const beltMatNorth = createStylizedMaterial('matte', {
     map: rollingBeltTexNorth,
     roughness: 0.65,
     metalness: 0.3,
   });
   materials.push(beltMatNorth);
 
-  const beltMatSouth = new THREE.MeshStandardMaterial({
+  const beltMatSouth = createStylizedMaterial('matte', {
     map: rollingBeltTexSouth,
     roughness: 0.65,
     metalness: 0.3,
   });
   materials.push(beltMatSouth);
 
-  const beltMatWest = new THREE.MeshStandardMaterial({
+  const beltMatWest = createStylizedMaterial('matte', {
     map: rollingBeltTexWest,
     roughness: 0.65,
     metalness: 0.3,
   });
   materials.push(beltMatWest);
 
-  const beltMatEast = new THREE.MeshStandardMaterial({
+  const beltMatEast = createStylizedMaterial('matte', {
     map: rollingBeltTexEast,
     roughness: 0.65,
     metalness: 0.3,
@@ -700,35 +648,35 @@ export function createEnclosedFactoryBackground(
   // DIRECTIONAL ITEM CONVEYOR BELT TEXTURES (cached 512x512 canvas with independent repeat/scroll)
   // Short segments (3.6m) and Long segments (11.7m)
   const texItemShortPlusZ = createBeltTexture('north', 1, 3.6 * 1.5);
-  const matItemShortPlusZ = new THREE.MeshStandardMaterial({ map: texItemShortPlusZ, roughness: 0.65, metalness: 0.3 });
+  const matItemShortPlusZ = createStylizedMaterial('matte', { map: texItemShortPlusZ, roughness: 0.65, metalness: 0.3 });
   materials.push(matItemShortPlusZ);
 
   const texItemShortMinusZ = createBeltTexture('south', 1, 3.6 * 1.5);
-  const matItemShortMinusZ = new THREE.MeshStandardMaterial({ map: texItemShortMinusZ, roughness: 0.65, metalness: 0.3 });
+  const matItemShortMinusZ = createStylizedMaterial('matte', { map: texItemShortMinusZ, roughness: 0.65, metalness: 0.3 });
   materials.push(matItemShortMinusZ);
 
   const texItemShortPlusX = createBeltTexture('east', 3.6 * 1.5, 1);
-  const matItemShortPlusX = new THREE.MeshStandardMaterial({ map: texItemShortPlusX, roughness: 0.65, metalness: 0.3 });
+  const matItemShortPlusX = createStylizedMaterial('matte', { map: texItemShortPlusX, roughness: 0.65, metalness: 0.3 });
   materials.push(matItemShortPlusX);
 
   const texItemShortMinusX = createBeltTexture('west', 3.6 * 1.5, 1);
-  const matItemShortMinusX = new THREE.MeshStandardMaterial({ map: texItemShortMinusX, roughness: 0.65, metalness: 0.3 });
+  const matItemShortMinusX = createStylizedMaterial('matte', { map: texItemShortMinusX, roughness: 0.65, metalness: 0.3 });
   materials.push(matItemShortMinusX);
 
   const texItemLongPlusZ = createBeltTexture('north', 1, 11.7 * 1.5);
-  const matItemLongPlusZ = new THREE.MeshStandardMaterial({ map: texItemLongPlusZ, roughness: 0.65, metalness: 0.3 });
+  const matItemLongPlusZ = createStylizedMaterial('matte', { map: texItemLongPlusZ, roughness: 0.65, metalness: 0.3 });
   materials.push(matItemLongPlusZ);
 
   const texItemLongMinusZ = createBeltTexture('south', 1, 11.7 * 1.5);
-  const matItemLongMinusZ = new THREE.MeshStandardMaterial({ map: texItemLongMinusZ, roughness: 0.65, metalness: 0.3 });
+  const matItemLongMinusZ = createStylizedMaterial('matte', { map: texItemLongMinusZ, roughness: 0.65, metalness: 0.3 });
   materials.push(matItemLongMinusZ);
 
   const texItemLongPlusX = createBeltTexture('east', 11.7 * 1.5, 1);
-  const matItemLongPlusX = new THREE.MeshStandardMaterial({ map: texItemLongPlusX, roughness: 0.65, metalness: 0.3 });
+  const matItemLongPlusX = createStylizedMaterial('matte', { map: texItemLongPlusX, roughness: 0.65, metalness: 0.3 });
   materials.push(matItemLongPlusX);
 
   const texItemLongMinusX = createBeltTexture('west', 11.7 * 1.5, 1);
-  const matItemLongMinusX = new THREE.MeshStandardMaterial({ map: texItemLongMinusX, roughness: 0.65, metalness: 0.3 });
+  const matItemLongMinusX = createStylizedMaterial('matte', { map: texItemLongMinusX, roughness: 0.65, metalness: 0.3 });
   materials.push(matItemLongMinusX);
 
   // Group for models that receive toon outlines
@@ -942,14 +890,14 @@ export function createEnclosedFactoryBackground(
   const colStripeG = new THREE.BoxGeometry(1.02, 0.38, 1.02);
   const colLedHousingG = new THREE.BoxGeometry(0.32, 2.48, 0.16);
   const colLedBarG = new THREE.BoxGeometry(0.18, 2.22, 0.14);
-  const colLedMat = new THREE.MeshStandardMaterial({
+  const colLedMat = createStylizedMaterial('gloss_candy', {
     color: 0xdcfaff,
     emissive: 0x00e5ff,
     emissiveIntensity: 2.6,
     roughness: 0.15,
   });
   const colAmberFixtureG = new THREE.BoxGeometry(0.22, 0.85, 0.12);
-  const colAmberMat = new THREE.MeshStandardMaterial({
+  const colAmberMat = createStylizedMaterial('gloss_candy', {
     color: 0xffedd5,
     emissive: 0xff8c00,
     emissiveIntensity: 2.2,
@@ -1099,12 +1047,12 @@ export function createEnclosedFactoryBackground(
     }
   }, 'factory_hazard_strip_v3');
   hazardTex.repeat.set(8, 1);
-  const hazardMat = new THREE.MeshStandardMaterial({
+  const hazardMat = createStylizedMaterial('matte', {
     map: hazardTex,
     roughness: 0.46,
     metalness: 0.25,
   });
-  const floorLedGlowMat = new THREE.MeshStandardMaterial({
+  const floorLedGlowMat = createStylizedMaterial('gloss_candy', {
     color: 0xecfeff,
     emissive: 0x38e8ff,
     emissiveIntensity: 2.8,
@@ -1330,7 +1278,7 @@ export function createEnclosedFactoryBackground(
         } else {
           foot.position.set(sideOffset, 0.025, posAlong);
         }
-        foot.castShadow = true;
+        foot.castShadow = false;
         foot.receiveShadow = true;
         foot.matrixAutoUpdate = false;
         foot.updateMatrix();
@@ -1387,7 +1335,7 @@ export function createEnclosedFactoryBackground(
         roller.rotation.z = Math.PI / 2;
         roller.position.set(0, surfaceY, along);
       }
-      roller.castShadow = true;
+      roller.castShadow = false;
       roller.receiveShadow = true;
       roller.matrixAutoUpdate = false;
       roller.updateMatrix();
@@ -1515,7 +1463,7 @@ export function createEnclosedFactoryBackground(
   const buildItemConveyor = (
     length: number,
     isAlongX: boolean,
-    mat: THREE.MeshStandardMaterial,
+    mat: THREE.Material,
     yElevation = 0,
     isFrontLong = false
   ) => {
@@ -1795,13 +1743,13 @@ export function createEnclosedFactoryBackground(
       const ang = (r * Math.PI) / 2 + Math.PI / 4;
       const bar = new THREE.Mesh(barG, robotJointMat);
       bar.position.set(Math.cos(ang) * 0.31, 1.38, Math.sin(ang) * 0.31);
-      bar.castShadow = true;
+      bar.castShadow = false;
       beaconGroup.add(bar);
     }
 
     const cap = new THREE.Mesh(capG, robotJointMat);
     cap.position.y = 1.72;
-    cap.castShadow = true;
+    cap.castShadow = false;
     beaconGroup.add(cap);
 
     const finial = new THREE.Mesh(finialG, columnSteelMat);
@@ -1816,19 +1764,9 @@ export function createEnclosedFactoryBackground(
       beaconGroup.add(bHalo);
     }
 
-    const pLight = new THREE.PointLight(
-      isCyanTrack ? 0x38bdf8 : 0xff2a3c,
-      3.8,
-      14.0,
-      1.5
-    );
-    pLight.position.set(0, 1.38, 0);
-    beaconGroup.add(pLight);
-
     outlineGroup.add(beaconGroup);
 
     crateIndicators[trackIdx].singleBeaconLens = beaconLens;
-    crateIndicators[trackIdx].pointLight = pLight;
 
     return beaconGroup;
   };
@@ -1851,9 +1789,7 @@ export function createEnclosedFactoryBackground(
     group: THREE.Group;
     turntable: THREE.Group;
     shoulder: THREE.Group;
-    upperArm: THREE.Mesh;
     elbow: THREE.Group;
-    forearm: THREE.Mesh;
     wrist: THREE.Group;
     clawBase: THREE.Group;
     clawGripAnchor: THREE.Group;
@@ -2029,7 +1965,7 @@ export function createEnclosedFactoryBackground(
 
     const pedUpper = new THREE.Mesh(pedUpperGeom, robotJointMat);
     pedUpper.position.y = 0.32;
-    pedUpper.castShadow = true;
+    pedUpper.castShadow = false;
     pedUpper.receiveShadow = true;
     rRoot.add(pedUpper);
 
@@ -2064,7 +2000,7 @@ export function createEnclosedFactoryBackground(
 
     const counterFin = new THREE.Mesh(counterFinGeom, robotJointMat);
     counterFin.position.set(0, 0.44, -0.78);
-    counterFin.castShadow = true;
+    counterFin.castShadow = false;
     turntable.add(counterFin);
 
     // Shoulder fork brackets & servo caps
@@ -2082,7 +2018,7 @@ export function createEnclosedFactoryBackground(
       const cap = new THREE.Mesh(shoulderCapGeom, robotChassisMat);
       cap.rotation.z = Math.PI / 2;
       cap.position.set(side * 0.56, 0.0, 0);
-      cap.castShadow = true;
+      cap.castShadow = false;
       shoulder.add(cap);
     }
 
@@ -2094,18 +2030,18 @@ export function createEnclosedFactoryBackground(
 
     const upperSpine = new THREE.Mesh(upperSpineGeom, robotJointMat);
     upperSpine.position.set(0, 1.05, 0);
-    upperSpine.castShadow = true;
+    upperSpine.castShadow = false;
     shoulder.add(upperSpine);
 
     // Hydraulic cylinder barrel + chrome piston along upper arm
     const cylBarrel = new THREE.Mesh(cylBarrelGeom, robotJointMat);
     cylBarrel.position.set(0.28, 0.72, 0.25);
-    cylBarrel.castShadow = true;
+    cylBarrel.castShadow = false;
     shoulder.add(cylBarrel);
 
     const piston = new THREE.Mesh(pistonGeom, chromeRodMat);
     piston.position.set(0.28, 1.24, 0.25);
-    piston.castShadow = true;
+    piston.castShadow = false;
     shoulder.add(piston);
 
     // Elbow hinge joint drum
@@ -2121,7 +2057,7 @@ export function createEnclosedFactoryBackground(
 
     const elbowCap = new THREE.Mesh(elbowCapGeom, robotChassisMat);
     elbowCap.rotation.z = Math.PI / 2;
-    elbowCap.castShadow = true;
+    elbowCap.castShadow = false;
     elbow.add(elbowCap);
 
     // Sculpted tapered Forearm beam (length ARM_L2 = 2.0)
@@ -2132,7 +2068,7 @@ export function createEnclosedFactoryBackground(
 
     const forearmBand = new THREE.Mesh(forearmBandGeom, robotJointMat);
     forearmBand.position.set(0, ARM_L2 * 0.52, 0);
-    forearmBand.castShadow = true;
+    forearmBand.castShadow = false;
     elbow.add(forearmBand);
 
     // Wrist gimbal
@@ -2141,7 +2077,7 @@ export function createEnclosedFactoryBackground(
     elbow.add(wrist);
 
     const wristMesh = new THREE.Mesh(wristSphereGeom, robotJointMat);
-    wristMesh.castShadow = true;
+    wristMesh.castShadow = false;
     wristMesh.receiveShadow = true;
     wrist.add(wristMesh);
 
@@ -2158,7 +2094,7 @@ export function createEnclosedFactoryBackground(
 
     const palmCap = new THREE.Mesh(palmPlateGeom, robotChassisMat);
     palmCap.position.y = 0.14;
-    palmCap.castShadow = true;
+    palmCap.castShadow = false;
     clawBase.add(palmCap);
 
     // Hydraulic actuator cylinders on top of palm
@@ -2184,7 +2120,7 @@ export function createEnclosedFactoryBackground(
 
     const knuckleL = new THREE.Mesh(knuckleGeom, robotJointMat);
     knuckleL.rotation.x = Math.PI / 2;
-    knuckleL.castShadow = true;
+    knuckleL.castShadow = false;
     leftPincer.add(knuckleL);
 
     const jawBodyL = new THREE.Mesh(sharedLeftJawGeom, clawPincerMat);
@@ -2209,7 +2145,7 @@ export function createEnclosedFactoryBackground(
 
     const knuckleR = new THREE.Mesh(knuckleGeom, robotJointMat);
     knuckleR.rotation.x = Math.PI / 2;
-    knuckleR.castShadow = true;
+    knuckleR.castShadow = false;
     rightPincer.add(knuckleR);
 
     const jawBodyR = new THREE.Mesh(sharedRightJawGeom, clawPincerMat);
@@ -2226,15 +2162,27 @@ export function createEnclosedFactoryBackground(
     padR.position.set(-0.05, 0.48, 0);
     rightPincer.add(padR);
 
+    // Consolidate solid materials & merge static meshes inside each articulated robot bone while preserving every joint transform
+    const consolidateBone = (bone: THREE.Group, ex?: Set<THREE.Object3D>) => {
+      const clones = consolidateSolidMaterialsForBatching(bone, ex);
+      mergeStaticGroupMeshes(bone, ex, geometries);
+      cleanupMergedVertexClones(clones, geometries);
+    };
+    consolidateBone(leftPincer);
+    consolidateBone(rightPincer);
+    consolidateBone(clawBase, new Set([clawGripAnchor, leftPincer, rightPincer]));
+    consolidateBone(elbow, new Set([wrist]));
+    consolidateBone(shoulder, new Set([elbow]));
+    consolidateBone(turntable, new Set([shoulder]));
+    consolidateBone(rRoot, new Set([turntable]));
+
     outlineGroup.add(rRoot);
 
     robotArms.push({
       group: rRoot,
       turntable,
       shoulder,
-      upperArm,
       elbow,
-      forearm,
       wrist,
       clawBase,
       clawGripAnchor,
@@ -2297,6 +2245,25 @@ export function createEnclosedFactoryBackground(
     'remote_bomb', // Bomba remota
     'pierce_bomb', // Bomba de espinhos
   ];
+
+  // Pre-build pooled power-up meshes once at initialization to eliminate mid-match geometry/group allocations
+  const beltItemPool = new Map<PowerUpType, THREE.Group>();
+  const badgeItemPool = new Map<PowerUpType, THREE.Group>();
+  for (let i = 0; i < FACTORY_POWERUP_TYPES.length; i++) {
+    const pType = FACTORY_POWERUP_TYPES[i];
+    const beltMesh = createPowerUpMesh(pType);
+    beltMesh.visible = false;
+    activeItemOnBeltGroup.add(beltMesh);
+    beltItemPool.set(pType, beltMesh);
+
+    const badgeMesh = createPowerUpMesh(pType);
+    badgeMesh.scale.set(0.65, 0.65, 0.65);
+    badgeMesh.visible = false;
+    carriedItemBadgeGroup.add(badgeMesh);
+    badgeItemPool.set(pType, badgeMesh);
+  }
+  let activeBeltItemChild: THREE.Group | null = null;
+  let activeBadgeItemChild: THREE.Group | null = null;
 
   const itemElevationOffset = 0.32;
 
@@ -2532,7 +2499,36 @@ export function createEnclosedFactoryBackground(
     if (ind.doorLight) factoryExclude.add(ind.doorLight);
     if (ind.singleBeaconLens) factoryExclude.add(ind.singleBeaconLens);
   }
+  if (!shadowsEnabled) {
+    group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh || (obj as THREE.InstancedMesh).isInstancedMesh) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      }
+    });
+  }
+  const factoryFakeLights: FakeColoredLight[] = [
+    { x: centerX, y: 1.4, z: centerZ - halfH - 1.55, color: 0xff2a3c, radius: 10, intensity: 0.50 },
+    { x: centerX + halfW + 1.55, y: 1.4, z: centerZ - 2.0, color: 0x38bdf8, radius: 10, intensity: 0.55 },
+    { x: centerX, y: 1.4, z: centerZ + halfH + 1.55, color: 0xff2a3c, radius: 10, intensity: 0.50 },
+    { x: centerX - halfW - 1.55, y: 1.4, z: centerZ + 2.0, color: 0x38bdf8, radius: 10, intensity: 0.55 },
+    { x: centerX - colDistX + 1.4, y: 1.5, z: centerZ - colDistZ + 1.4, color: 0xff8c00, radius: 12, intensity: 0.45 },
+    { x: centerX + colDistX - 1.4, y: 1.5, z: centerZ - colDistZ + 1.4, color: 0xff8c00, radius: 12, intensity: 0.45 },
+    { x: centerX - colDistX + 1.4, y: 1.5, z: centerZ + colDistZ - 1.4, color: 0xff8c00, radius: 12, intensity: 0.45 },
+    { x: centerX + colDistX - 1.4, y: 1.5, z: centerZ + colDistZ - 1.4, color: 0xff8c00, radius: 12, intensity: 0.45 },
+  ];
+  const factoryClones = consolidateSolidMaterialsForBatching(group, factoryExclude);
+  bakeFakeLightsIntoGroup(group, factoryFakeLights, factoryExclude);
   mergeStaticGroupMeshes(group, factoryExclude, geometries);
+  cleanupMergedVertexClones(factoryClones, geometries);
+  group.updateMatrixWorld(true);
+  for (let ci = 0; ci < group.children.length; ci++) {
+    const child = group.children[ci];
+    if (!factoryExclude.has(child)) {
+      child.matrixAutoUpdate = false;
+      child.updateMatrix();
+    }
+  }
 
   // Freeze static sub-meshes inside robot arm joints so updateMatrixWorld skips composing stationary children
   const dynamicJointSet = new Set<THREE.Object3D>();
@@ -2602,38 +2598,44 @@ export function createEnclosedFactoryBackground(
       const isWestVisible = isSphereVisibleInCamera(_westConvCenter, 7.0, camera);
       const isEastVisible = isSphereVisibleInCamera(_eastConvCenter, 7.0, camera);
 
-      if (isNorthVisible || (isThrowingActive && activeTrack === 0)) rollingBeltTexNorth.offset.y += deltaTime * beltSyncSpeed;
-      if (isSouthVisible || (isThrowingActive && activeTrack === 2)) rollingBeltTexSouth.offset.y -= deltaTime * beltSyncSpeed;
-      if (isWestVisible || (isThrowingActive && activeTrack === 3)) rollingBeltTexWest.offset.x -= deltaTime * beltSyncSpeed;
-      if (isEastVisible || (isThrowingActive && activeTrack === 1)) rollingBeltTexEast.offset.x += deltaTime * beltSyncSpeed;
-
-      // Item conveyor belts roll continuously; throttled on alternating frames for distant/culled camera views
-      const itemBeltSpeed = 3.6;
-      if (!camera || isThrowingActive || factoryFrameCount % 2 === 0) {
-        const mult = (camera && factoryFrameCount % 2 === 0 && !isThrowingActive) ? 2.0 : 1.0;
-        texItemShortPlusZ.offset.y += deltaTime * itemBeltSpeed * mult;
-        texItemShortMinusZ.offset.y -= deltaTime * itemBeltSpeed * mult;
-        texItemShortPlusX.offset.x -= deltaTime * itemBeltSpeed * mult;
-        texItemShortMinusX.offset.x += deltaTime * itemBeltSpeed * mult;
-        texItemLongPlusZ.offset.y += deltaTime * itemBeltSpeed * mult;
-        texItemLongMinusZ.offset.y -= deltaTime * itemBeltSpeed * mult;
-        texItemLongPlusX.offset.x -= deltaTime * itemBeltSpeed * mult;
-        texItemLongMinusX.offset.x += deltaTime * itemBeltSpeed * mult;
+      if (isNorthVisible || (isThrowingActive && activeTrack === 0)) {
+        rollingBeltTexNorth.offset.y = (rollingBeltTexNorth.offset.y + deltaTime * beltSyncSpeed) % 1;
+      }
+      if (isSouthVisible || (isThrowingActive && activeTrack === 2)) {
+        rollingBeltTexSouth.offset.y = (rollingBeltTexSouth.offset.y - deltaTime * beltSyncSpeed) % 1;
+      }
+      if (isWestVisible || (isThrowingActive && activeTrack === 3)) {
+        rollingBeltTexWest.offset.x = (rollingBeltTexWest.offset.x - deltaTime * beltSyncSpeed) % 1;
+      }
+      if (isEastVisible || (isThrowingActive && activeTrack === 1)) {
+        rollingBeltTexEast.offset.x = (rollingBeltTexEast.offset.x + deltaTime * beltSyncSpeed) % 1;
       }
 
-      // Optimize beacon PointLights (disable off-screen lights to bypass WebGL lighting passes)
-      for (let t = 0; t < 4; t++) {
-        const ind = crateIndicators[t];
-        if (ind && ind.pointLight) {
-          if (camera) {
-            const waypoints = getTrackWaypoints(t);
-            ind.pointLight.visible = isSphereVisibleInCamera(waypoints.door, 14.0, camera);
-          } else {
-            ind.pointLight.visible = true;
-          }
+      // Item conveyor belts roll smoothly every frame with wrapped UV precision
+      const itemBeltStep = deltaTime * 3.6;
+      texItemShortPlusZ.offset.y = (texItemShortPlusZ.offset.y + itemBeltStep) % 1;
+      texItemShortMinusZ.offset.y = (texItemShortMinusZ.offset.y - itemBeltStep) % 1;
+      texItemShortPlusX.offset.x = (texItemShortPlusX.offset.x - itemBeltStep) % 1;
+      texItemShortMinusX.offset.x = (texItemShortMinusX.offset.x + itemBeltStep) % 1;
+      texItemLongPlusZ.offset.y = (texItemLongPlusZ.offset.y + itemBeltStep) % 1;
+      texItemLongMinusZ.offset.y = (texItemLongMinusZ.offset.y - itemBeltStep) % 1;
+      texItemLongPlusX.offset.x = (texItemLongPlusX.offset.x - itemBeltStep) % 1;
+      texItemLongMinusX.offset.x = (texItemLongMinusX.offset.x + itemBeltStep) % 1;
+
+      if (isDeathmatch || Boolean(state?.deathmatch)) {
+        isThrowingActive = false;
+        activeBoxGroup.visible = false;
+        carriedItemBadgeGroup.visible = false;
+        activeItemOnBeltGroup.visible = false;
+        impactRing.visible = false;
+        for (let t = 0; t < 4; t++) {
+          setCrateConveyorLightState(t, false);
+          setDoubleDoorOpen(doorShutters[t], 0);
+          const itemWp = getItemWaypoints(t);
+          setDoubleDoorOpen(itemDoorShutters[itemWp.exitShutterIdx], 0);
+          setDoubleDoorOpen(itemDoorShutters[itemWp.intakeShutterIdx], 0);
         }
-      }
-
+      } else {
       // 2. Advance 10-second frequency cycle timer
       cycleTimer += deltaTime;
 
@@ -2750,30 +2752,33 @@ export function createEnclosedFactoryBackground(
           ? FACTORY_POWERUP_TYPES[Math.floor(Math.random() * FACTORY_POWERUP_TYPES.length)]
           : null;
 
+        if (activeBeltItemChild) {
+          activeBeltItemChild.visible = false;
+          activeBeltItemChild = null;
+        }
+        if (activeBadgeItemChild) {
+          activeBadgeItemChild.visible = false;
+          activeBadgeItemChild = null;
+        }
+
         if (activeItemType !== null) {
-          // Re-populate item mesh on belt
-          while (activeItemOnBeltGroup.children.length > 0) {
-            activeItemOnBeltGroup.remove(activeItemOnBeltGroup.children[0]);
+          const pooledBelt = beltItemPool.get(activeItemType) ?? null;
+          if (pooledBelt) {
+            pooledBelt.visible = true;
+            activeBeltItemChild = pooledBelt;
           }
-          const itemMesh = createPowerUpMesh(activeItemType);
-          activeItemOnBeltGroup.add(itemMesh);
           activeItemOnBeltGroup.visible = true;
 
-          // Re-populate carried badge mesh on the crate
-          while (carriedItemBadgeGroup.children.length > 0) {
-            carriedItemBadgeGroup.remove(carriedItemBadgeGroup.children[0]);
+          const pooledBadge = badgeItemPool.get(activeItemType) ?? null;
+          if (pooledBadge) {
+            pooledBadge.visible = true;
+            activeBadgeItemChild = pooledBadge;
           }
-          const badgeMesh = createPowerUpMesh(activeItemType);
-          badgeMesh.scale.set(0.65, 0.65, 0.65);
-          carriedItemBadgeGroup.add(badgeMesh);
           carriedItemBadgeGroup.visible = false;
           currentCarriedItem = activeItemType;
         } else {
           activeItemType = null;
           activeItemOnBeltGroup.visible = false;
-          while (carriedItemBadgeGroup.children.length > 0) {
-            carriedItemBadgeGroup.remove(carriedItemBadgeGroup.children[0]);
-          }
           carriedItemBadgeGroup.visible = false;
           currentCarriedItem = null;
         }
@@ -3101,7 +3106,7 @@ export function createEnclosedFactoryBackground(
             // Register into game state grid so collision, bombs, and destruction work seamlessly
             if (state?.grid && state.grid[targetY] && state.grid[targetY][targetX]) {
               state.grid[targetY][targetX].type = 'soft_block';
-              state.grid[targetY][targetX].item = currentCarriedItem;
+              setGridCellItem(state, targetX, targetY, currentCarriedItem);
             }
             carriedItemBadgeGroup.visible = false;
           }
@@ -3118,9 +3123,11 @@ export function createEnclosedFactoryBackground(
           }
         }
       }
+      }
 
       // 4. Smooth kinematic interpolation & Frustum/Distance LOD matrix updates for all 4 robot arms
-      robotArms.forEach((robot, idx) => {
+      for (let idx = 0; idx < robotArms.length; idx++) {
+        const robot = robotArms[idx];
         const isThisRobotActive =
           isThrowingActive && getTrackWaypoints(activeTrack).robotIndex === idx;
 
@@ -3132,14 +3139,14 @@ export function createEnclosedFactoryBackground(
         if (!lodInfo.isVisible) {
           // Completely culled by camera frustum: hide mesh group & bypass matrix calculations!
           robot.group.visible = false;
-          return;
+          continue;
         }
 
         robot.group.visible = true;
 
         // Inactive distant arms (LOD 1): throttle joint lerp math to alternating frames for FPS gain
         if (!isThisRobotActive && lodInfo.isFar && factoryFrameCount % 2 !== 0) {
-          return;
+          continue;
         }
 
         if (!isThisRobotActive) {
@@ -3189,36 +3196,28 @@ export function createEnclosedFactoryBackground(
         robot.rightPincer.rotation.z = -robot.currentPose.clawPinch;
 
         // Immediately update active joint hierarchy matrix world for frame-perfect claw grip anchor sync
-        robot.turntable.updateMatrixWorld(true);
-      });
+        robot.turntable.updateMatrixWorld(false);
+      }
 
       // 5. Check if any dynamically landed blocks have been destroyed by bombs
       if (state?.destroyedBlocks && state.destroyedBlocks.length > 0) {
-        state.destroyedBlocks.forEach((db) => {
+        const dBlocks = state.destroyedBlocks;
+        for (let di = 0; di < dBlocks.length; di++) {
+          const db = dBlocks[di];
           const key = `${db.x},${db.y}`;
           const mesh = landedBlockMap.get(key);
           if (mesh) {
             landedBlocksGroup.remove(mesh);
             landedBlockMap.delete(key);
           }
-        });
+        }
       }
     },
     dispose: () => {
+      disposeObjectSafely(activeItemOnBeltGroup);
+      disposeObjectSafely(carriedItemBadgeGroup);
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
-      rollingBeltTexNorth.dispose();
-      rollingBeltTexSouth.dispose();
-      rollingBeltTexWest.dispose();
-      rollingBeltTexEast.dispose();
-      texItemShortPlusZ.dispose();
-      texItemShortMinusZ.dispose();
-      texItemShortPlusX.dispose();
-      texItemShortMinusX.dispose();
-      texItemLongPlusZ.dispose();
-      texItemLongMinusZ.dispose();
-      texItemLongPlusX.dispose();
-      texItemLongMinusX.dispose();
       factoryLight.dispose();
     },
   };

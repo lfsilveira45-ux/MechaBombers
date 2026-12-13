@@ -3,7 +3,7 @@
  * Re-exports decoupled engine modules so all external callers continue seamlessly.
  */
 export type { GameState } from './engine/types';
-export { getCols, getRows } from './engine/types';
+export { getCols, getRows, setGridCellItem, rebuildItemRegistry } from './engine/types';
 export { initializeGrid, initializeTestRoomGrid, initializePlayers, getSpiralOrder } from './engine/gridGenerator';
 export {
   tryPlaceBomb,

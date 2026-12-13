@@ -98,7 +98,7 @@ export const ControllerMappingModal: React.FC<ControllerMappingModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#0A1D3B]/65 backdrop-blur-xs flex items-center justify-center p-4 select-none">
+    <div className="fixed inset-0 z-50 bg-[#0A1D3B]/80 flex items-center justify-center p-4 select-none">
       <div className="mb-panel max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden">
         <div className="flex items-center justify-between p-4 sm:p-5 border-b-2 border-[#0F2B5B] bg-gradient-to-b from-[#FFFFFF] to-[#E2EEFF]">
           <div className="flex items-center gap-2.5">

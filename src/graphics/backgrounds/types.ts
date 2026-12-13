@@ -1,7 +1,15 @@
 import * as THREE from 'three';
 import type { GameState } from '../../game/logic';
+import type { GraphicsQualityPreset } from '../../game/types';
 import type { OccluderBox } from '../occlusionCuller';
 import type { BlackHoleLensingSource } from '../blackHoleLensingPass';
+
+export interface BackgroundBuildOptions {
+  graphicsPreset?: GraphicsQualityPreset;
+  shadowsEnabled?: boolean;
+  isMobile?: boolean;
+  isDeathmatch?: boolean;
+}
 
 export interface ArenaBackgroundController {
   group: THREE.Group;

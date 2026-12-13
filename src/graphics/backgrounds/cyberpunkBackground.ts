@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GameState } from '../../game/logic';
-import type { ArenaBackgroundController } from './types';
+import type { ArenaBackgroundController, BackgroundBuildOptions } from './types';
 import type { OccluderBox } from '../occlusionCuller';
 import { createNeoTokyoTrafficSystem } from './cyberpunkTraffic';
-
-const cyberTexCache = new Map<string, THREE.CanvasTexture>();
+import { mergeStaticGroupMeshes } from '../outlineUtils';
+import { createTexture, createLinearDataTexture } from './backgroundTextureUtils';
 
 function makeRng(seed: number): () => number {
   let s = seed >>> 0;
@@ -21,21 +21,11 @@ function getCachedTex(
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   key: string,
   srgb = true
-): THREE.CanvasTexture {
-  const existing = cyberTexCache.get(key);
-  if (existing) return existing;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  draw(ctx, w, h);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.needsUpdate = true;
-  cyberTexCache.set(key, tex);
-  return tex;
+): THREE.Texture {
+  const scopedKey = `cyber_${key}`;
+  return srgb
+    ? createTexture(w, h, draw, scopedKey)
+    : createLinearDataTexture(w, h, draw, scopedKey);
 }
 
 export function createNeoTokyoBackground(
@@ -43,8 +33,19 @@ export function createNeoTokyoBackground(
   cols: number,
   rows: number,
   centerX: number,
-  centerZ: number
+  centerZ: number,
+  options?: BackgroundBuildOptions
 ): ArenaBackgroundController {
+  const shadowsEnabled = options?.shadowsEnabled ?? true;
+  const isLowQuality = options?.graphicsPreset === 'performance' || Boolean(options?.isMobile);
+  const enableLiveJumbotron = options?.graphicsPreset !== 'performance';
+  const jumbotronIntervalSec = options?.isMobile
+    ? 0.2
+    : options?.graphicsPreset === 'ultra'
+    ? 0.083
+    : 0.14;
+  const rtW = options?.isMobile ? 256 : 384;
+  const rtH = options?.isMobile ? 188 : 280;
   // 1. PROCEDURAL ARCHITECTURAL TEXTURES (REAL CURTAIN-WALL GLASS, CLADDING & STOREFRONTS)
   const windowGridTex = getCachedTex(512, 512, (ctx, w, h) => {
     ctx.fillStyle = '#04070e';
@@ -548,14 +549,21 @@ export function createNeoTokyoBackground(
   const seSakuraLight = new THREE.PointLight(0x38bdf8, 86.0, 22, 1.36);
   seSakuraLight.position.set(cols + 7.4, 3.6, rows - 0.5);
 
-  const realLights: THREE.Light[] = [
-    westMagentaLight,
-    eastCyanLight,
-    northLeftPinkLight,
-    northRightCyanLight,
-    swSakuraLight,
-    seSakuraLight,
-  ];
+  const realLights: THREE.Light[] = isLowQuality
+    ? [
+        westMagentaLight,
+        eastCyanLight,
+        northLeftPinkLight,
+        northRightCyanLight,
+      ]
+    : [
+        westMagentaLight,
+        eastCyanLight,
+        northLeftPinkLight,
+        northRightCyanLight,
+        swSakuraLight,
+        seSakuraLight,
+      ];
   realLights.forEach((l) => {
     l.layers.set(1);
     group.add(l);
@@ -1342,7 +1350,8 @@ export function createNeoTokyoBackground(
 
   const buildMerged = (list: THREE.BufferGeometry[], mat: THREE.Material) => {
     if (list.length === 0) return;
-    if (list.length > 10) {
+    const splitThreshold = isLowQuality ? 48 : 24;
+    if (list.length > splitThreshold) {
       const quads: [THREE.BufferGeometry[], THREE.BufferGeometry[], THREE.BufferGeometry[], THREE.BufferGeometry[]] = [[], [], [], []];
       for (const g of list) {
         g.computeBoundingBox();
@@ -1397,17 +1406,19 @@ export function createNeoTokyoBackground(
   const rightW = 8.4;
   const rightH = 5.6;
 
-  const closeUpRenderTarget = new THREE.WebGLRenderTarget(384, 280, {
-    minFilter: THREE.LinearFilter,
-    magFilter: THREE.LinearFilter,
-    format: THREE.RGBAFormat,
-    type: THREE.UnsignedByteType,
-    colorSpace: THREE.SRGBColorSpace,
-    depthBuffer: true,
-    stencilBuffer: false,
-    generateMipmaps: false,
-  });
-  const closeUpCamera = new THREE.PerspectiveCamera(44, 384 / 280, 0.1, 11.5);
+  const closeUpRenderTarget = enableLiveJumbotron
+    ? new THREE.WebGLRenderTarget(rtW, rtH, {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        format: THREE.RGBAFormat,
+        type: THREE.UnsignedByteType,
+        colorSpace: THREE.SRGBColorSpace,
+        depthBuffer: true,
+        stencilBuffer: false,
+        generateMipmaps: false,
+      })
+    : null;
+  const closeUpCamera = new THREE.PerspectiveCamera(44, rtW / rtH, 0.1, 11.5);
 
   const buildFourSidedNeonFrame = (
     parent: THREE.Group,
@@ -1468,6 +1479,7 @@ export function createNeoTokyoBackground(
   leftScreenMesh.position.z = 0.12;
   leftJumbotronGroup.add(leftScreenMesh);
   jumbotronGeoms.push(leftScreenMesh.geometry);
+  mergeStaticGroupMeshes(leftJumbotronGroup, new Set([leftScreenMesh]), jumbotronGeoms);
   group.add(leftJumbotronGroup);
 
   // Right Jumbotron (mounted on East building facade overhanging outer East sidewalk)
@@ -1491,6 +1503,7 @@ export function createNeoTokyoBackground(
   rightScreenMesh.position.z = 0.12;
   rightJumbotronGroup.add(rightScreenMesh);
   jumbotronGeoms.push(rightScreenMesh.geometry);
+  mergeStaticGroupMeshes(rightJumbotronGroup, new Set([rightScreenMesh]), jumbotronGeoms);
   group.add(rightJumbotronGroup);
 
   group.updateMatrixWorld(true);
@@ -1514,6 +1527,15 @@ export function createNeoTokyoBackground(
     sidewalkY: -1.86,
   });
   group.add(trafficSystem.group);
+
+  if (!shadowsEnabled) {
+    group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh || (obj as THREE.InstancedMesh).isInstancedMesh) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      }
+    });
+  }
 
   // 11. LIVE SURVEILLANCE CAMERA & TELEMETRY HUD CONTROLLERS
   let currentCamPlayerId = -1;
@@ -1569,6 +1591,21 @@ export function createNeoTokyoBackground(
     closeUpCamera.up.set(0, 1, 0);
     closeUpCamera.lookAt(targetPlayer.x, 0.45, targetPlayer.y);
   };
+
+  const rjIconSprites = new Map<string, HTMLCanvasElement>();
+  for (const sym of ['💣', '🔥', '⚡', '🥊', '❤️']) {
+    const ic = document.createElement('canvas');
+    ic.width = 48;
+    ic.height = 48;
+    const ictx = ic.getContext('2d');
+    if (ictx) {
+      ictx.font = '36px sans-serif';
+      ictx.textAlign = 'center';
+      ictx.textBaseline = 'middle';
+      ictx.fillText(sym, 24, 26);
+    }
+    rjIconSprites.set(sym, ic);
+  }
 
   const updateItemTelemetry = (time: number, state?: GameState | null, force = false) => {
     if (!force && time - lastItemUpdate < 0.25) return;
@@ -1642,7 +1679,8 @@ export function createNeoTokyoBackground(
       ['GLOVES', glove, '🥊', '#ff1493'],
       ['SPECIAL', special, '❤️', '#c084fc'],
     ];
-    cards.forEach(([name, count, icon, color], i) => {
+    for (let i = 0; i < cards.length; i++) {
+      const [name, count, icon, color] = cards[i];
       const cx = 16 + i * 98;
       rjCtx.fillStyle = '#070514';
       rjCtx.fillRect(cx, 130, 90, 180);
@@ -1655,15 +1693,20 @@ export function createNeoTokyoBackground(
       rjCtx.font = 'bold 11px monospace';
       rjCtx.textAlign = 'center';
       rjCtx.fillText(name, cx + 45, 146);
-      rjCtx.font = '36px sans-serif';
-      rjCtx.fillText(icon, cx + 45, 200);
+      const sprite = rjIconSprites.get(icon);
+      if (sprite) {
+        rjCtx.drawImage(sprite, cx + 21, 166);
+      } else {
+        rjCtx.font = '36px sans-serif';
+        rjCtx.fillText(icon, cx + 45, 200);
+      }
       rjCtx.fillStyle = count > 0 ? '#ffffff' : '#64748b';
       rjCtx.font = 'bold 28px monospace';
       rjCtx.fillText(`${count}`, cx + 45, 245);
       rjCtx.fillStyle = count > 0 ? color : '#475569';
       rjCtx.font = 'bold 11px monospace';
       rjCtx.fillText(count > 0 ? 'AVAILABLE' : 'DEPLETED', cx + 45, 270);
-    });
+    }
 
     rjCtx.fillStyle = '#050312';
     rjCtx.fillRect(16, 318, w - 32, 54);
@@ -1688,10 +1731,11 @@ export function createNeoTokyoBackground(
 
   updateItemTelemetry(0, null, true);
 
+  const northOccluderHalfW = Math.max(16, northOffsetX + northFrontW1 * 0.5 + 0.5);
   const occluders: OccluderBox[] = [
     { minX: westTowerX - 2.9, minY: -2.0, minZ: -10, maxX: westTowerX + 2.9, maxY: 16, maxZ: rows + 6 },
     { minX: eastTowerX - 2.9, minY: -2.0, minZ: -10, maxX: eastTowerX + 2.9, maxY: 16, maxZ: rows + 6 },
-    { minX: centerX - 16, minY: -2.0, minZ: northFrontZ - 2.8, maxX: centerX + 16, maxY: 14, maxZ: northFrontZ + 2.8 },
+    { minX: centerX - northOccluderHalfW, minY: -2.0, minZ: northFrontZ - 2.8, maxX: centerX + northOccluderHalfW, maxY: 14, maxZ: northFrontZ + 2.8 },
   ];
 
   return {
@@ -1699,13 +1743,16 @@ export function createNeoTokyoBackground(
     occluders,
     update: (deltaTime: number, time: number, state?: GameState | null) => {
       trafficSystem.update(deltaTime, time);
-      updateCameraTarget(time, state);
+      if (enableLiveJumbotron) {
+        updateCameraTarget(time, state);
+      }
       updateItemTelemetry(time, state);
     },
     preRender: (renderer: THREE.WebGLRenderer, scene: THREE.Scene, state?: GameState | null, time?: number) => {
+      if (!enableLiveJumbotron || !closeUpRenderTarget) return;
       if (typeof document !== 'undefined' && document.hidden) return;
       const curTime = time || performance.now() * 0.001;
-      if (curTime - lastCamRenderTime < 0.083) return;
+      if (curTime - lastCamRenderTime < jumbotronIntervalSec) return;
       lastCamRenderTime = curTime;
       if (leftScreenMat.map !== closeUpRenderTarget.texture) {
         leftScreenMat.map = closeUpRenderTarget.texture;
@@ -1725,7 +1772,7 @@ export function createNeoTokyoBackground(
       trafficSystem.dispose();
       leftStandbyTex.dispose();
       rightJumbotronTex.dispose();
-      closeUpRenderTarget.dispose();
+      closeUpRenderTarget?.dispose();
       [
         cyberSteelMat,
         darkIronMat,

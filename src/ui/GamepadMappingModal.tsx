@@ -13,6 +13,7 @@ import {
   RemappableGamepadAction,
 } from '../game/inputManager';
 import { sound } from '../audio/soundEngine';
+import { appResourceManager } from '../graphics/appResourceManager';
 import {
   Gamepad2,
   X,
@@ -196,6 +197,11 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
   const prevPollButtonsRef = useRef<boolean[]>([]);
   const listeningInitializedRef = useRef<boolean>(false);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    return appResourceManager.acquireBlockingModal();
+  }, [isOpen]);
+
   // Lock spatial UI nav and Back/Select/Esc while mapping a button
   useEffect(() => {
     inputManager.setRemappingListening(listeningFor !== null);
@@ -301,19 +307,19 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#0A1D3B]/65 backdrop-blur-xs select-none">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#0A1D3B]/80 dark:bg-black/80 select-none">
       <div className="mb-panel relative w-full max-w-4xl max-h-[92vh] overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 bg-gradient-to-b from-[#FFFFFF] to-[#E2EEFF] border-b-2 border-[#0F2B5B]">
+        <div className="flex items-center justify-between p-4 bg-gradient-to-b from-[#FFFFFF] to-[#E2EEFF] dark:from-[#16223b] dark:to-[#0d1628] border-b-2 border-[#0F2B5B] dark:border-[#254885]">
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-xl bg-[#FEF08A] text-[#0A1D3B] border-2 border-[#0F2B5B]">
               <Gamepad2 className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-ui font-black text-sm sm:text-base text-[#0A1D3B] uppercase">
+              <h2 className="font-ui font-black text-sm sm:text-base text-[#0A1D3B] dark:text-slate-100 uppercase">
                 {isPt ? 'CONTROLES BLUETOOTH & MAPEAMENTO' : 'BLUETOOTH GAMEPAD SETUP'}
               </h2>
-              <p className="text-xs text-[#475569] mt-0.5">
+              <p className="text-xs text-[#475569] dark:text-slate-400 mt-0.5">
                 {isPt
                   ? 'Detecção automática por ordem de conexão + mapeamento botão por botão (P1–P6)'
                   : 'Auto connection-order detection + button-by-button remapping (P1–P6)'}
@@ -331,11 +337,11 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-4 sm:p-5 overflow-y-auto divide-y divide-[#CBD5E1] flex-1 bg-white">
+        <div className="p-4 sm:p-5 overflow-y-auto divide-y divide-[#CBD5E1] dark:divide-slate-700/80 flex-1 bg-white dark:bg-[#0f172a]">
           {/* Section 1: Connected Controllers */}
           <div className="pb-4">
             <div className="flex flex-wrap items-center justify-between mb-3 gap-2">
-              <span className="font-ui font-black text-xs text-[#0A1D3B] flex items-center gap-2 uppercase">
+              <span className="font-ui font-black text-xs text-[#0A1D3B] dark:text-slate-100 flex items-center gap-2 uppercase">
                 <RefreshCw className="w-3.5 h-3.5 text-[#1668F0]" />
                 {isPt ? 'CONTROLES DETECTADOS (ORDEM DE CONEXÃO):' : 'DETECTED GAMEPADS (CONNECTION ORDER):'}
               </span>
@@ -348,7 +354,7 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
                 >
                   {isPt ? 'Auto-Atribuir P1–P6' : 'Auto-Assign P1–P6'}
                 </button>
-                <span className="text-xs font-accent tabular-nums font-bold text-[#14532D] bg-[#DCFCE7] px-2.5 py-0.5 rounded-lg border border-[#15803D]">
+                <span className="text-xs font-accent tabular-nums font-bold text-[#14532D] dark:text-emerald-300 bg-[#DCFCE7] dark:bg-emerald-950/70 px-2.5 py-0.5 rounded-lg border border-[#15803D] dark:border-emerald-700">
                   {connectedPads.length}{' '}
                   {connectedPads.length === 1
                     ? isPt ? 'Conectado' : 'Connected'
@@ -358,15 +364,15 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
             </div>
 
             {connectedPads.length === 0 ? (
-              <div className="p-3.5 rounded-xl bg-[#FEF9C3] border-2 border-[#0F2B5B] text-[#0A1D3B] text-xs flex items-start gap-3">
-                <HelpCircle className="w-5 h-5 text-[#B45309] shrink-0 mt-0.5" />
+              <div className="p-3.5 rounded-xl bg-[#FEF9C3] dark:bg-amber-950/35 border-2 border-[#0F2B5B] dark:border-amber-700/60 text-[#0A1D3B] dark:text-slate-100 text-xs flex items-start gap-3">
+                <HelpCircle className="w-5 h-5 text-[#B45309] dark:text-amber-400 shrink-0 mt-0.5" />
                 <div>
                   <p className="font-bold mb-1">
                     {isPt
                       ? 'Nenhum controle Bluetooth/USB detectado no momento.'
                       : 'No Bluetooth/USB controllers detected yet.'}
                   </p>
-                  <p className="text-[#475569]">
+                  <p className="text-[#475569] dark:text-slate-300">
                     {isPt
                       ? '1. Pareie o controle no Bluetooth (Xbox, DualSense/PS, Switch Pro, 8BitDo).'
                       : '1. Pair your controller via Bluetooth (Xbox, PlayStation, Switch Pro, 8BitDo).'}
@@ -391,7 +397,7 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
                     className={`p-2.5 rounded-xl text-left flex items-center justify-between transition-all cursor-pointer ${
                       selectedPadIndex === pad.index
                         ? 'mb-btn-gold'
-                        : 'bg-[#EFF6FF] border-2 border-[#93C5FD] text-[#0A1D3B] hover:border-[#0F2B5B]'
+                        : 'bg-[#EFF6FF] dark:bg-[#172542] border-2 border-[#93C5FD] dark:border-[#2c4e8a] text-[#0A1D3B] dark:text-slate-100 hover:border-[#0F2B5B] dark:hover:border-sky-400'
                     }`}
                   >
                     <div className="flex items-center gap-2 truncate">
@@ -415,7 +421,7 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
           {/* Section 2: Button-by-Button Remapping + Live Test */}
           <div className="py-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-ui font-black text-xs text-[#1668F0] flex items-center gap-2 uppercase">
+              <span className="font-ui font-black text-xs text-[#1668F0] dark:text-sky-400 flex items-center gap-2 uppercase">
                 <Sliders className="w-3.5 h-3.5" />
                 {isPt
                   ? `MAPEAMENTO BOTÃO POR BOTÃO — CONTROLE #${selectedPadIndex + 1}`
@@ -444,7 +450,7 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
             </div>
 
             {listeningFor && (
-              <div className="p-3 rounded-xl bg-[#FEF08A] border-2 border-[#0F2B5B] text-[#0A1D3B] text-xs font-ui font-black flex items-center justify-between gap-2 animate-pulse">
+              <div className="p-3 rounded-xl bg-[#FEF08A] border-2 border-[#0F2B5B] ring-2 ring-[#F59E0B] text-[#0A1D3B] text-xs font-ui font-black flex items-center justify-between gap-2">
                 <span>
                   {isPt
                     ? `AGUARDANDO BOTÃO PARA: "${ACTION_FIELDS.find((f) => f.key === listeningFor)?.labelPt}" (Navegação de menu bloqueada até mapear)`
@@ -454,7 +460,7 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
             )}
 
             {connectedPads.length > 0 && pressedButtonsLive.length > 0 && (
-              <div className="p-2.5 rounded-xl bg-[#EAF2FF] border-2 border-[#93C5FD]">
+              <div className="p-2.5 rounded-xl bg-[#EAF2FF] dark:bg-[#132242] border-2 border-[#93C5FD] dark:border-[#2c4e8a]">
                 <div className="flex flex-wrap gap-1">
                   {pressedButtonsLive.map((isPressed, idx) => (
                     <div
@@ -462,7 +468,7 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
                       className={`px-2 py-0.5 rounded-md text-[10px] font-accent font-bold transition-all tabular-nums ${
                         isPressed
                           ? 'bg-[#FACC15] text-[#0A1D3B] border-2 border-[#0F2B5B] scale-105'
-                          : 'bg-white text-[#475569] border border-[#CBD5E1]'
+                          : 'bg-white dark:bg-[#172542] text-[#475569] dark:text-slate-300 border border-[#CBD5E1] dark:border-slate-700'
                       }`}
                     >
                       B{idx}
@@ -482,18 +488,18 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
                     key={field.key}
                     className={`p-2.5 rounded-xl border-2 flex items-center justify-between gap-2 transition-all ${
                       isListeningThis
-                        ? 'bg-[#FEF9C3] border-[#F59E0B] shadow-md'
-                        : 'bg-[#F8FBFF] border-[#CBD5E1]'
+                        ? 'bg-[#FEF9C3] dark:bg-amber-950/50 border-[#F59E0B] shadow-md'
+                        : 'bg-[#F8FBFF] dark:bg-[#131e36] border-[#CBD5E1] dark:border-[#2c4e8a]'
                     }`}
                   >
                     <div className="min-w-0">
-                      <div className="text-[#0A1D3B] font-ui font-black text-[11px] flex items-center gap-1.5 truncate">
+                      <div className="text-[#0A1D3B] dark:text-slate-100 font-ui font-black text-[11px] flex items-center gap-1.5 truncate">
                         {field.icon}
                         <span className="truncate">{isPt ? field.labelPt : field.labelEn}</span>
                       </div>
-                      <div className="text-[10px] text-[#475569] font-semibold">
+                      <div className="text-[10px] text-[#475569] dark:text-slate-400 font-semibold">
                         {isPt ? field.hintPt : field.hintEn} ·{' '}
-                        <span className="text-[#0F2B5B] font-bold">B{mappedBtnIdx}</span>
+                        <span className="text-[#0F2B5B] dark:text-sky-300 font-bold">B{mappedBtnIdx}</span>
                       </div>
                     </div>
 
@@ -519,7 +525,7 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
 
           {/* Section 3: Player 1 to 6 Input Device Assignment */}
           <div className="pt-4">
-            <div className="font-ui font-black text-xs text-[#0A1D3B] flex items-center gap-2 mb-3 uppercase">
+            <div className="font-ui font-black text-xs text-[#0A1D3B] dark:text-slate-100 flex items-center gap-2 mb-3 uppercase">
               <Gamepad2 className="w-4 h-4 text-[#F59E0B]" />
               {isPt ? 'ATRIBUIÇÃO AOS 6 JOGADORES:' : 'ASSIGN DEVICES TO ALL 6 PLAYERS:'}
             </div>
@@ -531,13 +537,13 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
                 return (
                   <div
                     key={pId}
-                    className="p-2 rounded-xl bg-[#EAF2FF] border-2 border-[#93C5FD] flex flex-col gap-1.5"
+                    className="p-2 rounded-xl bg-[#EAF2FF] dark:bg-[#132242] border-2 border-[#93C5FD] dark:border-[#2c4e8a] flex flex-col gap-1.5"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-ui font-black text-xs text-[#0A1D3B]">
+                      <span className="font-ui font-black text-xs text-[#0A1D3B] dark:text-slate-100">
                         {isPt ? `JOG ${pId}` : `P${pId}`}
                       </span>
-                      <span className="text-[10px] text-[#1668F0] font-accent font-bold">
+                      <span className="text-[10px] text-[#1668F0] dark:text-sky-400 font-accent font-bold">
                         {pId === 1
                           ? 'Top-L'
                           : pId === 2
@@ -559,7 +565,7 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
                         sound.playMenuSelect();
                         onUpdatePlayerDevice(pId, e.target.value as InputDevice);
                       }}
-                      className="w-full bg-white text-[11px] font-ui font-bold text-[#0A1D3B] border-2 border-[#0F2B5B] rounded-lg px-1.5 py-1 focus:outline-none cursor-pointer"
+                      className="w-full bg-white dark:bg-[#172542] text-[11px] font-ui font-bold text-[#0A1D3B] dark:text-slate-100 border-2 border-[#0F2B5B] dark:border-[#335596] rounded-lg px-1.5 py-1 focus:outline-none cursor-pointer"
                     >
                       <option value="cpu">🤖 CPU (Bot)</option>
                       <option value="keyboard_1">⌨ Teclado 1</option>
@@ -581,7 +587,7 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-3.5 bg-gradient-to-b from-[#F1F6FF] to-[#DFECFF] border-t-2 border-[#0F2B5B] flex justify-end">
+        <div className="p-3.5 bg-gradient-to-b from-[#F1F6FF] to-[#DFECFF] dark:from-[#131e36] dark:to-[#0c1426] border-t-2 border-[#0F2B5B] dark:border-[#254885] flex justify-end">
           <button
             type="button"
             disabled={listeningFor !== null}

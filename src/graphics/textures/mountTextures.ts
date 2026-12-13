@@ -902,3 +902,784 @@ export function getMountNormalTexture(mountType: string): THREE.CanvasTexture {
     }
   });
 }
+
+/**
+ * 15. AOBA Biomechanical Raptor 3-Leaf Emblem Decal Texture
+ * Matches the electric-blue triple-leaf crest on AOBA's white ceramic thigh plates.
+ */
+export function getAobaLeafEmblemTexture(): THREE.CanvasTexture {
+  return createCachedTexture('mount_aoba_leaf_emblem_v2', 256, 256, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+
+    const drawLeaf = (
+      baseX: number,
+      baseY: number,
+      tipX: number,
+      tipY: number,
+      width: number,
+      c1Offset: number,
+      c2Offset: number
+    ) => {
+      const dx = tipX - baseX;
+      const dy = tipY - baseY;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+
+      const grad = ctx.createLinearGradient(baseX, baseY, tipX, tipY);
+      grad.addColorStop(0, '#08328c');
+      grad.addColorStop(0.55, '#0f52d6');
+      grad.addColorStop(1, '#1d8cf8');
+
+      ctx.beginPath();
+      ctx.moveTo(baseX, baseY);
+      ctx.quadraticCurveTo(
+        baseX + dx * 0.42 + nx * (width + c1Offset),
+        baseY + dy * 0.42 + ny * (width + c1Offset),
+        tipX,
+        tipY
+      );
+      ctx.quadraticCurveTo(
+        baseX + dx * 0.42 - nx * (width - c2Offset),
+        baseY + dy * 0.42 - ny * (width - c2Offset),
+        baseX,
+        baseY
+      );
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.strokeStyle = '#06205c';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+
+      // Subtle central vein notch
+      ctx.strokeStyle = '#60d0ff';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(baseX + dx * 0.14, baseY + dy * 0.14);
+      ctx.lineTo(baseX + dx * 0.68, baseY + dy * 0.68);
+      ctx.stroke();
+    };
+
+    // Central main upright blade-leaf
+    drawLeaf(w * 0.50, h * 0.85, w * 0.50, h * 0.10, 30, 0, 0);
+    // Left angled leaf
+    drawLeaf(w * 0.47, h * 0.78, w * 0.17, h * 0.34, 22, 6, -4);
+    // Right angled leaf
+    drawLeaf(w * 0.53, h * 0.78, w * 0.83, h * 0.34, 22, -4, 6);
+
+    // Tapered stem base
+    ctx.beginPath();
+    ctx.moveTo(w * 0.45, h * 0.78);
+    ctx.lineTo(w * 0.50, h * 0.94);
+    ctx.lineTo(w * 0.55, h * 0.78);
+    ctx.closePath();
+    ctx.fillStyle = '#08328c';
+    ctx.fill();
+  });
+}
+
+/**
+ * 16. PAKUPAKU Armored Turtle Hex-Shell Emblem Decal Texture
+ * Glowing lime-green hexagonal scute emblem embedded in Pakupaku's headrest medallion.
+ */
+export function getPakupakuShellEmblemTexture(): THREE.CanvasTexture {
+  return createCachedTexture('mount_pakupaku_shell_emblem_v1', 256, 256, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+
+    // Dark recessed circular disc background
+    ctx.beginPath();
+    ctx.arc(cx, cy, w * 0.44, 0, Math.PI * 2);
+    ctx.fillStyle = '#091512';
+    ctx.fill();
+
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#65f522';
+    ctx.stroke();
+
+    const drawHex = (hx: number, hy: number, r: number, fill: string) => {
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 - Math.PI / 2;
+        const px = hx + Math.cos(a) * r;
+        const py = hy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+    };
+
+    // Central glowing lime scute hexagon
+    drawHex(cx, cy, 34, '#76ff03');
+
+    // Surrounding 6 smaller lime-green armor scutes
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 - Math.PI / 6;
+      const sx = cx + Math.cos(a) * 62;
+      const sy = cy + Math.sin(a) * 62;
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const ka = (k / 6) * Math.PI * 2 - Math.PI / 2;
+        const px = sx + Math.cos(ka) * 20;
+        const py = sy + Math.sin(ka) * 20;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = '#48e016';
+      ctx.fill();
+    }
+  });
+}
+
+/**
+ * 17. MOGUMOGU Mole Flank Mountain-Crag Emblem Decal Texture
+ * Crisp dark-charcoal geometric fractured peak emblem printed on Mogumogu's white side flank armor shields.
+ */
+export function getMogumoguEmblemTexture(): THREE.CanvasTexture {
+  return createCachedTexture('mount_mogumogu_emblem_v2', 256, 256, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.fillStyle = '#11141c';
+
+    // Main central jagged mountain peak
+    ctx.beginPath();
+    ctx.moveTo(w * 0.12, h * 0.80);
+    ctx.lineTo(w * 0.44, h * 0.18);
+    ctx.lineTo(w * 0.54, h * 0.38);
+    ctx.lineTo(w * 0.66, h * 0.28);
+    ctx.lineTo(w * 0.90, h * 0.80);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#05070a';
+    ctx.stroke();
+
+    // Diagonal rock-fracture lightning slash across the peaks (transparent cutout)
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.28, h * 0.78);
+    ctx.lineTo(w * 0.56, h * 0.44);
+    ctx.lineTo(w * 0.47, h * 0.44);
+    ctx.lineTo(w * 0.64, h * 0.22);
+    ctx.lineTo(w * 0.71, h * 0.27);
+    ctx.lineTo(w * 0.55, h * 0.50);
+    ctx.lineTo(w * 0.65, h * 0.50);
+    ctx.lineTo(w * 0.36, h * 0.81);
+    ctx.closePath();
+    ctx.fill();
+
+    // Secondary horizontal base crag notch
+    ctx.beginPath();
+    ctx.moveTo(w * 0.43, h * 0.69);
+    ctx.lineTo(w * 0.76, h * 0.58);
+    ctx.lineTo(w * 0.80, h * 0.64);
+    ctx.lineTo(w * 0.46, h * 0.75);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalCompositeOperation = 'source-over';
+  });
+}
+
+/**
+ * 18. BAZOOKA Mechanical Toad Headrest Frog-Face Emblem Texture
+ * Crisp glowing neon-magenta frog silhouette icon mounted on Bazooka's seat headrest panel.
+ */
+export function getBazookaEmblemTexture(): THREE.CanvasTexture {
+  return createCachedTexture('mount_bazooka_frog_emblem_v1', 256, 256, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+
+    // Subtle dark backing pad
+    ctx.fillStyle = '#0d0914';
+    ctx.fillRect(0, 0, w, h);
+
+    const cx = w * 0.5;
+    const cy = h * 0.56;
+
+    // Soft outer magenta aura glow
+    const glow = ctx.createRadialGradient(cx, cy - 8, 12, cx, cy, w * 0.45);
+    glow.addColorStop(0, 'rgba(232, 121, 249, 0.36)');
+    glow.addColorStop(0.65, 'rgba(192, 38, 211, 0.14)');
+    glow.addColorStop(1, 'rgba(192, 38, 211, 0.0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+
+    // Frog head silhouette path (broad lower cheeks + two bulging upper eye domes)
+    ctx.beginPath();
+    ctx.moveTo(cx - 80, cy + 8);
+    ctx.bezierCurveTo(cx - 88, cy + 44, cx - 50, cy + 56, cx, cy + 56);
+    ctx.bezierCurveTo(cx + 50, cy + 56, cx + 88, cy + 44, cx + 80, cy + 8);
+    ctx.bezierCurveTo(cx + 76, cy - 12, cx + 64, cy - 22, cx + 62, cy - 28);
+    ctx.arc(cx + 42, cy - 34, 24, 0.25, Math.PI * 1.15, true);
+    ctx.quadraticCurveTo(cx, cy - 26, cx - 22, cy - 42);
+    ctx.arc(cx - 42, cy - 34, 24, -0.15, Math.PI * 0.78, true);
+    ctx.bezierCurveTo(cx - 64, cy - 22, cx - 76, cy - 12, cx - 80, cy + 8);
+    ctx.closePath();
+
+    ctx.fillStyle = 'rgba(88, 28, 135, 0.45)';
+    ctx.fill();
+
+    ctx.lineWidth = 11;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#e879f9';
+    ctx.stroke();
+
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#fdf4ff';
+    ctx.stroke();
+
+    // Two glowing eye pupils inside the frog icon
+    for (const sx of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(cx + sx * 42, cy - 34, 8.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#f5d0fe';
+      ctx.fill();
+    }
+
+    // Wide smiling toad mouth arc
+    ctx.beginPath();
+    ctx.moveTo(cx - 42, cy + 16);
+    ctx.quadraticCurveTo(cx, cy + 32, cx + 42, cy + 16);
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = '#f0abfc';
+    ctx.stroke();
+  });
+}
+
+/**
+ * 19. SOLLEON Solar Lion Headrest Sun Emblem Decal Texture
+ * Crisp glowing 8-pointed solar sunburst icon mounted on Solleon's dark headrest panel.
+ */
+export function getSolleonEmblemTexture(): THREE.CanvasTexture {
+  return createCachedTexture('mount_solleon_solar_emblem_v1', 256, 256, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+
+    // Dark recessed steel backing
+    ctx.fillStyle = '#0c1018';
+    ctx.fillRect(0, 0, w, h);
+
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+
+    // Warm golden solar aura
+    const glow = ctx.createRadialGradient(cx, cy, 14, cx, cy, w * 0.46);
+    glow.addColorStop(0, 'rgba(253, 224, 71, 0.42)');
+    glow.addColorStop(0.55, 'rgba(245, 158, 11, 0.16)');
+    glow.addColorStop(1, 'rgba(245, 158, 11, 0.0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+
+    // 8 sharp radiating solar flame rays around the inner gap ring
+    const rays = 8;
+    for (let i = 0; i < rays; i++) {
+      const a = (i / rays) * Math.PI * 2 - Math.PI / 2;
+      const tipX = cx + Math.cos(a) * 86;
+      const tipY = cy + Math.sin(a) * 86;
+      const leftA = a - 0.19;
+      const rightA = a + 0.19;
+
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(leftA) * 50, cy + Math.sin(leftA) * 50);
+      ctx.lineTo(tipX, tipY);
+      ctx.lineTo(cx + Math.cos(rightA) * 50, cy + Math.sin(rightA) * 50);
+      ctx.closePath();
+
+      const rayGrad = ctx.createLinearGradient(
+        cx + Math.cos(a) * 48,
+        cy + Math.sin(a) * 48,
+        tipX,
+        tipY
+      );
+      rayGrad.addColorStop(0, '#f59e0b');
+      rayGrad.addColorStop(1, '#fef08a');
+      ctx.fillStyle = rayGrad;
+      ctx.fill();
+    }
+
+    // Crisp dark separation halo between sun disc & outer rays
+    ctx.beginPath();
+    ctx.arc(cx, cy, 43, 0, Math.PI * 2);
+    ctx.fillStyle = '#0c1018';
+    ctx.fill();
+
+    // Glowing inner golden-yellow sun core orb
+    const coreGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 34);
+    coreGrad.addColorStop(0, '#fef9c3');
+    coreGrad.addColorStop(0.55, '#fde047');
+    coreGrad.addColorStop(1, '#f59e0b');
+    ctx.beginPath();
+    ctx.arc(cx, cy, 33, 0, Math.PI * 2);
+    ctx.fillStyle = coreGrad;
+    ctx.fill();
+  });
+}
+
+/**
+ * 20. BOREALIS Frost Dragon 6-Branch Geometric Snowflake Emblem Texture
+ * Crisp glowing icy-cyan snowflake emblem for Borealis's seat headrest panel & chest Glacial Core.
+ */
+export function getBorealisSnowflakeEmblemTexture(): THREE.CanvasTexture {
+  return createCachedTexture('mount_borealis_snowflake_v1', 256, 256, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+
+    // Deep icy-navy backing pad
+    ctx.fillStyle = '#07152f';
+    ctx.fillRect(0, 0, w, h);
+
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+
+    // Radiant cyan-blue frost aura
+    const aura = ctx.createRadialGradient(cx, cy, 10, cx, cy, w * 0.46);
+    aura.addColorStop(0, 'rgba(121, 233, 255, 0.52)');
+    aura.addColorStop(0.5, 'rgba(0, 223, 255, 0.22)');
+    aura.addColorStop(1, 'rgba(0, 140, 229, 0.0)');
+    ctx.fillStyle = aura;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const drawSnowflakePass = (strokeColor: string, mainWidth: number, branchWidth: number) => {
+      ctx.strokeStyle = strokeColor;
+      for (let i = 0; i < 6; i++) {
+        ctx.save();
+        ctx.rotate((i * Math.PI) / 3);
+
+        // Main radial crystal spine
+        ctx.lineWidth = mainWidth;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -86);
+        ctx.stroke();
+
+        // Outer V-chevron
+        ctx.lineWidth = branchWidth;
+        ctx.beginPath();
+        ctx.moveTo(-22, -70);
+        ctx.lineTo(0, -50);
+        ctx.lineTo(22, -70);
+        ctx.stroke();
+
+        // Mid V-chevron
+        ctx.beginPath();
+        ctx.moveTo(-16, -46);
+        ctx.lineTo(0, -28);
+        ctx.lineTo(16, -46);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      // Inner hexagonal crystal ring
+      ctx.lineWidth = branchWidth;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3 - Math.PI / 2;
+        const px = Math.cos(a) * 20;
+        const py = Math.sin(a) * 20;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    };
+
+    // Outer cyan glow pass + crisp ice-white core pass
+    drawSnowflakePass('#00dfff', 14, 10);
+    drawSnowflakePass('#e9ffff', 6.5, 4.5);
+
+    // Bright center hexagonal/circular core jewel
+    ctx.beginPath();
+    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+
+    ctx.restore();
+  });
+}
+
+/**
+ * 21. BOREALIS Glacial Dragon Translucent Wing Membrane Texture
+ * Luminous icy-blue gradient with crystalline fracture veins and frosted edge highlights.
+ */
+export function getBorealisWingMembraneTexture(): THREE.CanvasTexture {
+  return createCachedTexture('mount_borealis_wing_v2', 512, 512, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+
+    // Rich glacial blue-to-cyan gradient (deep sapphire near ribs, vibrant icy cyan toward scalloped tips)
+    const grad = ctx.createLinearGradient(0, 0, w * 0.95, h * 0.92);
+    grad.addColorStop(0.0, '#073c8a');
+    grad.addColorStop(0.32, '#0a70cf');
+    grad.addColorStop(0.68, '#00b4f5');
+    grad.addColorStop(1.0, '#5ce6ff');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Radial cyan energy blooms along rib channels
+    const bloomCoords = [
+      [w * 0.25, h * 0.22, w * 0.45],
+      [w * 0.65, h * 0.48, w * 0.42],
+      [w * 0.42, h * 0.78, w * 0.36],
+    ];
+    for (const [bx, by, br] of bloomCoords) {
+      const rg = ctx.createRadialGradient(bx, by, 10, bx, by, br);
+      rg.addColorStop(0, 'rgba(121, 233, 255, 0.44)');
+      rg.addColorStop(0.6, 'rgba(0, 196, 255, 0.20)');
+      rg.addColorStop(1, 'rgba(0, 110, 210, 0.0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // Crisp crystalline ice fracture veins across membrane
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const veins: Array<Array<[number, number]>> = [
+      [[0.08, 0.12], [0.22, 0.18], [0.38, 0.15], [0.56, 0.26], [0.76, 0.21], [0.92, 0.30]],
+      [[0.12, 0.26], [0.29, 0.34], [0.47, 0.30], [0.64, 0.42], [0.85, 0.47]],
+      [[0.18, 0.42], [0.35, 0.50], [0.52, 0.46], [0.70, 0.60], [0.88, 0.68]],
+      [[0.14, 0.58], [0.28, 0.67], [0.45, 0.63], [0.62, 0.77], [0.78, 0.86]],
+      [[0.10, 0.74], [0.24, 0.82], [0.40, 0.79], [0.55, 0.90]],
+      [[0.22, 0.18], [0.29, 0.34], [0.35, 0.50], [0.28, 0.67], [0.24, 0.82]],
+      [[0.47, 0.30], [0.52, 0.46], [0.45, 0.63], [0.40, 0.79]],
+      [[0.56, 0.26], [0.64, 0.42], [0.70, 0.60], [0.62, 0.77]],
+      [[0.76, 0.21], [0.72, 0.36], [0.85, 0.47], [0.80, 0.62]],
+    ];
+
+    for (const poly of veins) {
+      ctx.beginPath();
+      poly.forEach(([px, py], idx) => {
+        if (idx === 0) ctx.moveTo(px * w, py * h);
+        else ctx.lineTo(px * w, py * h);
+      });
+      ctx.lineWidth = 4.5;
+      ctx.strokeStyle = 'rgba(100, 225, 255, 0.52)';
+      ctx.stroke();
+
+      ctx.lineWidth = 1.9;
+      ctx.strokeStyle = 'rgba(224, 252, 255, 0.88)';
+      ctx.stroke();
+    }
+
+    // Subtle frosted rim highlight near U/V = 1 scalloped edge region
+    const edgeRim = ctx.createLinearGradient(0, h * 0.70, 0, h);
+    edgeRim.addColorStop(0, 'rgba(180, 248, 255, 0.0)');
+    edgeRim.addColorStop(1, 'rgba(220, 252, 255, 0.44)');
+    ctx.fillStyle = edgeRim;
+    ctx.fillRect(0, h * 0.70, w, h * 0.30);
+  });
+}
+
+/**
+ * 22. UMBRA Shadow Panther Glowing Neon Feline Head Emblem Texture
+ * Crisp glowing violet-magenta angular panther silhouette matching the reference backrest emblem.
+ */
+export function getUmbraPantherEmblemTexture(): THREE.CanvasTexture {
+  return createCachedTexture('mount_umbra_panther_emblem_v1', 256, 256, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+
+    // Deep obsidian-graphite headrest backing
+    ctx.fillStyle = '#0e0c18';
+    ctx.fillRect(0, 0, w, h);
+
+    const cx = w * 0.5;
+    const cy = h * 0.52;
+
+    // Soft electric violet radial aura
+    const aura = ctx.createRadialGradient(cx, cy, 8, cx, cy, w * 0.46);
+    aura.addColorStop(0, 'rgba(232, 65, 255, 0.48)');
+    aura.addColorStop(0.5, 'rgba(169, 44, 255, 0.20)');
+    aura.addColorStop(1, 'rgba(80, 12, 130, 0.0)');
+    ctx.fillStyle = aura;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const drawPantherOutline = () => {
+      ctx.beginPath();
+      // Left ear tip -> brow -> right ear tip -> right cheek -> chin -> left cheek -> close
+      ctx.moveTo(-58, -74);
+      ctx.lineTo(-18, -48);
+      ctx.lineTo(18, -48);
+      ctx.lineTo(58, -74);
+      ctx.lineTo(66, -12);
+      ctx.lineTo(74, 14);
+      ctx.lineTo(44, 52);
+      ctx.lineTo(18, 66);
+      ctx.lineTo(-18, 66);
+      ctx.lineTo(-44, 52);
+      ctx.lineTo(-74, 14);
+      ctx.lineTo(-66, -12);
+      ctx.closePath();
+    };
+
+    // Subtle dark violet fill inside emblem contour
+    drawPantherOutline();
+    ctx.fillStyle = 'rgba(130, 24, 196, 0.24)';
+    ctx.fill();
+
+    // Outer magenta glow pass
+    drawPantherOutline();
+    ctx.lineWidth = 14;
+    ctx.strokeStyle = 'rgba(227, 41, 255, 0.65)';
+    ctx.stroke();
+
+    // Crisp neon lilac-white core rim
+    drawPantherOutline();
+    ctx.lineWidth = 5.5;
+    ctx.strokeStyle = '#fbcfe8';
+    ctx.stroke();
+
+    // Minimalist glowing slanted eye slits inside panther emblem
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(s * 14, 2);
+      ctx.lineTo(s * 40, -10);
+      ctx.lineTo(s * 34, 8);
+      ctx.closePath();
+      ctx.fillStyle = '#f5a3ff';
+      ctx.fill();
+    }
+
+    ctx.restore();
+  });
+}
+
+export function getPakupakuScuteSurfaceTexture(): THREE.CanvasTexture {
+  return createCachedTexture('mount_pakupaku_scute_v1', 256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#e8f5e9';
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle olive-moss ambient gradient and brushed composite grain
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#f4fbf4');
+    grad.addColorStop(0.5, '#dcefdc');
+    grad.addColorStop(1, '#c8e4c8');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Hexagonal scute bevel seams & micro battle scuffs
+    ctx.strokeStyle = 'rgba(20, 48, 28, 0.24)';
+    ctx.lineWidth = 3;
+    const step = 64;
+    for (let y = 0; y < h; y += step) {
+      for (let x = 0; x < w; x += step) {
+        ctx.strokeRect(x + 6, y + 6, step - 12, step - 12);
+        // Chamfer highlight
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x + 8, y + 8, step - 16, step - 16);
+        ctx.strokeStyle = 'rgba(20, 48, 28, 0.24)';
+        ctx.lineWidth = 3;
+
+        // Hex rivets in corners
+        ctx.fillStyle = 'rgba(22, 42, 26, 0.36)';
+        for (const [rx, ry] of [[x + 13, y + 13], [x + step - 13, y + 13], [x + 13, y + step - 13], [x + step - 13, y + step - 13]]) {
+          ctx.beginPath();
+          ctx.arc(rx, ry, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // Subtle battle scratches
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1.4;
+    const scratches = [
+      [34, 42, 68, 56], [148, 26, 174, 44], [88, 170, 122, 158], [194, 198, 224, 184],
+    ];
+    for (const [x1, y1, x2, y2] of scratches) {
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+  });
+}
+
+export function getBazookaToadSkinTexture(): THREE.CanvasTexture {
+  return createCachedTexture('mount_bazooka_toad_skin_v1', 256, 256, (ctx, w, h) => {
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#eef7dc');
+    grad.addColorStop(0.55, '#dcedc2');
+    grad.addColorStop(1, '#c5de9e');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Organic amphibian mottled freckles & pore clusters (no mechanical grid)
+    let seed = 413;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    for (let i = 0; i < 90; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      const r = 3 + rand() * 11;
+      ctx.fillStyle = rand() > 0.35 ? 'rgba(64, 102, 20, 0.14)' : 'rgba(232, 248, 178, 0.24)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, r, r * (0.72 + rand() * 0.4), rand() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Subtle toad wart bumps with upper-left rim highlight + lower shadow
+    for (let i = 0; i < 36; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      const r = 2.2 + rand() * 4.5;
+      ctx.fillStyle = 'rgba(48, 78, 14, 0.18)';
+      ctx.beginPath();
+      ctx.arc(x + 1, y + 1.2, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(244, 255, 205, 0.26)';
+      ctx.beginPath();
+      ctx.arc(x - 0.8, y - 0.8, r * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+}
+
+export function getBazookaBellyTexture(): THREE.CanvasTexture {
+  return createCachedTexture('mount_bazooka_belly_v1', 256, 256, (ctx, w, h) => {
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#fcf8ea');
+    grad.addColorStop(0.6, '#efe6cf');
+    grad.addColorStop(1, '#dfd2b5');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    let seed = 919;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    // Organic throat bumps and creamy mottled skin patches
+    for (let i = 0; i < 65; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      const r = 4 + rand() * 10;
+      ctx.fillStyle = rand() > 0.4 ? 'rgba(176, 152, 114, 0.14)' : 'rgba(255, 252, 240, 0.30)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, r, r * 0.8, rand() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    for (let i = 0; i < 28; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      const r = 2 + rand() * 4;
+      ctx.fillStyle = 'rgba(155, 134, 98, 0.22)';
+      ctx.beginPath();
+      ctx.arc(x + 1, y + 1, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 252, 242, 0.36)';
+      ctx.beginPath();
+      ctx.arc(x - 0.6, y - 0.6, r * 0.72, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+}
+
+export function getMogumoguFurTexture(): THREE.CanvasTexture {
+  return createCachedTexture('mount_mogumogu_fur_v1', 256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#323442';
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle velvety dark mole fur sheen + directional hair micro-strokes
+    const grad = ctx.createRadialGradient(w * 0.5, h * 0.35, 18, w * 0.5, h * 0.5, w * 0.65);
+    grad.addColorStop(0, 'rgba(92, 96, 122, 0.30)');
+    grad.addColorStop(1, 'rgba(18, 20, 28, 0.35)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    let seed = 733;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    for (let i = 0; i < 320; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      const len = 6 + rand() * 10;
+      ctx.strokeStyle = rand() > 0.45 ? 'rgba(98, 102, 126, 0.22)' : 'rgba(14, 15, 22, 0.28)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + (rand() - 0.5) * 3, y + len);
+      ctx.stroke();
+    }
+  });
+}
+
+export function getUmbraCarbonTexture(): THREE.CanvasTexture {
+  return createCachedTexture('mount_umbra_carbon_v1', 256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#1b1d2b';
+    ctx.fillRect(0, 0, w, h);
+
+    // Fine carbon-fiber twill weave pattern
+    const cell = 16;
+    for (let y = 0; y < h; y += cell) {
+      for (let x = 0; x < w; x += cell) {
+        const shift = ((x / cell + y / cell) % 2) === 0;
+        ctx.fillStyle = shift ? 'rgba(42, 46, 68, 0.48)' : 'rgba(15, 16, 26, 0.55)';
+        ctx.fillRect(x, y, cell, cell * 0.5);
+        ctx.fillStyle = shift ? 'rgba(20, 22, 34, 0.50)' : 'rgba(52, 56, 82, 0.42)';
+        ctx.fillRect(x, y + cell * 0.5, cell, cell * 0.5);
+      }
+    }
+
+    // Crisp dark armor panel dividers with violet-tinted specular edges
+    ctx.strokeStyle = 'rgba(8, 9, 16, 0.52)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.5);
+    ctx.lineTo(w, h * 0.5);
+    ctx.moveTo(w * 0.5, 0);
+    ctx.lineTo(w * 0.5, h);
+    ctx.stroke();
+  });
+}
+
+export function getSolleonSolarGradientTexture(): THREE.CanvasTexture {
+  return createCachedTexture('mount_solleon_solar_grad_v1', 256, 256, (ctx, w, h) => {
+    // Rich molten orange base -> vibrant solar amber -> luminous gold tips (saturated under ACES)
+    const grad = ctx.createLinearGradient(0, h, 0, 0);
+    grad.addColorStop(0.0, '#b43403');
+    grad.addColorStop(0.28, '#ea580c');
+    grad.addColorStop(0.62, '#f59e0b');
+    grad.addColorStop(0.90, '#facc15');
+    grad.addColorStop(1.0, '#fef08a');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle longitudinal solar energy striations
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 3;
+    for (let x = 16; x < w; x += 32) {
+      ctx.beginPath();
+      ctx.moveTo(x, h);
+      ctx.quadraticCurveTo(x + 8, h * 0.5, x, 0);
+      ctx.stroke();
+    }
+  });
+}

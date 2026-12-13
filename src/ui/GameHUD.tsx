@@ -4,7 +4,7 @@
  * real Match State, and multi-touch/analog inputManager bindings.
  */
 
-import React, { useState, useCallback } from 'react';
+import React, { Suspense, lazy, useState, useCallback, useEffect, useRef } from 'react';
 import { GameState } from '../game/logic';
 import { Direction, InputDevice } from '../game/types';
 import { HUDLayoutConfig, SafeViewportRect } from '../game/hudLayout';
@@ -12,7 +12,12 @@ import { inputManager } from '../game/inputManager';
 import { CameraMode } from '../graphics/sceneManager';
 import { HudCanvasLayer } from './hud/HudCanvasLayer';
 import { ControlsQuickPopover } from './hud/MatchTopControls';
-import { GamepadMappingModal } from './GamepadMappingModal';
+import { sound } from '../audio/soundEngine';
+import { onlineSession } from '../game/online/onlineSession';
+
+const GamepadMappingModal = lazy(() =>
+  import('./GamepadMappingModal').then((m) => ({ default: m.GamepadMappingModal }))
+);
 
 interface GameHUDProps {
   state: GameState;
@@ -31,6 +36,7 @@ interface GameHUDProps {
   onCycleCamera: () => void;
   playerDevices?: Record<number, InputDevice>;
   onUpdatePlayerDevice?: (playerId: number, device: InputDevice) => void;
+  onOpenSettings?: () => void;
 }
 
 export const GameHUD: React.FC<GameHUDProps> = React.memo(({
@@ -44,17 +50,32 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   onReturnToTitle,
   showGamepad,
   onToggleGamepad,
+  cameraMode,
   canCycleCamera = true,
   onCycleCamera,
   playerDevices,
   onUpdatePlayerDevice,
+  onOpenSettings,
 }) => {
   const isPt = state.settings.language === 'pt';
   const [showControlsMenu, setShowControlsMenu] = useState(false);
   const [showGamepadMapping, setShowGamepadMapping] = useState(false);
+  const [cameraToast, setCameraToast] = useState<CameraMode | null>(null);
+  const prevCameraModeRef = useRef<CameraMode>(cameraMode);
 
+  useEffect(() => {
+    if (prevCameraModeRef.current === cameraMode) return;
+    prevCameraModeRef.current = cameraMode;
+    setCameraToast(cameraMode);
+    const timer = window.setTimeout(() => setCameraToast(null), 1700);
+    return () => window.clearTimeout(timer);
+  }, [cameraMode]);
+
+  const isOnline = onlineSession.isOnlineMatch();
   const activeHumanPlayer =
-    state.players.find((p) => !p.isAi) || state.players[0] || null;
+    state.players.find((p) => !p.isAi && (!isOnline || onlineSession.isLocalPlayer(p.id))) ||
+    state.players[0] ||
+    null;
 
   const handleAnalogChange = useCallback(
     (dir: Direction, normX: number, normY: number, magnitude: number) => {
@@ -135,46 +156,49 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
         onMountAbilityDown={handleMountAbilityDown}
       />
 
-      {/* Sudden Death Warning Banner ("Morte Súbita!") */}
-      {state.suddenDeathBannerTimer && state.suddenDeathBannerTimer > 0 && (
-        <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-50 overflow-hidden">
-          {(() => {
-            const timer = state.suddenDeathBannerTimer!;
-            const elapsed = 3.0 - timer;
-            const slideProgress = Math.min(1, elapsed / 0.35);
-            const easeOut = 1 - Math.pow(1 - slideProgress, 3);
-            const offsetLeft = (1 - easeOut) * -450;
-            const offsetRight = (1 - easeOut) * 450;
-            const opacity = timer < 0.5 ? timer / 0.5 : 1;
+      {/* Brief Camera Mode Toast */}
+      {cameraToast && !isPaused && (
+        <div
+          className="absolute left-1/2 -translate-x-1/2 z-40 pointer-events-none px-3.5 py-1.5 rounded-full bg-[#07152E]/92 border-2 border-[#38BDF8] text-[#E0F2FE] font-ui font-black text-xs tracking-wide uppercase shadow-[0_6px_18px_rgba(2,6,23,0.45)]"
+          style={{ top: `${Math.max(12, safeRect.top + 56)}px` }}
+        >
+          {cameraToast === 'overview'
+            ? isPt
+              ? 'Câmera: Visão Geral'
+              : 'Camera: Overview'
+            : cameraToast === 'tactical'
+              ? isPt
+                ? 'Câmera: Visão Tática'
+                : 'Camera: Tactical'
+              : isPt
+                ? 'Câmera: Visão Ação'
+                : 'Camera: Action'}
+        </div>
+      )}
 
-            return (
-              <div
-                className="flex items-center justify-center gap-2 sm:gap-4 px-4 py-2"
-                style={{ opacity }}
-              >
-                <div
-                  className="font-ui font-black italic tracking-wider text-2xl sm:text-3xl md:text-5xl text-transparent bg-clip-text bg-gradient-to-b from-[#ff6666] via-[#e60000] to-[#730000] transform skew-x-[-15deg]"
-                  style={{
-                    transform: `translateX(${offsetLeft}px) skewX(-15deg)`,
-                    textShadow: '0 3px 0 #3d0000, 0 6px 14px rgba(255,0,0,0.8), inset 0 2px 2px rgba(255,255,255,0.6)',
-                    WebkitTextStroke: '1.5px #ff9999',
-                  }}
-                >
-                  Morte
-                </div>
-                <div
-                  className="font-ui font-black italic tracking-wider text-2xl sm:text-3xl md:text-5xl text-transparent bg-clip-text bg-gradient-to-b from-[#ff6666] via-[#e60000] to-[#730000] transform skew-x-[-15deg]"
-                  style={{
-                    transform: `translateX(${offsetRight}px) skewX(-15deg)`,
-                    textShadow: '0 3px 0 #3d0000, 0 6px 14px rgba(255,0,0,0.8), inset 0 2px 2px rgba(255,255,255,0.6)',
-                    WebkitTextStroke: '1.5px #ff9999',
-                  }}
-                >
-                  Súbita!
-                </div>
-              </div>
-            );
-          })()}
+      {/* Sudden Death Warning Banner */}
+      {Boolean(state.suddenDeathBannerTimer && state.suddenDeathBannerTimer > 0) && (
+        <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-50 overflow-hidden">
+          <div className="flex items-center justify-center gap-2 sm:gap-4 px-4 py-2">
+            <div
+              className="mb-sd-word-left font-ui font-black italic tracking-wider text-2xl sm:text-3xl md:text-5xl text-transparent bg-clip-text bg-gradient-to-b from-[#ff6666] via-[#e60000] to-[#730000]"
+              style={{
+                textShadow: '0 3px 0 #3d0000, 0 6px 14px rgba(255,0,0,0.8), inset 0 2px 2px rgba(255,255,255,0.6)',
+                WebkitTextStroke: '1.5px #ff9999',
+              }}
+            >
+              {isPt ? 'Morte' : 'Sudden'}
+            </div>
+            <div
+              className="mb-sd-word-right font-ui font-black italic tracking-wider text-2xl sm:text-3xl md:text-5xl text-transparent bg-clip-text bg-gradient-to-b from-[#ff6666] via-[#e60000] to-[#730000]"
+              style={{
+                textShadow: '0 3px 0 #3d0000, 0 6px 14px rgba(255,0,0,0.8), inset 0 2px 2px rgba(255,255,255,0.6)',
+                WebkitTextStroke: '1.5px #ff9999',
+              }}
+            >
+              {isPt ? 'Súbita!' : 'Death!'}
+            </div>
+          </div>
         </div>
       )}
 
@@ -201,21 +225,23 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
       {/* Bluetooth / USB Gamepad Mapping Modal */}
       {showGamepadMapping && playerDevices && onUpdatePlayerDevice && (
         <div className="pointer-events-auto">
-          <GamepadMappingModal
-            isOpen={showGamepadMapping}
-            onClose={() => setShowGamepadMapping(false)}
-            playerDevices={playerDevices}
-            onUpdatePlayerDevice={onUpdatePlayerDevice}
-            language={state.settings.language}
-          />
+          <Suspense fallback={null}>
+            <GamepadMappingModal
+              isOpen={showGamepadMapping}
+              onClose={() => setShowGamepadMapping(false)}
+              playerDevices={playerDevices}
+              onUpdatePlayerDevice={onUpdatePlayerDevice}
+              language={state.settings.language}
+            />
+          </Suspense>
         </div>
       )}
 
       {/* Pause Menu Modal */}
       {isPaused && (
-        <div className="absolute inset-0 bg-[#0A1D3B]/65 backdrop-blur-xs flex items-center justify-center p-4 pointer-events-auto z-50">
+        <div className="absolute inset-0 bg-[#0A1D3B]/80 dark:bg-black/80 flex items-center justify-center p-4 pointer-events-auto z-50">
           <div className="mb-panel p-6 max-w-xs w-full text-center">
-            <h3 className="font-ui font-black text-lg text-[#0A1D3B] mb-5 uppercase pb-3 border-b-2 border-[#CBD5E1]">
+            <h3 className="font-ui font-black text-lg text-[#0A1D3B] dark:text-slate-100 mb-5 uppercase pb-3 border-b-2 border-[#CBD5E1] dark:border-slate-700">
               {isPt ? 'JOGO PAUSADO' : 'PAUSED'}
             </h3>
             <div className="flex flex-col gap-3 font-ui font-black text-sm">
@@ -225,6 +251,16 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
                 className="w-full py-3 rounded-full mb-btn-gold cursor-pointer whitespace-nowrap"
               >
                 {isPt ? 'CONTINUAR' : 'RESUME'}
+              </button>
+              <button
+                onClick={() => {
+                  sound.playMenuSelect();
+                  onPauseToggle(false);
+                  onOpenSettings?.();
+                }}
+                className="w-full py-3 rounded-full bg-[#1E3A8A] text-white hover:bg-[#1D4ED8] border-2 border-[#38BDF8] cursor-pointer whitespace-nowrap flex items-center justify-center gap-2"
+              >
+                <span>{isPt ? 'CONFIGURAÇÕES' : 'SETTINGS'}</span>
               </button>
               <button
                 onClick={() => {

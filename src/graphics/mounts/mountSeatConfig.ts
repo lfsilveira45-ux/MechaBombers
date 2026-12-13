@@ -19,17 +19,18 @@ export function getMountSeatConfig(mountType: MountType): MountSeatConfig {
     case 'blue_raptor':
       return { pelvisWorldY: 0.899, seatWorldZ: -0.095, legPitch: 0.78, legSplay: 0.28 };
     case 'green_turtle':
-      return { pelvisWorldY: 1.239, seatWorldZ: 0.053, legPitch: 0.78, legSplay: 0.42 };
+      return { pelvisWorldY: 0.911, seatWorldZ: -0.185, legPitch: 0.78, legSplay: 0.44 };
     case 'pink_digger':
-      return { pelvisWorldY: 0.866, seatWorldZ: -0.074, legPitch: 0.78, legSplay: 0.31 };
+      return { pelvisWorldY: 0.873, seatWorldZ: -0.185, legPitch: 0.78, legSplay: 0.42 };
     case 'red_flyer':
-      return { pelvisWorldY: 0.899, seatWorldZ: -0.200, legPitch: 0.78, legSplay: 0.36 };
+      return { pelvisWorldY: 0.884, seatWorldZ: -0.237, legPitch: 0.76, legSplay: 0.42 };
     case 'golden_lion':
-      return { pelvisWorldY: 0.854, seatWorldZ: -0.206, legPitch: 0.78, legSplay: 0.30 };
+      return { pelvisWorldY: 0.879, seatWorldZ: -0.256, legPitch: 0.78, legSplay: 0.34 };
     case 'frost_dragon':
-      return { pelvisWorldY: 0.824, seatWorldZ: -0.074, legPitch: 0.78, legSplay: 0.28 };
+      return { pelvisWorldY: 1.023, seatWorldZ: -0.110, legPitch: 0.78, legSplay: 0.34 };
     case 'shadow_panther':
-      return { pelvisWorldY: 0.773, seatWorldZ: -0.095, legPitch: 0.78, legSplay: 0.28 };
+      // torso(0, 0.252, 0.016) + pilotSeat(0, 0.108, 0.038) + cushionTop(y=+0.016, z=-0.004) = (0.376, 0.050) * 2.0988
+      return { pelvisWorldY: 0.789, seatWorldZ: -0.105, legPitch: 0.78, legSplay: 0.30 };
     default:
       return { pelvisWorldY: 0.899, seatWorldZ: -0.095, legPitch: 0.78, legSplay: 0.28 };
   }

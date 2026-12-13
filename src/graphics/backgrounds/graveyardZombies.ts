@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-
-const zombieTexCache = new Map<string, THREE.CanvasTexture>();
+import { createStylizedMaterial } from '../stylizedLighting';
+import { createTexture, createLinearDataTexture } from './backgroundTextureUtils';
 
 type SharedZombieGeomCache = {
   thighGeom: THREE.BufferGeometry;
@@ -342,21 +342,11 @@ function getZombieTex(
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   key: string,
   srgb = true
-): THREE.CanvasTexture {
-  const existing = zombieTexCache.get(key);
-  if (existing) return existing;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  draw(ctx, w, h);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.needsUpdate = true;
-  zombieTexCache.set(key, tex);
-  return tex;
+): THREE.Texture {
+  const scopedKey = `gy_${key}`;
+  return srgb
+    ? createTexture(w, h, draw, scopedKey)
+    : createLinearDataTexture(w, h, draw, scopedKey);
 }
 
 export type ArmVariant = 'both_stumps' | 'left_arm_only' | 'right_arm_only' | 'both_arms';
@@ -656,7 +646,7 @@ export function createRoamingGraveyardZombies(
   const skinTints = [0x829f64, 0x738e6d, 0x919c68, 0x6b845c, 0x808c72, 0x78985f];
   const clothTints = [0x3b3e46, 0x463a30, 0x324034, 0x3b323e, 0x2e353f, 0x4a3d2f];
 
-  const cavityMat = new THREE.MeshStandardMaterial({
+  const cavityMat = createStylizedMaterial('gloss_candy', {
     map: visceraTex,
     normalMap: skinNormTex,
     normalScale: new THREE.Vector2(0.75, 0.75),
@@ -666,7 +656,7 @@ export function createRoamingGraveyardZombies(
     emissive: 0x1e0306,
     emissiveIntensity: 0.22,
   });
-  const heartMat = new THREE.MeshStandardMaterial({
+  const heartMat = createStylizedMaterial('gloss_candy', {
     map: visceraTex,
     color: 0xa61926,
     roughness: 0.16,
@@ -674,13 +664,13 @@ export function createRoamingGraveyardZombies(
     emissive: 0x38050a,
     emissiveIntensity: 0.35,
   });
-  const lungMat = new THREE.MeshStandardMaterial({
+  const lungMat = createStylizedMaterial('matte', {
     map: visceraTex,
     color: 0x5c1a27,
     roughness: 0.26,
     metalness: 0.05,
   });
-  const gutMat = new THREE.MeshStandardMaterial({
+  const gutMat = createStylizedMaterial('gloss_candy', {
     map: visceraTex,
     normalMap: skinNormTex,
     normalScale: new THREE.Vector2(0.5, 0.5),
@@ -688,22 +678,22 @@ export function createRoamingGraveyardZombies(
     roughness: 0.18,
     metalness: 0.08,
   });
-  const boneMat = new THREE.MeshStandardMaterial({
+  const boneMat = createStylizedMaterial('matte', {
     color: 0xded5be,
     roughness: 0.58,
     metalness: 0.04,
   });
-  const eyeSocketMat = new THREE.MeshStandardMaterial({
+  const eyeSocketMat = createStylizedMaterial('matte', {
     color: 0x100c12,
     roughness: 0.9,
   });
-  const deadEyeMat = new THREE.MeshStandardMaterial({
+  const deadEyeMat = createStylizedMaterial('gloss_candy', {
     color: 0xeaf4c8,
     emissive: 0xbef264,
     emissiveIntensity: 0.95,
     roughness: 0.2,
   });
-  const hairMat = new THREE.MeshStandardMaterial({
+  const hairMat = createStylizedMaterial('matte', {
     color: 0x1c1917,
     roughness: 0.92,
   });
@@ -834,7 +824,7 @@ export function createRoamingGraveyardZombies(
     const { variantIdx, armVariant, injuredSide, cavityStyle, hasHair, curve, stepDuration, stepDistance, phaseOffset, scale } =
       spec;
 
-    const zSkinMat = new THREE.MeshStandardMaterial({
+    const zSkinMat = createStylizedMaterial('matte', {
       map: skinTex,
       normalMap: skinNormTex,
       normalScale: new THREE.Vector2(0.65, 0.65),
@@ -844,7 +834,7 @@ export function createRoamingGraveyardZombies(
       emissive: 0x0f220a,
       emissiveIntensity: 0.14,
     });
-    const zClothMat = new THREE.MeshStandardMaterial({
+    const zClothMat = createStylizedMaterial('matte', {
       map: clothTex,
       color: clothTints[variantIdx % clothTints.length],
       roughness: 0.90,
@@ -853,6 +843,7 @@ export function createRoamingGraveyardZombies(
     materials.push(zSkinMat, zClothMat);
 
     const root = new THREE.Group();
+    root.name = `zombie_rig_${variantIdx}`;
     root.scale.setScalar(scale);
     animatedExclude.add(root);
 
@@ -868,8 +859,11 @@ export function createRoamingGraveyardZombies(
     pelvis.position.set(0, NATURAL_PELVIS_Y, 0);
     root.add(pelvis);
 
+    const isRearCemeteryZombie = variantIdx >= 5;
+    const castMainShadow = !isRearCemeteryZombie;
+
     const pelvisMesh = new THREE.Mesh(pelvisGeom, zClothMat);
-    pelvisMesh.castShadow = true;
+    pelvisMesh.castShadow = castMainShadow;
     pelvisMesh.receiveShadow = true;
     freezeStaticMesh(pelvisMesh);
     pelvis.add(pelvisMesh);
@@ -877,7 +871,7 @@ export function createRoamingGraveyardZombies(
     const tatterBack = new THREE.Mesh(tatterGeom, zClothMat);
     tatterBack.position.set(0, 0.04, -0.16);
     tatterBack.rotation.x = 0.22;
-    tatterBack.castShadow = true;
+    tatterBack.castShadow = false;
     pelvis.add(tatterBack);
 
     // Build Articulated Left & Right Legs (injured leg exposes rotted calf & white shinbone!)
@@ -888,7 +882,7 @@ export function createRoamingGraveyardZombies(
       pelvis.add(hip);
 
       const thigh = new THREE.Mesh(thighGeom, zClothMat);
-      thigh.castShadow = true;
+      thigh.castShadow = castMainShadow;
       freezeStaticMesh(thigh);
       hip.add(thigh);
 
@@ -899,18 +893,18 @@ export function createRoamingGraveyardZombies(
       if (isInjured) {
         const calf = new THREE.Mesh(exposedCalfGeom, zSkinMat);
         calf.position.z = -0.015;
-        calf.castShadow = true;
+        calf.castShadow = castMainShadow;
         freezeStaticMesh(calf);
         knee.add(calf);
 
         const shinBone = new THREE.Mesh(shinBoneGeom, boneMat);
         shinBone.position.set(0, -0.19, 0.025);
-        shinBone.castShadow = true;
+        shinBone.castShadow = false;
         freezeStaticMesh(shinBone);
         knee.add(shinBone);
       } else {
         const shin = new THREE.Mesh(shinClothedGeom, zClothMat);
-        shin.castShadow = true;
+        shin.castShadow = castMainShadow;
         freezeStaticMesh(shin);
         knee.add(shin);
       }
@@ -920,7 +914,7 @@ export function createRoamingGraveyardZombies(
       knee.add(ankle);
 
       const foot = new THREE.Mesh(footGeom, isInjured ? zSkinMat : zClothMat);
-      foot.castShadow = true;
+      foot.castShadow = false;
       freezeStaticMesh(foot);
       ankle.add(foot);
 
@@ -936,7 +930,7 @@ export function createRoamingGraveyardZombies(
     pelvis.add(spine);
 
     const torsoMesh = new THREE.Mesh(cavityStyle === 'full' ? torsoFullGeom : torsoGutGeom, zSkinMat);
-    torsoMesh.castShadow = true;
+    torsoMesh.castShadow = castMainShadow;
     torsoMesh.receiveShadow = true;
     freezeStaticMesh(torsoMesh);
     spine.add(torsoMesh);
@@ -951,7 +945,7 @@ export function createRoamingGraveyardZombies(
         scale: [0.75, 1.25, 1.0],
       })),
       zClothMat,
-      true
+      false
     );
 
     // Merged dorsal spine vertebrae + ribcage bones on spine
@@ -1005,7 +999,7 @@ export function createRoamingGraveyardZombies(
     const gutGroup = new THREE.Group();
     gutGroup.position.set(0, 0.14, 0.045);
     const guts = new THREE.Mesh(gutGeom, gutMat);
-    guts.castShadow = true;
+    guts.castShadow = false;
     freezeStaticMesh(guts);
     gutGroup.add(guts);
     spine.add(gutGroup);
@@ -1020,7 +1014,7 @@ export function createRoamingGraveyardZombies(
       sGroup.rotation.z = side * -0.45;
 
       const cuff = new THREE.Mesh(sleeveCuffGeom, zClothMat);
-      cuff.castShadow = true;
+      cuff.castShadow = false;
       freezeStaticMesh(cuff);
       sGroup.add(cuff);
 
@@ -1032,7 +1026,7 @@ export function createRoamingGraveyardZombies(
       const boneTip = new THREE.Mesh(humerusBoneGeom, boneMat);
       boneTip.position.set(side * 0.01, -0.22, 0.01);
       boneTip.rotation.set(0.15, 0, side * 0.2);
-      boneTip.castShadow = true;
+      boneTip.castShadow = false;
       freezeStaticMesh(boneTip);
       sGroup.add(boneTip);
 
@@ -1045,7 +1039,7 @@ export function createRoamingGraveyardZombies(
       shoulder.position.set(side * 0.29, 0.48, 0.02);
       spine.add(shoulder);
 
-      mergeBoneParts(shoulder, [{ geom: sleeveCuffGeom }, { geom: upperArmGeom }], zClothMat, true);
+      mergeBoneParts(shoulder, [{ geom: sleeveCuffGeom }, { geom: upperArmGeom }], zClothMat, castMainShadow);
 
       const elbow = new THREE.Group();
       elbow.position.set(0, -0.28, 0);
@@ -1056,16 +1050,16 @@ export function createRoamingGraveyardZombies(
           elbow,
           [{ geom: elbowJointGeom }, { geom: forearmGeom, scale: [0.72, 0.55, 0.72] }],
           zSkinMat,
-          true
+          castMainShadow
         );
 
         const radiusBone = new THREE.Mesh(forearmBoneGeom, boneMat);
         radiusBone.position.set(side * 0.01, -0.14, 0.01);
-        radiusBone.castShadow = true;
+        radiusBone.castShadow = false;
         freezeStaticMesh(radiusBone);
         elbow.add(radiusBone);
       } else {
-        mergeBoneParts(elbow, [{ geom: elbowJointGeom }, { geom: forearmGeom }], zSkinMat, true);
+        mergeBoneParts(elbow, [{ geom: elbowJointGeom }, { geom: forearmGeom }], zSkinMat, castMainShadow);
       }
 
       const wrist = new THREE.Group();
@@ -1109,7 +1103,7 @@ export function createRoamingGraveyardZombies(
           rot: [eRot.x, eRot.y, eRot.z],
         });
       }
-      mergeBoneParts(wrist, wristSkinParts, zSkinMat, true);
+      mergeBoneParts(wrist, wristSkinParts, zSkinMat, false);
       mergeBoneParts(wrist, wristBoneParts, boneMat, false);
 
       arms.push({ shoulder, elbow, wrist, side });
@@ -1130,7 +1124,7 @@ export function createRoamingGraveyardZombies(
     spine.add(neck);
 
     const neckMesh = new THREE.Mesh(neckGeom, zSkinMat);
-    neckMesh.castShadow = true;
+    neckMesh.castShadow = false;
     freezeStaticMesh(neckMesh);
     neck.add(neckMesh);
 
@@ -1139,7 +1133,7 @@ export function createRoamingGraveyardZombies(
     neck.add(head);
 
     const cranium = new THREE.Mesh(skullGeom, zSkinMat);
-    cranium.castShadow = true;
+    cranium.castShadow = castMainShadow;
     cranium.receiveShadow = true;
     freezeStaticMesh(cranium);
     head.add(cranium);
@@ -1193,7 +1187,7 @@ export function createRoamingGraveyardZombies(
     head.add(jaw);
 
     const mandible = new THREE.Mesh(jawGeom, zSkinMat);
-    mandible.castShadow = true;
+    mandible.castShadow = false;
     freezeStaticMesh(mandible);
     jaw.add(mandible);
 

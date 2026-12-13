@@ -1451,7 +1451,7 @@ export function getConveyorTexture(dir: string): THREE.CanvasTexture {
 export function getConveyorMaps(dir: string): ProceduralPBRMaps {
   const map = getConveyorTexture(dir);
   const isHoriz = dir === 'left' || dir === 'right';
-  const normalMap = createCachedNormalTexture(`conveyor_norm_v2_${isHoriz ? 'h' : 'v'}`, 256, 256, (ctx, w, h) => {
+  const normalMap = createCachedNormalTexture(`conveyor_norm_v2_${dir}`, 256, 256, (ctx, w, h) => {
     ctx.fillStyle = '#707070';
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#d4d4d4';

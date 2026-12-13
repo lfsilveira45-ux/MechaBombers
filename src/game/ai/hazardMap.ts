@@ -26,15 +26,23 @@ export class HazardMapSystem {
   private bombEffTimers = new Float32Array(MAX_TRACKED_BOMBS);
   private bombPredX = new Int16Array(MAX_TRACKED_BOMBS);
   private bombPredY = new Int16Array(MAX_TRACKED_BOMBS);
+  private readonly slideOccCount = new Uint8Array(MAX_GRID_CELLS);
+  private readonly bombHeadTile = new Int16Array(MAX_GRID_CELLS);
+  private readonly bombNextIdx = new Int16Array(MAX_TRACKED_BOMBS);
+
+  private readonly specialOwnerIds = new Set<number>();
 
   private cachedStateRef: GameState | null = null;
 
   constructor() {
     this.shieldedDangerGrid.fill(SAFE_TIME);
+    this.bombHeadTile.fill(-1);
+    this.bombNextIdx.fill(-1);
   }
 
   public reset() {
     this.cachedStateRef = null;
+    this.specialOwnerIds.clear();
   }
 
   public invalidateStateCache() {
@@ -47,19 +55,44 @@ export class HazardMapSystem {
 
     this.solidBombGrid.fill(0);
     this.activeBombGrid.fill(0);
+    this.specialOwnerIds.clear();
+
     for (let i = 0; i < state.bombs.length; i++) {
       const b = state.bombs[i];
+      if (b.isSproutMine) continue;
       if (!b.isFlying) {
         const bx = Math.round(b.x);
         const by = Math.round(b.y);
         if (bx >= 0 && bx < cols && by >= 0 && by < rows) {
           const idx = by * GRID_STRIDE + bx;
           this.activeBombGrid[idx] = 1;
-          if (!b.isHeld && !b.isSproutMine) {
+          if (!b.isHeld) {
             this.solidBombGrid[idx] = 1;
           }
         }
       }
+      if (b.sourceAbilityOwnerId !== undefined) {
+        this.specialOwnerIds.add(b.sourceAbilityOwnerId);
+      }
+    }
+
+    for (let i = 0; i < state.flames.length; i++) {
+      const f = state.flames[i];
+      if (f.isSpecialAbilityFlame && f.sourceOwnerId !== undefined) {
+        this.specialOwnerIds.add(f.sourceOwnerId);
+      }
+    }
+    for (let i = 0; i < state.lavaHazards.length; i++) {
+      this.specialOwnerIds.add(state.lavaHazards[i].ownerId);
+    }
+    for (let i = 0; i < state.shockHazards.length; i++) {
+      this.specialOwnerIds.add(state.shockHazards[i].ownerId);
+    }
+    for (let i = 0; i < state.laserHazards.length; i++) {
+      this.specialOwnerIds.add(state.laserHazards[i].ownerId);
+    }
+    for (let i = 0; i < state.meteorStrikes.length; i++) {
+      this.specialOwnerIds.add(state.meteorStrikes[i].ownerId);
     }
 
     this.stampDangerGrid(state, this.baseDangerGrid, cols, rows, undefined);
@@ -72,30 +105,8 @@ export class HazardMapSystem {
 
     this.ensureFrameOccupancyAndBaseDanger(state, cols, rows);
 
-    let needsCustomDanger =
-      bot.character === 'bastion' ||
-      bot.character === 'fuse' ||
-      bot.character === 'vektor' ||
-      bot.character === 'nova' ||
-      bot.character === 'sprout';
-
-    if (!needsCustomDanger) {
-      for (let i = 0; i < state.flames.length; i++) {
-        const f = state.flames[i];
-        if (f.isSpecialAbilityFlame && f.sourceOwnerId === bot.id) {
-          needsCustomDanger = true;
-          break;
-        }
-      }
-    }
-    if (!needsCustomDanger) {
-      for (let i = 0; i < state.bombs.length; i++) {
-        if (state.bombs[i].sourceAbilityOwnerId === bot.id) {
-          needsCustomDanger = true;
-          break;
-        }
-      }
-    }
+    const needsCustomDanger =
+      bot.character !== 'echo' && this.specialOwnerIds.has(bot.id);
 
     if (needsCustomDanger) {
       this.stampDangerGrid(state, this.botDangerGrid, cols, rows, bot);
@@ -200,14 +211,17 @@ export class HazardMapSystem {
     state: GameState,
     x: number,
     y: number,
-    _bot: PlayerStats,
+    bot: PlayerStats,
     ignoreOtherPlayers: boolean,
     cols: number,
     rows: number
   ): boolean {
     if (x <= 0 || x >= cols - 1 || y <= 0 || y >= rows - 1) return false;
     const cell = state.grid[y]?.[x];
-    if (!cell || cell.type === 'hard_block' || cell.type === 'soft_block') return false;
+    const elevatedOnRaptor = bot.mount === 'blue_raptor' && Boolean(bot.isElevatedOnBlock);
+    if (!cell || cell.type === 'hard_block' || (cell.type === 'soft_block' && !elevatedOnRaptor)) {
+      return false;
+    }
 
     const idx = y * GRID_STRIDE + x;
     if (this.solidBombGrid[idx] === 1) {
@@ -271,15 +285,12 @@ export class HazardMapSystem {
     stampRay(bx, by, radius, effectiveBlastTime, bot.hasPierce);
 
     if (isEchoSpecial) {
-      const edgeCoords = [
-        { x: Math.max(1, Math.min(cols - 2, bx)), y: 1 },
-        { x: Math.max(1, Math.min(cols - 2, bx)), y: rows - 2 },
-        { x: 1, y: Math.max(1, Math.min(rows - 2, by)) },
-        { x: cols - 2, y: Math.max(1, Math.min(rows - 2, by)) },
-      ];
-      for (let e = 0; e < edgeCoords.length; e++) {
-        stampRay(edgeCoords[e].x, edgeCoords[e].y, radius, effectiveBlastTime, false);
-      }
+      const clampedX = Math.max(1, Math.min(cols - 2, bx));
+      const clampedY = Math.max(1, Math.min(rows - 2, by));
+      stampRay(clampedX, 1, radius, effectiveBlastTime, false);
+      stampRay(clampedX, rows - 2, radius, effectiveBlastTime, false);
+      stampRay(1, clampedY, radius, effectiveBlastTime, false);
+      stampRay(cols - 2, clampedY, radius, effectiveBlastTime, false);
     }
 
     return effectiveBlastTime;
@@ -380,9 +391,10 @@ export class HazardMapSystem {
     // 8. Bombs (flying, sliding, chain reactions)
     const bombs = this.scratchBombs;
     bombs.length = 0;
+    let slideOccReady = false;
     for (let i = 0; i < state.bombs.length && bombs.length < MAX_TRACKED_BOMBS; i++) {
       const b = state.bombs[i];
-      if (b.isHeld) continue;
+      if (b.isHeld || b.isSproutMine) continue;
       const idx = bombs.length;
       bombs.push(b);
 
@@ -399,6 +411,21 @@ export class HazardMapSystem {
       const bTimer = Math.max(0, b.timer);
 
       if (b.isMoving && b.moveDirection !== 'none') {
+        if (!slideOccReady) {
+          slideOccReady = true;
+          this.slideOccCount.fill(0);
+          for (let ob = 0; ob < state.bombs.length; ob++) {
+            const other = state.bombs[ob];
+            if (!other.isFlying && !other.isHeld && !other.isSproutMine) {
+              const obx = Math.round(other.x);
+              const oby = Math.round(other.y);
+              if (obx >= 0 && obx < cols && oby >= 0 && oby < rows) {
+                this.slideOccCount[oby * GRID_STRIDE + obx]++;
+              }
+            }
+          }
+        }
+
         let mdx = 0;
         let mdy = 0;
         if (b.moveDirection === 'up') mdy = -1;
@@ -415,15 +442,7 @@ export class HazardMapSystem {
           if (nx <= 0 || nx >= cols - 1 || ny <= 0 || ny >= rows - 1) break;
           const cell = state.grid[ny]?.[nx];
           if (!cell || cell.type === 'hard_block' || cell.type === 'soft_block') break;
-          const hitBomb = state.bombs.some(
-            (other) =>
-              other.id !== b.id &&
-              !other.isFlying &&
-              !other.isHeld &&
-              Math.round(other.x) === nx &&
-              Math.round(other.y) === ny
-          );
-          if (hitBomb) break;
+          if (this.slideOccCount[ny * GRID_STRIDE + nx] > 0) break;
 
           stampMin(nx, ny, Math.min(bTimer, step / Math.max(1, b.moveSpeed)));
           if (step <= maxDistAtFuse) {
@@ -440,9 +459,23 @@ export class HazardMapSystem {
       this.bombEffTimers[idx] = bTimer;
     }
 
-    // Chain-reaction relaxation
+    // Chain-reaction relaxation using O(1) tile linked list
     const bCount = bombs.length;
-    for (let pass = 0; pass < bCount; pass++) {
+    if (bCount > 1) {
+      this.bombHeadTile.fill(-1);
+      for (let k = 0; k < bCount; k++) {
+        if (!bombs[k].isFlying) {
+          const pkx = this.bombPredX[k];
+          const pky = this.bombPredY[k];
+          if (pkx >= 0 && pkx < cols && pky >= 0 && pky < rows) {
+            const tileIdx = pky * GRID_STRIDE + pkx;
+            this.bombNextIdx[k] = this.bombHeadTile[tileIdx];
+            this.bombHeadTile[tileIdx] = k;
+          }
+        }
+      }
+    }
+    for (let pass = 0; pass < bCount && bCount > 1; pass++) {
       let changed = false;
       for (let i = 0; i < bCount; i++) {
         const b = bombs[i];
@@ -461,12 +494,13 @@ export class HazardMapSystem {
             const cell = state.grid[fy]?.[fx];
             if (!cell || cell.type === 'hard_block') break;
 
-            for (let j = 0; j < bCount; j++) {
-              if (i === j || bombs[j].isFlying) continue;
-              if (this.bombPredX[j] === fx && this.bombPredY[j] === fy && chainTime < this.bombEffTimers[j]) {
+            let j = this.bombHeadTile[fy * GRID_STRIDE + fx];
+            while (j !== -1) {
+              if (j !== i && chainTime < this.bombEffTimers[j]) {
                 this.bombEffTimers[j] = chainTime;
                 changed = true;
               }
+              j = this.bombNextIdx[j];
             }
 
             if (cell.type === 'soft_block' && !b.pierce) break;
@@ -484,12 +518,13 @@ export class HazardMapSystem {
               const cell = state.grid[fy]?.[fx];
               if (!cell || cell.type === 'hard_block') break;
 
-              for (let j = 0; j < bCount; j++) {
-                if (i === j || bombs[j].isFlying) continue;
-                if (this.bombPredX[j] === fx && this.bombPredY[j] === fy && chainTime < this.bombEffTimers[j]) {
+              let j = this.bombHeadTile[fy * GRID_STRIDE + fx];
+              while (j !== -1) {
+                if (j !== i && chainTime < this.bombEffTimers[j]) {
                   this.bombEffTimers[j] = chainTime;
                   changed = true;
                 }
+                j = this.bombNextIdx[j];
               }
 
               if (cell.type === 'soft_block') break;
@@ -511,17 +546,6 @@ export class HazardMapSystem {
       const by = this.bombPredY[i];
       const effTime = this.bombEffTimers[i];
 
-      if (bomb.isSproutMine) {
-        if (forBot && (forBot.id === bomb.ownerId || forBot.character === 'sprout')) {
-          continue;
-        }
-        stampMin(bx, by, Math.min(effTime, 0.05));
-        if (effTime < 5.0) {
-          stampCross(bx, by, bomb.fireRadius, effTime, bomb.pierce);
-        }
-        continue;
-      }
-
       stampCross(bx, by, bomb.fireRadius, effTime, bomb.pierce);
 
       if (bomb.isPrismatic) {
@@ -541,15 +565,12 @@ export class HazardMapSystem {
       }
 
       if (bomb.isEchoBomb) {
-        const edgeCoords = [
-          { x: Math.max(1, Math.min(cols - 2, bx)), y: 1 },
-          { x: Math.max(1, Math.min(cols - 2, bx)), y: rows - 2 },
-          { x: 1, y: Math.max(1, Math.min(rows - 2, by)) },
-          { x: cols - 2, y: Math.max(1, Math.min(rows - 2, by)) },
-        ];
-        for (let e = 0; e < edgeCoords.length; e++) {
-          stampCross(edgeCoords[e].x, edgeCoords[e].y, bomb.fireRadius, effTime, false);
-        }
+        const clampedX = Math.max(1, Math.min(cols - 2, bx));
+        const clampedY = Math.max(1, Math.min(rows - 2, by));
+        stampCross(clampedX, 1, bomb.fireRadius, effTime, false);
+        stampCross(clampedX, rows - 2, bomb.fireRadius, effTime, false);
+        stampCross(1, clampedY, bomb.fireRadius, effTime, false);
+        stampCross(cols - 2, clampedY, bomb.fireRadius, effTime, false);
       }
     }
   }

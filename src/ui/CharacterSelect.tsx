@@ -1,663 +1,566 @@
 /**
- * MechaBombers - Character Selection Screen
- * Glossy Ice-White / Cobalt-Blue / Golden-Amber Arcade UI with 5×2 live 3D pedestal grid.
+ * MechaBombers - Full-Screen 3D Character Selection Screen
+ * Renders the exclusive 3D hangar stage across 100% of the viewport with the hero
+ * framed cleanly on the left outside any window, a non-overlapping toolbar beneath
+ * the character, and a focused info window displaying ONLY names and abilities.
  */
 
-import React, { useEffect, useRef, useState } from 'react';
-import { CharacterId, InputDevice, GameSettings } from '../game/types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { CharacterId, GameSettings } from '../game/types';
 import type { PlayerSlotConfig } from '../game/matchFactory';
+import { VALID_CHARACTER_IDS } from '../game/matchFactory';
 import { CHARACTERS } from '../game/constants';
+import { DeathmatchSettings, TeamId } from '../game/deathmatch';
 import { sound } from '../audio/soundEngine';
-import { getSmartDefaultDevice, inputManager } from '../game/inputManager';
+import { appResourceManager } from '../graphics/appResourceManager';
 import {
-  User,
-  Cpu,
-  Zap,
   ArrowLeft,
-  ArrowRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Footprints,
+  RotateCw,
   Shuffle,
-  Repeat,
-  Gamepad2,
-  Settings,
-  Info,
-  X,
-  Flame,
   Sparkles,
-  CheckCircle2,
+  Users,
+  Zap,
 } from 'lucide-react';
-import { CharacterGrid3D, CHARACTER_ORDER } from './CharacterGrid3D';
 import { CharacterSpotlight3D } from './CharacterSpotlight3D';
-import { GamepadMappingModal } from './GamepadMappingModal';
-import { ArcadeSpeedStripes } from './ArcadeSpeedStripes';
+import type { PlayableGameMode } from './ModeSelectScreen';
 
 export type { PlayerSlotConfig };
 
+interface AbilityEffectCopy {
+  effectPt: string;
+  effectEn: string;
+}
+
+/**
+ * Pure ability effects only — strictly character name, ability name, and ability effect.
+ */
+const ABILITY_EFFECTS_ONLY: Record<CharacterId, AbilityEffectCopy> = {
+  vektor: {
+    effectPt:
+      'Avança até 10 blocos à frente deixando um rastro de laser letal ativo por 3s. Fica invulnerável durante o avanço e imune ao próprio laser.',
+    effectEn:
+      'Dashes up to 10 tiles forward leaving a lethal laser trail active for 3s. Gains invulnerability during the dash and immunity to own laser.',
+  },
+  bastion: {
+    effectPt:
+      'Planta uma bomba especial que espalha magma letal persistente por 7s ao longo de todo o alcance da explosão. Imune ao próprio magma.',
+    effectEn:
+      'Plants a special bomb that spreads persistent lethal magma for 7s across its entire blast range. Immune to own magma.',
+  },
+  sprout: {
+    effectPt:
+      'Planta uma mina terrestre oculta com duração de 30s que detona instantaneamente quando um oponente pisa nela. Imune à própria mina.',
+    effectEn:
+      'Plants a concealed landmine lasting 30s that detonates instantly when an opponent steps on it. Immune to own mine.',
+  },
+  prism: {
+    effectPt:
+      'A próxima bomba adiciona 4 raios diagonais em padrão X além da explosão em cruz padrão, ampliando a cobertura de dano. Imune à própria explosão.',
+    effectEn:
+      'Next bomb adds 4 diagonal rays in an X pattern alongside the standard cross blast, expanding area coverage. Immune to own blast.',
+  },
+  fuse: {
+    effectPt:
+      'Planta uma bomba elétrica que cria um campo de choque letal por 5s sobre a área atingida, eliminando quem tocar. Imune ao próprio campo elétrico.',
+    effectEn:
+      'Plants an electric bomb creating a lethal shock field for 5s across the blast area, eliminating anyone who touches it. Immune to own field.',
+  },
+  aegis: {
+    effectPt:
+      'Ativa um escudo impenetrável por 3,5s contra explosões e habilidades. Ao terminar, dispara uma detonação mágica letal em até 2 blocos ao redor.',
+    effectEn:
+      'Grants an impenetrable 3.5s shield against explosions and abilities. Upon expiring, triggers a lethal magic burst within 2 tiles.',
+  },
+  hopper: {
+    effectPt:
+      'Salta até 10 blocos à frente na arena, atravessando bombas, blocos e obstáculos diretamente para escapar ou encurtar distância.',
+    effectEn:
+      'Leaps up to 10 tiles forward across the arena, clearing bombs, blocks, and obstacles to escape hazards or close gaps.',
+  },
+  echo: {
+    effectPt:
+      'Ao detonar a próxima bomba, réplicas explosivas percorrem as extremidades da arena usando o alcance de fogo atual de Echo.',
+    effectEn:
+      'When the next bomb detonates, resonant blast waves travel along the arena perimeter edges using Echo’s current fire range.',
+  },
+  clamp: {
+    effectPt:
+      'Agarra uma bomba ou oponente próximo por até 5s e permite arremessá-lo a uma distância de até 10 blocos à frente.',
+    effectEn:
+      'Grabs a nearby bomb or opponent for up to 5s and allows hurling them up to 10 tiles forward.',
+  },
+  nova: {
+    effectPt:
+      'Dispara 3 mísseis solares que atingem pontos aleatórios da arena e explodem ao tocar o chão. Imune às próprias explosões.',
+    effectEn:
+      'Launches 3 solar missiles that strike random tiles across the arena and detonate upon impact. Immune to own blasts.',
+  },
+};
+
+interface SequentialTarget {
+  keyId: number;
+  displayNum: number;
+  team?: TeamId;
+  character: CharacterId;
+  isRandom: boolean;
+}
+
 interface CharacterSelectProps {
+  mode: PlayableGameMode;
   settings: GameSettings;
   slots: PlayerSlotConfig[];
   onUpdateSlots: (updatedSlots: PlayerSlotConfig[]) => void;
-  onAdvanceToArenaSelect: () => void;
+  dmSettings: DeathmatchSettings;
+  onUpdateDmSettings: (next: DeathmatchSettings) => void;
+  onGridReady?: () => void;
+  onAdvanceToNextStep: () => void;
   onBack: () => void;
 }
 
-function formatDeviceShortLabel(device: InputDevice, isPt: boolean): string {
-  if (device.startsWith('gamepad_')) {
-    return `Pad ${parseInt(device.replace('gamepad_', ''), 10) + 1}`;
-  }
-  if (device === 'keyboard_1') return isPt ? 'Tecl. 1' : 'Key 1';
-  if (device === 'keyboard_2') return isPt ? 'Tecl. 2' : 'Key 2';
-  if (device === 'keyboard_3') return isPt ? 'Tecl. 3' : 'Key 3';
-  if (device === 'touch') return 'Touch';
-  return 'CPU';
-}
-
 export const CharacterSelect: React.FC<CharacterSelectProps> = ({
+  mode,
   settings,
   slots,
   onUpdateSlots,
-  onAdvanceToArenaSelect,
+  dmSettings,
+  onUpdateDmSettings,
+  onGridReady,
+  onAdvanceToNextStep,
   onBack,
 }) => {
   const isPt = settings.language === 'pt';
-  const [showGamepadModal, setShowGamepadModal] = useState(false);
-  const [activeSlotId, setActiveSlotId] = useState<number>(1);
-  const [hoveredCharId, setHoveredCharId] = useState<CharacterId | null>(null);
-  const [detailCharId, setDetailCharId] = useState<CharacterId | null>(null);
-  const [slotCursors, setSlotCursors] = useState<Record<number, CharacterId>>(() =>
-    slots.reduce(
-      (acc, s) => ({ ...acc, [s.id]: s.character || 'vektor' }),
-      {} as Record<number, CharacterId>
-    )
+  const isDark = settings.uiTheme === 'dark';
+  const isTeamMode = mode === 'deathmatch' || mode === 'defense';
+
+  const targets: SequentialTarget[] = useMemo(() => {
+    if (isTeamMode) {
+      return dmSettings.participants.map((p, idx) => ({
+        keyId: p.id,
+        displayNum: idx + 1,
+        team: p.team,
+        character: VALID_CHARACTER_IDS.includes(p.character) ? p.character : 'vektor',
+        isRandom: Boolean(p.isRandom),
+      }));
+    }
+    return slots.map((s) => ({
+      keyId: s.id,
+      displayNum: s.id,
+      character: VALID_CHARACTER_IDS.includes(s.character) ? s.character : 'vektor',
+      isRandom: Boolean(s.isRandom),
+    }));
+  }, [isTeamMode, dmSettings.participants, slots]);
+
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [maxUnlockedIdx, setMaxUnlockedIdx] = useState(0);
+  const safeIdx = Math.min(activeIdx, Math.max(0, targets.length - 1));
+  const currentTarget = targets[safeIdx];
+
+  const [browsedChar, setBrowsedChar] = useState<CharacterId>(
+    () => currentTarget?.character || 'vektor'
+  );
+  const [pickRandom, setPickRandom] = useState<boolean>(
+    () => Boolean(currentTarget?.isRandom)
   );
 
-  const slotsRef = useRef(slots);
-  slotsRef.current = slots;
-  const onUpdateSlotsRef = useRef(onUpdateSlots);
-  onUpdateSlotsRef.current = onUpdateSlots;
-  const slotCursorsRef = useRef(slotCursors);
-  slotCursorsRef.current = slotCursors;
+  // Stage animation controls lifted outside 3D canvas so they never overlap HUD panels
+  const [isWalking, setIsWalking] = useState(false);
+  const [autoSpin, setAutoSpin] = useState(false);
+  const [poseBurstCount, setPoseBurstCount] = useState(0);
 
-  const gridContainerRef = useRef<HTMLDivElement>(null);
-  const slotRefs = useRef<Partial<Record<CharacterId, HTMLDivElement | null>>>({});
-
-  const activeSlot = slots.find((s) => s.id === activeSlotId) || slots[0];
-  const inspectedCharId: CharacterId = activeSlot.character || 'vektor';
-
-  // Isolate global spatial UI nav to primary pad while CharacterSelect is visible without modals
   useEffect(() => {
-    const enabled = !showGamepadModal && !detailCharId;
-    if (enabled) {
-      document.body.dataset.charSelectMultiPad = 'true';
-    } else {
-      delete document.body.dataset.charSelectMultiPad;
-    }
-    return () => {
-      delete document.body.dataset.charSelectMultiPad;
-    };
-  }, [showGamepadModal, detailCharId]);
+    const t = targets[safeIdx];
+    if (!t) return;
+    setBrowsedChar(t.character || 'vektor');
+    setPickRandom(Boolean(t.isRandom));
+    void appResourceManager.preloadCharacterAssets(t.character || 'vektor');
+  }, [safeIdx]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Independent simultaneous gamepad character selection for all Human gamepad slots (especially P2..P6)
   useEffect(() => {
-    if (showGamepadModal || detailCharId) return;
+    onGridReady?.();
+  }, [onGridReady]);
 
-    const lastMoveBySlot = new Map<number, number>();
-    const prevPadButtons = new Map<number, boolean[]>();
-    let animId = 0;
+  useEffect(() => {
+    const idx = VALID_CHARACTER_IDS.indexOf(browsedChar);
+    const nextChar = VALID_CHARACTER_IDS[(idx + 1) % VALID_CHARACTER_IDS.length];
+    const prevChar =
+      VALID_CHARACTER_IDS[(idx - 1 + VALID_CHARACTER_IDS.length) % VALID_CHARACTER_IDS.length];
+    void appResourceManager.preloadCharacterAssets(browsedChar);
+    if (nextChar) void appResourceManager.preloadCharacterAssets(nextChar);
+    if (prevChar) void appResourceManager.preloadCharacterAssets(prevChar);
+  }, [browsedChar]);
 
-    const pollMultiPadSelection = () => {
-      if (!inputManager.isUiNavigationSuppressed() && typeof navigator !== 'undefined' && navigator.getGamepads) {
-        const now = performance.now();
-        const pads = navigator.getGamepads();
-        const currentSlots = slotsRef.current;
-        const order = inputManager.getConnectionOrder();
-        const primaryPadIdx = order.length > 0 ? order[0] : 0;
-
-        for (let si = 0; si < currentSlots.length; si++) {
-          const slot = currentSlots[si];
-          if (slot.isAi || !slot.inputDevice.startsWith('gamepad_')) continue;
-          const padIdx = parseInt(slot.inputDevice.replace('gamepad_', ''), 10);
-          const pad = pads[padIdx];
-          if (!pad || !pad.connected) continue;
-
-          // For the primary pad (slot navigating header UI), only intercept character grid picks if focused on a char card or BODY
-          const activeEl = document.activeElement as HTMLElement | null;
-          const isPrimaryInUiButton =
-            padIdx === primaryPadIdx &&
-            activeEl &&
-            activeEl.tagName !== 'BODY' &&
-            activeEl.dataset.charCard !== 'true';
-          if (isPrimaryInUiButton) continue;
-
-          const mapping = inputManager.getMapping(padIdx);
-          const th = Math.max(0.4, mapping.dpadThreshold);
-          const up = !!pad.buttons[mapping.moveUp]?.pressed || !!pad.buttons[12]?.pressed || (pad.axes[1] ?? 0) < -th;
-          const down = !!pad.buttons[mapping.moveDown]?.pressed || !!pad.buttons[13]?.pressed || (pad.axes[1] ?? 0) > th;
-          const left = !!pad.buttons[mapping.moveLeft]?.pressed || !!pad.buttons[14]?.pressed || (pad.axes[0] ?? 0) < -th;
-          const right = !!pad.buttons[mapping.moveRight]?.pressed || !!pad.buttons[15]?.pressed || (pad.axes[0] ?? 0) > th;
-
-          const lastMove = lastMoveBySlot.get(slot.id) || 0;
-          if ((up || down || left || right) && now - lastMove > 175) {
-            lastMoveBySlot.set(slot.id, now);
-            const curChar = slotCursorsRef.current[slot.id] || slot.character || 'vektor';
-            let idx = CHARACTER_ORDER.indexOf(curChar);
-            if (idx < 0) idx = 0;
-            if (left) idx = (idx - 1 + CHARACTER_ORDER.length) % CHARACTER_ORDER.length;
-            else if (right) idx = (idx + 1) % CHARACTER_ORDER.length;
-            else if (up) idx = (idx - 5 + CHARACTER_ORDER.length) % CHARACTER_ORDER.length;
-            else if (down) idx = (idx + 5) % CHARACTER_ORDER.length;
-            const nextChar = CHARACTER_ORDER[idx];
-            sound.playMenuMove();
-            setSlotCursors((prev) => ({ ...prev, [slot.id]: nextChar }));
-            // Also update slot hover / focus highlight for secondary players immediately
-            if (slot.id === activeSlotId) {
-              setHoveredCharId(nextChar);
-            }
-          }
-
-          const prevBtns = prevPadButtons.get(padIdx) || [];
-          const confirmDown = !!pad.buttons[0]?.pressed || !!pad.buttons[mapping.special]?.pressed;
-          const randomDown = !!pad.buttons[3]?.pressed || !!pad.buttons[mapping.mountAbility]?.pressed;
-
-          const prevConfirm = !!prevBtns[0] || !!prevBtns[mapping.special];
-          const prevRandom = !!prevBtns[3] || !!prevBtns[mapping.mountAbility];
-
-          if (confirmDown && !prevConfirm) {
-            const chosenChar = slotCursorsRef.current[slot.id] || slot.character || 'vektor';
-            sound.playMenuSelect();
-            onUpdateSlotsRef.current(
-              slotsRef.current.map((s) =>
-                s.id === slot.id ? { ...s, character: chosenChar, isRandom: false } : s
-              )
-            );
-          } else if (randomDown && !prevRandom) {
-            sound.playMenuSelect();
-            onUpdateSlotsRef.current(
-              slotsRef.current.map((s) =>
-                s.id === slot.id ? { ...s, isRandom: !s.isRandom } : s
-              )
-            );
-          }
-
-          prevPadButtons.set(
-            padIdx,
-            pad.buttons.map((b) => !!b?.pressed)
-          );
-        }
-      }
-      animId = requestAnimationFrame(pollMultiPadSelection);
-    };
-
-    animId = requestAnimationFrame(pollMultiPadSelection);
-    return () => cancelAnimationFrame(animId);
-  }, [showGamepadModal, detailCharId, activeSlotId]);
-
-  const handleSelectSlot = (slotId: number) => {
+  const cycleChar = (dir: -1 | 1) => {
     sound.playMenuMove();
-    setActiveSlotId(slotId);
+    setPickRandom(false);
+    const idx = VALID_CHARACTER_IDS.indexOf(browsedChar);
+    const safeCharIdx = idx >= 0 ? idx : 0;
+    const nextIdx = (safeCharIdx + dir + VALID_CHARACTER_IDS.length) % VALID_CHARACTER_IDS.length;
+    setBrowsedChar(VALID_CHARACTER_IDS[nextIdx]);
   };
 
-  const handleAssignCharacter = (cId: CharacterId) => {
-    sound.playMenuSelect();
-    const updated = slots.map((s) =>
-      s.id === activeSlotId ? { ...s, character: cId, isRandom: false } : s
-    );
-    onUpdateSlots(updated);
-  };
+  const confirmCurrentSlotRef = useRef<() => void>(() => {});
 
-  const handleToggleRandomSlot = (slotId: number) => {
+  const handleConfirmCurrentSlot = () => {
+    if (!currentTarget) return;
     sound.playMenuSelect();
-    const updated = slots.map((s) =>
-      s.id === slotId ? { ...s, isRandom: !s.isRandom } : s
-    );
-    onUpdateSlots(updated);
-  };
+    void appResourceManager.preloadCharacterAssets(browsedChar);
 
-  const toggleSlotAi = (id: number) => {
-    sound.playMenuSelect();
-    const updated: PlayerSlotConfig[] = slots.map((s) => {
-      if (s.id !== id) return s;
-      const nextAi = !s.isAi;
-      const existingDevices = slots.reduce(
-        (acc, curr) => ({ ...acc, [curr.id]: curr.inputDevice }),
-        {} as Record<number, InputDevice>
+    if (isTeamMode) {
+      onUpdateDmSettings({
+        ...dmSettings,
+        participants: dmSettings.participants.map((p) =>
+          p.id === currentTarget.keyId
+            ? { ...p, character: browsedChar, isRandom: pickRandom }
+            : p
+        ),
+      });
+    } else {
+      onUpdateSlots(
+        slots.map((s) =>
+          s.id === currentTarget.keyId
+            ? { ...s, character: browsedChar, isRandom: pickRandom }
+            : s
+        )
       );
-      const newDevice = getSmartDefaultDevice(id, nextAi, existingDevices);
-      return {
-        ...s,
-        isAi: nextAi,
-        inputDevice: newDevice,
-      };
-    });
-    onUpdateSlots(updated);
-  };
+    }
 
-  const detailChar = detailCharId ? CHARACTERS[detailCharId] : null;
+    if (safeIdx + 1 < targets.length) {
+      const nextSlotIdx = safeIdx + 1;
+      setMaxUnlockedIdx((prev) => Math.max(prev, nextSlotIdx));
+      setActiveIdx(nextSlotIdx);
+    } else {
+      onAdvanceToNextStep();
+    }
+  };
+  confirmCurrentSlotRef.current = handleConfirmCurrentSlot;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (activeEl && activeEl.tagName === 'INPUT') return;
+      if (e.key === 'ArrowLeft' || e.code === 'KeyA') {
+        e.preventDefault();
+        cycleChar(-1);
+      } else if (e.key === 'ArrowRight' || e.code === 'KeyD') {
+        e.preventDefault();
+        cycleChar(1);
+      } else if (e.key === 'Enter' && (!activeEl || activeEl.tagName === 'BODY')) {
+        e.preventDefault();
+        confirmCurrentSlotRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  const charDef = CHARACTERS[browsedChar] || CHARACTERS.vektor;
+  const effectCopy = ABILITY_EFFECTS_ONLY[browsedChar] || ABILITY_EFFECTS_ONLY.vektor;
+  const isFinalSlot = safeIdx === targets.length - 1;
 
   return (
-    <div className="relative w-full h-[100dvh] flex flex-col select-none overflow-hidden mb-bg-ice text-[#0A1D3B]">
-      {/* 1. TOP GLOSSY HEADER BAR */}
-      <header className="mb-header-bar w-full px-3 sm:px-5 py-2 flex items-center justify-between gap-2 shrink-0 z-20">
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-          <button
-            data-back-button="true"
-            onClick={() => {
-              sound.playMenuSelect();
-              onBack();
-            }}
-            className="w-9 h-9 sm:w-10 sm:h-9 rounded-xl mb-btn-ice flex items-center justify-center cursor-pointer shrink-0"
-            title={isPt ? 'Voltar' : 'Back'}
-          >
-            <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A1D3B] stroke-[2.75]" />
-          </button>
-
-          <h1 className="font-ui font-black text-base sm:text-xl md:text-2xl tracking-tight text-[#0A1D3B] uppercase truncate">
-            {isPt ? 'SELEÇÃO DE PERSONAGEM' : 'CHARACTER SELECT'}
-          </h1>
-
-          <ArcadeSpeedStripes className="hidden lg:flex w-40 xl:w-56 shrink-0" />
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={() => {
-              sound.playMenuSelect();
-              setShowGamepadModal(true);
-            }}
-            className="flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-2 rounded-full mb-btn-blue font-ui font-black text-xs sm:text-sm tracking-wide uppercase cursor-pointer whitespace-nowrap"
-            title={isPt ? 'Controles e Gamepads' : 'Controls & Gamepads'}
-          >
-            <Gamepad2 className="w-4 h-4 shrink-0" />
-            <span className="hidden sm:inline">{isPt ? 'CONTROLES' : 'CONTROLS'}</span>
-          </button>
-
-          <button
-            data-autofocus="true"
-            onClick={() => {
-              sound.playMenuSelect();
-              onAdvanceToArenaSelect();
-            }}
-            className="flex items-center gap-1.5 sm:gap-2 px-4 sm:px-6 py-2 rounded-full mb-btn-gold font-ui font-black text-xs sm:text-sm tracking-wide uppercase cursor-pointer whitespace-nowrap"
-          >
-            <span className="hidden sm:inline">{isPt ? 'AVANÇAR CENÁRIO' : 'STAGE SELECT'}</span>
-            <span className="sm:hidden">{isPt ? 'CENÁRIO' : 'STAGE'}</span>
-            <ArrowRight className="w-4 h-4 text-[#0A1D3B] stroke-[2.75] shrink-0" />
-          </button>
-        </div>
-      </header>
-
-      {/* 2. TOP PARTICIPANT SLOTS ROW (P1–P6) */}
-      <div className="w-full max-w-[1520px] mx-auto px-3 sm:px-5 pt-2.5 pb-2 shrink-0 overflow-x-auto">
-        <div className="grid grid-cols-6 gap-1.5 sm:gap-2 min-w-[780px] lg:min-w-0">
-          {slots.map((slot) => {
-            const char = CHARACTERS[slot.character] || CHARACTERS.vektor;
-            const isSlotActive = slot.id === activeSlotId;
-            const isRandom = !!slot.isRandom;
-
-            return (
-              <div
-                key={slot.id}
-                onClick={() => handleSelectSlot(slot.id)}
-                className={`rounded-2xl p-2 flex flex-col justify-between gap-1.5 transition-all cursor-pointer ${
-                  isSlotActive
-                    ? 'border-[2.5px] border-[#F59E0B] bg-gradient-to-b from-[#FFFFFF] to-[#FFFBEB] shadow-[0_0_0_2px_rgba(253,224,71,0.65),0_4px_10px_rgba(245,158,11,0.22)]'
-                    : 'border-2 border-[#0F2B5B] bg-gradient-to-b from-[#FFFFFF] to-[#E8F1FF] shadow-[0_3px_0_rgba(15,43,91,0.18)] hover:border-[#1D5BC4]'
-                }`}
-              >
-                {/* Slot Row 1: P# badge + Character Name / ALEATÓRIO + Shuffle Toggle */}
-                <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span
-                      className={`px-2 py-0.5 rounded-lg border-[2px] border-[#0F2B5B] font-ui font-black text-xs shrink-0 ${
-                        isSlotActive
-                          ? 'bg-gradient-to-b from-[#38BDF8] to-[#0284C7] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.6)]'
-                          : 'bg-gradient-to-b from-[#FFFFFF] to-[#E2EEFF] text-[#0A1D3B]'
-                      }`}
-                    >
-                      P{slot.id}
-                    </span>
-
-                    <span className="font-ui font-black text-sm sm:text-base text-[#0A1D3B] truncate tracking-tight">
-                      {isRandom ? (isPt ? 'ALEATÓRIO' : 'RANDOM') : char.name}
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleToggleRandomSlot(slot.id);
-                    }}
-                    className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer shrink-0 ${
-                      isRandom
-                        ? 'mb-btn-purple'
-                        : 'bg-gradient-to-b from-[#FFFFFF] to-[#E2EEFF] border-2 border-[#0F2B5B] text-[#0A1D3B] hover:bg-[#DBEAFE]'
-                    }`}
-                    title={isPt ? 'Alternar Aleatório' : 'Toggle Random'}
-                  >
-                    {isRandom ? (
-                      <Shuffle className="w-3.5 h-3.5 stroke-[2.5]" />
-                    ) : (
-                      <Repeat className="w-3.5 h-3.5 stroke-[2.5]" />
-                    )}
-                  </button>
-                </div>
-
-                {/* Slot Row 2: HUMANO + CONFIG. OR full-width CPU */}
-                <div className="flex items-center gap-1.5">
-                  {slot.isAi ? (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleSlotAi(slot.id);
-                      }}
-                      className="w-full py-1 px-2 rounded-[0.65rem] bg-gradient-to-b from-[#F8FAFF] to-[#DBEAFE] border-[1.5px] border-[#1D5BC4] hover:border-[#0F2B5B] text-[#0A1D3B] flex items-center justify-center gap-1.5 font-ui font-black text-[11px] tracking-wide uppercase cursor-pointer shadow-[inset_0_1px_0_#FFFFFF]"
-                      title={isPt ? 'Alternar para Humano' : 'Switch to Human'}
-                    >
-                      <Cpu className="w-3.5 h-3.5 text-[#0F2B5B]" />
-                      <span>CPU</span>
-                    </button>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleSlotAi(slot.id);
-                        }}
-                        className="flex-1 py-1 px-1.5 mb-btn-green flex items-center justify-center gap-1 font-ui font-black text-[11px] uppercase cursor-pointer whitespace-nowrap"
-                        title={isPt ? 'Alternar para CPU' : 'Switch to CPU'}
-                      >
-                        <User className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
-                        <span>{isPt ? 'HUMANO' : 'HUMAN'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setShowGamepadModal(true);
-                        }}
-                        className="flex-1 py-1 px-1.5 rounded-[0.65rem] bg-gradient-to-b from-[#FFEC5C] to-[#F59E0B] border-2 border-[#0F2B5B] text-[#0A1D3B] flex items-center justify-center gap-1 font-ui font-black text-[11px] uppercase cursor-pointer shadow-[0_2px_0_#0F2B5B] hover:brightness-105 whitespace-nowrap"
-                        title={`${isPt ? 'Configurar dispositivo' : 'Configure device'}: ${formatDeviceShortLabel(slot.inputDevice, isPt)}`}
-                      >
-                        <Settings className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
-                        <span>{isPt ? 'CONFIG.' : 'SETUP'}</span>
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+    <div className="relative w-full h-[100dvh] overflow-hidden select-none text-[#0A1D3B] dark:text-slate-100">
+      {/* FULL-SCREEN EXCLUSIVE 3D CHARACTER HANGAR STAGE */}
+      <div className="absolute inset-0 z-0">
+        <CharacterSpotlight3D
+          charId={browsedChar}
+          isPt={isPt}
+          isDark={isDark}
+          isWalking={isWalking}
+          autoSpin={autoSpin}
+          poseBurstCount={poseBurstCount}
+          hideFloatingControls
+          className="w-full h-full"
+        />
       </div>
 
-      {/* 3. COBALT-FRAMED 5x2 CHARACTER SELECTION GRID */}
-      <div className="flex-1 min-h-0 w-full max-w-[1460px] mx-auto px-3 sm:px-5 pb-3 flex flex-col">
-        <div className="relative flex-1 min-h-0 rounded-[22px] border-[2.5px] border-[#1D5BC4] bg-white p-2 sm:p-2.5 shadow-[0_6px_18px_rgba(15,43,91,0.12)] overflow-y-auto lg:overflow-hidden">
-          <div
-            ref={gridContainerRef}
-            className="relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 lg:grid-rows-2 gap-2.5 w-full lg:h-full"
-          >
-            {/* Single shared WebGLRenderer drawing all 10 3D robots on colored pedestals */}
-            <CharacterGrid3D
-              gridContainerRef={gridContainerRef}
-              slotRefs={slotRefs}
-              selectedCharId={inspectedCharId}
-              hoveredCharId={hoveredCharId}
-            />
+      {/* UNIFIED ADAPTIVE NON-OVERLAPPING HUD OVERLAY */}
+      <div className="relative z-20 w-full h-full flex flex-col justify-between p-2 sm:p-3.5 lg:p-5 [@media(max-height:460px)]:p-2 gap-1.5 sm:gap-2.5 pointer-events-none">
+        {/* TOP NAVIGATION & SEQUENTIAL P1..PN STRIP */}
+        <header className="shrink-0 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 shrink-0 pointer-events-auto">
+            <button
+              type="button"
+              data-back-button="true"
+              onClick={() => {
+                sound.playMenuCancel();
+                if (safeIdx > 0) {
+                  setActiveIdx(safeIdx - 1);
+                } else {
+                  onBack();
+                }
+              }}
+              className="h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-xl mb-btn-ice flex items-center gap-1 cursor-pointer font-ui font-black text-[11px] sm:text-xs uppercase whitespace-nowrap"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.75]" />
+              <span>
+                {safeIdx > 0
+                  ? `P${targets[safeIdx - 1].displayNum}`
+                  : isPt
+                  ? 'VOLTAR'
+                  : 'BACK'}
+              </span>
+            </button>
 
-            {CHARACTER_ORDER.map((cId) => {
-              const char = CHARACTERS[cId];
-              const isSelected = inspectedCharId === cId && !activeSlot.isRandom;
-              const assignedSlots = slots.filter((s) => !s.isRandom && s.character === cId);
-              const cursorSlots = slots.filter(
-                (s) => !s.isAi && s.inputDevice.startsWith('gamepad_') && slotCursors[s.id] === cId
-              );
+            <button
+              type="button"
+              onClick={() => {
+                sound.playMenuCancel();
+                onBack();
+              }}
+              aria-label={isPt ? 'Jogadores' : 'Players'}
+              className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl mb-btn-ice flex items-center gap-1.5 font-ui font-black text-[11px] sm:text-xs uppercase cursor-pointer whitespace-nowrap"
+            >
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">{isPt ? 'JOGADORES' : 'PLAYERS'}</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto min-w-0 justify-start sm:justify-end pointer-events-auto py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {targets.map((target, idx) => {
+              const isCurrent = idx === safeIdx;
+              const isConfirmed = idx < maxUnlockedIdx || idx < safeIdx;
+              const canRevisit = idx <= maxUnlockedIdx;
+              const pickedChar = CHARACTERS[target.character] || CHARACTERS.vektor;
 
               return (
-                <div
-                  key={cId}
-                  data-char-card="true"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => handleAssignCharacter(cId)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      handleAssignCharacter(cId);
-                    }
+                <button
+                  key={target.keyId}
+                  type="button"
+                  disabled={!canRevisit}
+                  onClick={() => {
+                    if (!canRevisit) return;
+                    sound.playMenuMove();
+                    setActiveIdx(idx);
                   }}
-                  onMouseEnter={() => {
-                    if (hoveredCharId !== cId) {
-                      sound.playMenuMove();
-                      setHoveredCharId(cId);
-                    }
-                  }}
-                  onMouseLeave={() => {
-                    if (hoveredCharId === cId) setHoveredCharId(null);
-                  }}
-                  className={`relative rounded-2xl overflow-hidden flex items-stretch p-1.5 sm:p-2 cursor-pointer transition-all min-h-[160px] lg:min-h-0 ${
-                    isSelected
-                      ? 'mb-blueprint-grid-active border-[3px] border-[#FACC15] shadow-[0_0_16px_rgba(250,204,21,0.65),inset_0_0_12px_rgba(255,255,255,0.45)]'
-                      : cursorSlots.length > 0
-                      ? 'mb-blueprint-grid border-[2.5px] border-[#38BDF8] shadow-[0_0_12px_rgba(56,189,248,0.45)]'
-                      : 'mb-blueprint-grid border-2 border-[#93C5FD] hover:border-[#2563EB] hover:shadow-[0_4px_12px_rgba(37,99,235,0.18)]'
+                  className={`h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl border-2 flex items-center gap-1 text-left transition-all shrink-0 ${
+                    isCurrent
+                      ? 'border-[#0F2B5B] bg-[#FFD014] text-[#0A1D3B] shadow-[0_2px_0_#0F2B5B] cursor-pointer'
+                      : isConfirmed
+                      ? 'border-[#16A34A] bg-white/95 dark:bg-[#0f172a]/95 text-[#0A1D3B] dark:text-slate-100 cursor-pointer hover:border-[#38BDF8]'
+                      : 'border-[#94A3B8]/70 dark:border-slate-700 bg-white/75 dark:bg-[#0b1324]/80 opacity-60 cursor-not-allowed'
                   }`}
                 >
-                  {/* Top-left subtle assigned slot & active pad cursor pills (P1..P6) */}
-                  {(assignedSlots.length > 0 || cursorSlots.length > 0) && (
-                    <div className="absolute top-1.5 left-1.5 z-20 flex flex-wrap items-center gap-1 pointer-events-none max-w-[75%]">
-                      {assignedSlots.map((as) => (
-                        <span
-                          key={`pick_${as.id}`}
-                          className={`px-1.5 py-0.5 rounded-md text-[9px] font-ui font-black border border-[#0F2B5B] shadow-xs ${
-                            as.id === activeSlotId
-                              ? 'bg-[#FACC15] text-[#0A1D3B]'
-                              : 'bg-white/95 text-[#0F2B5B]'
-                          }`}
-                        >
-                          P{as.id}
-                        </span>
-                      ))}
-                      {cursorSlots
-                        .filter((cs) => !assignedSlots.some((as) => as.id === cs.id))
-                        .map((cs) => (
-                          <span
-                            key={`cur_${cs.id}`}
-                            className="px-1.5 py-0.5 rounded-md text-[9px] font-ui font-black border border-dashed border-[#0284C7] bg-[#E0F2FE] text-[#0369A1] shadow-xs"
-                          >
-                            P{cs.id}?
-                          </span>
-                        ))}
-                    </div>
-                  )}
-
-                  {/* Top-right Info Modal Trigger */}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      sound.playMenuSelect();
-                      setDetailCharId(cId);
-                    }}
-                    className="absolute top-1.5 right-1.5 z-30 w-6 h-6 rounded-full bg-white/90 hover:bg-[#FACC15] border border-[#0F2B5B]/40 flex items-center justify-center text-[#0F2B5B] cursor-pointer transition-colors"
-                    title={isPt ? 'Ver ficha 3D & atributos' : 'View 3D stats & details'}
+                  <span
+                    className={`px-1.5 py-0.5 rounded font-ui font-black text-[10px] leading-none ${
+                      target.team === 'blue'
+                        ? 'bg-[#2563EB] text-white'
+                        : target.team === 'red'
+                        ? 'bg-[#DC2626] text-white'
+                        : 'bg-[#0A1D3B] text-[#FFD014]'
+                    }`}
                   >
-                    <Info className="w-3.5 h-3.5" />
-                  </button>
-
-                  {/* Left/Center: 3D Robot Stage + Overlapping White Pill Nameplate */}
-                  <div className="w-[57%] h-full relative flex flex-col items-center justify-end pb-0.5">
-                    <div
-                      ref={(el) => {
-                        slotRefs.current[cId] = el;
-                      }}
-                      className="w-full flex-1 min-h-[115px] pointer-events-none"
-                    />
-                    <div
-                      className={`relative z-20 -mt-3 px-3.5 py-0.5 rounded-full bg-white border-2 border-[#0F2B5B] shadow-[0_2.5px_0_#0F2B5B] font-ui font-black text-xs sm:text-sm text-[#0A1D3B] whitespace-nowrap tracking-tight transition-transform ${
-                        isSelected ? 'scale-105' : ''
-                      }`}
-                    >
-                      {char.name}
-                    </div>
-                  </div>
-
-                  {/* Right Side: Dark Royal-Navy HABILIDADE Plaque */}
-                  <div className="w-[43%] relative z-20 flex flex-col justify-center pl-1 pr-0.5">
-                    <div className="bg-gradient-to-b from-[#1A4B8C] to-[#0D2B59] rounded-xl border border-[#60A5FA]/55 p-2 shadow-[0_3px_8px_rgba(10,29,59,0.28)] flex flex-col gap-1">
-                      <div className="flex items-center gap-1 border-b border-[#60A5FA]/30 pb-1">
-                        <Zap className="w-3.5 h-3.5 text-[#FACC15] fill-[#FACC15] shrink-0" />
-                        <span className="font-ui font-black text-[9.5px] sm:text-[10px] tracking-wider text-white uppercase truncate">
-                          {isPt ? 'HABILIDADE' : 'ABILITY'}
-                        </span>
-                      </div>
-
-                      <div className="font-ui font-extrabold text-[10px] text-[#FDE047] leading-tight line-clamp-1">
-                        {isPt ? char.abilityNamePt : char.abilityNameEn}
-                      </div>
-
-                      <p className="font-ui text-[9px] text-[#DCEBFF] leading-snug line-clamp-3">
-                        {isPt ? char.abilityDescPt : char.abilityDescEn}
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                    P{target.displayNum}
+                  </span>
+                  <span className="hidden md:inline font-ui font-black text-[11px] uppercase whitespace-nowrap">
+                    {isCurrent
+                      ? pickRandom
+                        ? isPt
+                          ? 'ALEAT.'
+                          : 'RAND'
+                        : charDef.name
+                      : isConfirmed
+                      ? target.isRandom
+                        ? isPt
+                          ? 'ALEAT.'
+                          : 'RAND'
+                        : pickedChar.name
+                      : '—'}
+                  </span>
+                  {isConfirmed && !isCurrent && (
+                    <Check className="w-3 h-3 text-[#16A34A] dark:text-emerald-400 stroke-[3]" />
+                  )}
+                </button>
               );
             })}
           </div>
-        </div>
-      </div>
+        </header>
 
-      {/* Detailed 3D Character Spotlight & Stats Modal */}
-      {detailChar && (
-        <div
-          className="fixed inset-0 z-50 bg-[#0A1D3B]/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 select-none"
-          onClick={() => setDetailCharId(null)}
-        >
-          <div
-            className="mb-panel max-w-3xl w-full max-h-[90dvh] overflow-hidden flex flex-col md:flex-row"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="w-full md:w-5/12 h-64 md:h-auto min-h-[260px] bg-[#DBEAFE] border-b-2 md:border-b-0 md:border-r-2 border-[#0F2B5B] relative">
-              <CharacterSpotlight3D
-                charId={detailChar.id}
-                activeSlotId={activeSlot.id}
-                isPt={isPt}
-                className="w-full h-full"
-              />
+        {/* ADAPTIVE STAGE BODY:
+            - Portrait (vertical): Hero + Action Strip on top open stage; Right-aligned Info Window + Quick Pick below
+            - Landscape (horizontal, including phones!): Hero + Action Strip cleanly on LEFT; Info Window + Actions cleanly on RIGHT */}
+        <div className="flex-1 min-h-0 flex flex-col [@media(orientation:landscape)]:grid [@media(orientation:landscape)]:grid-cols-12 gap-2 sm:gap-3 items-stretch">
+          {/* LEFT / UPPER HERO STAGE COLUMN (Canvas stays open for 360° drag; toolbar sits cleanly at bottom) */}
+          <div className="flex-1 min-h-0 [@media(orientation:landscape)]:col-span-6 lg:col-span-7 flex flex-col justify-end">
+            <div className="pointer-events-auto flex items-center justify-center gap-1 sm:gap-1.5 flex-wrap pb-0.5 [@media(max-height:460px)]:pb-0">
+              <button
+                type="button"
+                onClick={() => cycleChar(-1)}
+                aria-label={isPt ? 'Personagem anterior' : 'Previous character'}
+                className="w-8 h-8 sm:w-9 sm:h-9 [@media(max-height:460px)]:w-7 [@media(max-height:460px)]:h-7 rounded-xl mb-btn-gold flex items-center justify-center cursor-pointer hover:scale-105 transition-transform shrink-0"
+              >
+                <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A1D3B] stroke-[3]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsWalking((prev) => !prev)}
+                className={`h-8 sm:h-9 [@media(max-height:460px)]:h-7 px-2.5 sm:px-3 [@media(max-height:460px)]:px-2 rounded-xl font-ui font-black text-[10px] sm:text-[11px] flex items-center gap-1 cursor-pointer border-2 border-[#0F2B5B] dark:border-[#335596] shadow-[0_2px_0_#0F2B5B] dark:shadow-[0_2px_0_#040812] transition-colors whitespace-nowrap ${
+                  isWalking
+                    ? 'bg-[#10B981] text-white'
+                    : 'bg-white dark:bg-[#172542] text-[#0A1D3B] dark:text-slate-100 hover:bg-[#D1FAE5] dark:hover:bg-emerald-950'
+                }`}
+              >
+                <Footprints className="w-3.5 h-3.5 shrink-0" />
+                <span>{isPt ? 'ANDAR' : 'WALK'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPoseBurstCount((c) => c + 1)}
+                className="h-8 sm:h-9 [@media(max-height:460px)]:h-7 px-2.5 sm:px-3 [@media(max-height:460px)]:px-2 rounded-xl mb-btn-gold font-ui font-black text-[10px] sm:text-[11px] flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>POSE</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAutoSpin((prev) => !prev)}
+                className={`h-8 sm:h-9 [@media(max-height:460px)]:h-7 px-2.5 sm:px-3 [@media(max-height:460px)]:px-2 rounded-xl font-ui font-black text-[10px] sm:text-[11px] flex items-center gap-1 cursor-pointer border-2 border-[#0F2B5B] dark:border-[#335596] shadow-[0_2px_0_#0F2B5B] dark:shadow-[0_2px_0_#040812] transition-colors whitespace-nowrap ${
+                  autoSpin
+                    ? 'bg-[#1668F0] text-white'
+                    : 'bg-white dark:bg-[#172542] text-[#0A1D3B] dark:text-slate-100 hover:bg-[#FEF08A] dark:hover:bg-sky-900'
+                }`}
+              >
+                <RotateCw className={`w-3.5 h-3.5 shrink-0 ${autoSpin ? 'animate-spin' : ''}`} />
+                <span>{isPt ? 'GIRAR' : 'SPIN'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => cycleChar(1)}
+                aria-label={isPt ? 'Próximo personagem' : 'Next character'}
+                className="w-8 h-8 sm:w-9 sm:h-9 [@media(max-height:460px)]:w-7 [@media(max-height:460px)]:h-7 rounded-xl mb-btn-gold flex items-center justify-center cursor-pointer hover:scale-105 transition-transform shrink-0"
+              >
+                <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A1D3B] stroke-[3]" />
+              </button>
             </div>
+          </div>
 
-            <div className="w-full md:w-7/12 p-5 sm:p-6 flex flex-col justify-between gap-4 overflow-y-auto bg-white">
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h2 className="font-ui font-black text-xl sm:text-2xl text-[#0A1D3B]">
-                      {detailChar.name}{' '}
-                      <span className="text-sm font-bold text-[#1D5BC4]">· {detailChar.title}</span>
-                    </h2>
-                    <p className="text-xs text-[#475569] mt-1 leading-relaxed">
-                      {isPt ? detailChar.descriptionPt : detailChar.descriptionEn}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setDetailCharId(null)}
-                    className="p-1.5 mb-btn-ice cursor-pointer shrink-0"
+          {/* RIGHT / LOWER DOCK: INFO WINDOW (NAMES + ABILITY ONLY) & EXTERNAL ACTIONS */}
+          <aside className="shrink-0 [@media(orientation:landscape)]:col-span-6 lg:col-span-5 flex flex-col justify-center items-end min-h-0">
+            <div className="w-full sm:max-w-[445px] max-h-[52dvh] [@media(orientation:landscape)]:max-h-full overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex flex-col gap-1.5 sm:gap-2.5 [@media(max-height:460px)]:gap-1.5 pointer-events-auto">
+              {/* THE WINDOW: Strictly Character Name + Ability Name & Combat Effect ONLY */}
+              <div className="mb-panel bg-white/95 dark:bg-[#0b1529]/95 p-3 sm:p-5 [@media(max-height:460px)]:p-2.5 space-y-1.5 sm:space-y-3 [@media(max-height:460px)]:space-y-1 shadow-[0_12px_28px_rgba(10,29,59,0.28)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.65)]">
+                <div className="pb-1.5 sm:pb-2.5 [@media(max-height:460px)]:pb-1 border-b border-[#CBD5E1] dark:border-slate-700/80 flex items-center justify-between gap-2">
+                  <h2 className="font-arcade text-lg sm:text-2xl lg:text-3xl [@media(max-height:460px)]:text-base text-[#0A1D3B] dark:text-white tracking-wide leading-none truncate">
+                    {pickRandom
+                      ? isPt
+                        ? 'ALEATÓRIO'
+                        : 'RANDOM'
+                      : charDef.name.toUpperCase()}
+                  </h2>
+
+                  <span
+                    className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg border-2 border-[#0F2B5B] font-ui font-black text-[11px] sm:text-xs shrink-0 ${
+                      currentTarget?.team === 'blue'
+                        ? 'bg-[#2563EB] text-white'
+                        : currentTarget?.team === 'red'
+                        ? 'bg-[#DC2626] text-white'
+                        : 'bg-[#FFD014] text-[#0A1D3B]'
+                    }`}
                   >
-                    <X className="w-4 h-4" />
-                  </button>
+                    P{currentTarget?.displayNum}
+                  </span>
                 </div>
 
-                {/* Attributes */}
-                <div className="py-2.5 border-y border-[#E2E8F0] space-y-1.5 text-xs">
-                  <div className="font-ui font-extrabold text-[11px] text-[#0F2B5B] flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-[#F59E0B]" />
-                    <span>{isPt ? 'ATRIBUTOS DO MECHA' : 'MECHA ATTRIBUTES'}</span>
+                <div className="space-y-1 sm:space-y-1.5 [@media(max-height:460px)]:space-y-0.5">
+                  <div className="flex items-center gap-1.5 sm:gap-2">
+                    <Zap className="w-4 h-4 sm:w-5 sm:h-5 text-[#D97706] dark:text-[#FACC15] fill-current shrink-0" />
+                    <h3 className="font-ui font-black text-xs sm:text-sm lg:text-base [@media(max-height:460px)]:text-[11px] text-[#1668F0] dark:text-[#38BDF8] uppercase leading-tight truncate">
+                      {pickRandom
+                        ? isPt
+                          ? 'HABILIDADE SURPRESA'
+                          : 'SURPRISE ABILITY'
+                        : isPt
+                        ? charDef.abilityNamePt
+                        : charDef.abilityNameEn}
+                    </h3>
                   </div>
-                  {[
-                    { label: isPt ? 'Velocidade' : 'Speed', val: detailChar.speedStat, color: 'bg-[#2563EB]' },
-                    { label: isPt ? 'Alcance Fogo' : 'Fire Range', val: detailChar.fireStat, color: 'bg-[#EA580C]' },
-                    { label: isPt ? 'Bombas Max' : 'Max Bombs', val: detailChar.bombStat, color: 'bg-[#EAB308]' },
-                    { label: isPt ? 'Armadura' : 'Armor', val: detailChar.defenseStat, color: 'bg-[#16A34A]' },
-                  ].map((st) => (
-                    <div key={st.label} className="flex items-center gap-2">
-                      <span className="w-24 font-bold text-[#334155] text-[11px]">{st.label}</span>
-                      <div className="flex-1 flex gap-1 h-2.5 bg-[#E2E8F0] rounded p-0.5">
-                        {Array.from({ length: 5 }).map((_, idx) => (
-                          <div
-                            key={idx}
-                            className={`flex-1 rounded-xs ${idx < st.val ? st.color : 'bg-[#CBD5E1]'}`}
-                          />
-                        ))}
-                      </div>
-                      <span className="w-7 text-right font-accent font-bold text-[#0F2B5B]">{st.val}/5</span>
-                    </div>
-                  ))}
-                </div>
 
-                {/* Ability */}
-                <div className="p-3 rounded-xl bg-gradient-to-b from-[#1A4B8C] to-[#0D2B59] text-white space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-1.5 font-ui font-black text-xs text-[#FACC15]">
-                      <Zap className="w-4 h-4 fill-current" />
-                      {isPt ? detailChar.abilityNamePt : detailChar.abilityNameEn}
-                    </span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/15 text-[#DCEBFF]">
-                      {isPt ? detailChar.abilityCooldownPt : detailChar.abilityCooldownEn}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#E2EEFF] leading-relaxed">
-                    {isPt ? detailChar.abilityDescPt : detailChar.abilityDescEn}
-                  </p>
-                </div>
-
-                {/* Tactical Combo */}
-                <div className="p-3 rounded-xl bg-[#FEF9C3] border border-[#F59E0B] space-y-1">
-                  <div className="flex items-center gap-1.5 font-ui font-black text-xs text-[#92400E]">
-                    <Flame className="w-4 h-4 text-[#D97706]" />
-                    <span>{isPt ? 'COMBO TÁTICO' : 'TACTICAL COMBO'}</span>
-                  </div>
-                  <p className="text-xs text-[#334155] leading-relaxed">
-                    {isPt ? detailChar.tacticalComboPt : detailChar.tacticalComboEn}
+                  <p className="font-ui font-semibold text-[11px] sm:text-xs lg:text-sm [@media(max-height:460px)]:text-[10.5px] text-[#334155] dark:text-slate-200 leading-snug sm:leading-relaxed [@media(max-height:460px)]:leading-snug">
+                    {pickRandom
+                      ? isPt
+                        ? 'Seleciona automaticamente um mecha disponível para esta posição ao iniciar a partida.'
+                        : 'Automatically assigns an available mecha for this position when the match starts.'
+                      : isPt
+                      ? effectCopy.effectPt
+                      : effectCopy.effectEn}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
+              {/* EXTERNAL CONTROLS OUTSIDE THE WINDOW */}
+              <div className="grid grid-cols-5 gap-1 sm:gap-1.5">
+                {VALID_CHARACTER_IDS.map((cid) => {
+                  const c = CHARACTERS[cid];
+                  const active = !pickRandom && browsedChar === cid;
+                  return (
+                    <button
+                      key={cid}
+                      type="button"
+                      onClick={() => {
+                        sound.playMenuMove();
+                        setPickRandom(false);
+                        setBrowsedChar(cid);
+                      }}
+                      className={`py-1.5 [@media(max-height:460px)]:py-1 px-0.5 sm:px-1 rounded-lg font-ui font-black text-[7.5px] sm:text-[9px] tracking-tight uppercase cursor-pointer border-2 transition-all flex items-center justify-center gap-0.5 sm:gap-1 min-w-0 ${
+                        active
+                          ? 'border-[#0F2B5B] bg-[#FFD014] text-[#0A1D3B] shadow-[0_2px_0_#0F2B5B]'
+                          : 'border-[#94A3B8]/80 dark:border-slate-700 bg-white/95 dark:bg-[#0f172a]/95 text-[#0A1D3B] dark:text-slate-200 hover:border-[#1668F0]'
+                      }`}
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full border border-[#0A1D3B] shrink-0"
+                        style={{ backgroundColor: c.suitColor }}
+                      />
+                      <span className="truncate">{c.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 <button
+                  type="button"
                   onClick={() => {
-                    handleAssignCharacter(detailChar.id);
-                    setDetailCharId(null);
+                    sound.playMenuSelect();
+                    setPickRandom((prev) => !prev);
                   }}
-                  className="px-5 py-2 mb-btn-gold font-ui font-black text-xs flex items-center gap-1.5 cursor-pointer"
+                  className={`h-9 sm:h-11 [@media(max-height:460px)]:h-8 px-3 sm:px-4 rounded-xl font-ui font-black text-[11px] sm:text-xs uppercase flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                    pickRandom ? 'mb-btn-purple' : 'mb-btn-ice'
+                  }`}
                 >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>{isPt ? `ESCOLHER PARA P${activeSlot.id}` : `SELECT FOR P${activeSlot.id}`}</span>
+                  <Shuffle className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <span>{isPt ? 'ALEATÓRIO' : 'RANDOM'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-autofocus="true"
+                  onClick={handleConfirmCurrentSlot}
+                  className="flex-1 h-9 sm:h-11 [@media(max-height:460px)]:h-8 px-3 sm:px-5 rounded-xl mb-btn-gold font-ui font-black text-[11px] sm:text-sm uppercase flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap min-w-0"
+                >
+                  <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3] shrink-0" />
+                  <span className="truncate">
+                    {isFinalSlot
+                      ? isPt
+                        ? `CONFIRMAR P${currentTarget?.displayNum} E AVANÇAR`
+                        : `CONFIRM P${currentTarget?.displayNum} & NEXT`
+                      : isPt
+                      ? `CONFIRMAR P${currentTarget?.displayNum}`
+                      : `CONFIRM P${currentTarget?.displayNum}`}
+                  </span>
                 </button>
               </div>
             </div>
-          </div>
+          </aside>
         </div>
-      )}
-
-      {/* Gamepad mapping modal */}
-      {showGamepadModal && (
-        <GamepadMappingModal
-          isOpen={showGamepadModal}
-          onClose={() => setShowGamepadModal(false)}
-          playerDevices={slots.reduce(
-            (acc, s) => ({ ...acc, [s.id]: s.inputDevice }),
-            {} as Record<number, InputDevice>
-          )}
-          onUpdatePlayerDevice={(playerId, device) => {
-            const updated = slots.map((s) => (s.id === playerId ? { ...s, inputDevice: device } : s));
-            onUpdateSlots(updated);
-          }}
-          language={settings.language}
-        />
-      )}
+      </div>
     </div>
   );
 };

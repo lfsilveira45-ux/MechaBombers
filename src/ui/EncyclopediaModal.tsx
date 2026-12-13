@@ -1,66 +1,37 @@
 /**
- * MechaBombers - 3D Encyclopedia Field Manual
- * Uses the actual 3D WebGL game rendering pipelines inside a bright collector's gallery.
+ * MechaBombers - Full-Screen 3D Guides Showcase (Characters, Mounts & Items)
+ * Mirrors the Character Selection 3D hangar spotlight stage so players can inspect
+ * every playable mecha, biological mount, and power-up item in full 3D on the left
+ * with an uncluttered adaptive information dock on the right.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GameSettings, CharacterId, MountType, PowerUpType } from '../game/types';
 import { CHARACTERS, MOUNTS } from '../game/constants';
-import { createBombermanMesh, createMountMesh, createPowerUpMesh, setRobotVisorExpression } from '../graphics/models';
-import { disposeObjectSafely } from '../graphics/outlineUtils';
-import { getCharacterNeonColor } from '../graphics/textureGenerator';
+import { appResourceManager } from '../graphics/appResourceManager';
 import { sound } from '../audio/soundEngine';
-import { X, Shield, Zap, Flame, Sparkles, BookOpen, User, Compass, Package, RotateCw } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Footprints,
+  Flame,
+  Package,
+  RotateCw,
+  Shield,
+  Sparkles,
+  User,
+  Zap,
+} from 'lucide-react';
+import { CharacterSpotlight3D } from './CharacterSpotlight3D';
 
-function createEncyclopediaBackdrop(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 4;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0.0, '#93c5fd');
-    grad.addColorStop(0.55, '#dbeafe');
-    grad.addColorStop(0.86, '#eff6ff');
-    grad.addColorStop(1.0, '#fde68a');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 4, 256);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createEncyclopediaContactShadow(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
-    grad.addColorStop(0.0, 'rgba(15, 23, 42, 0.5)');
-    grad.addColorStop(0.55, 'rgba(15, 23, 42, 0.18)');
-    grad.addColorStop(1.0, 'rgba(15, 23, 42, 0.0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 128, 128);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function disposeSubtree(root: THREE.Object3D) {
-  disposeObjectSafely(root);
-}
+export type GuideTab = 'characters' | 'mounts' | 'items';
 
 interface EncyclopediaModalProps {
   settings: GameSettings;
   onClose: () => void;
+  initialTab?: GuideTab;
 }
-
-type AlbumTab = 'characters' | 'mounts' | 'items';
 
 const CHARACTER_IDS: CharacterId[] = [
   'vektor',
@@ -102,26 +73,188 @@ const ITEM_TYPES: PowerUpType[] = [
   'skull',
 ];
 
-export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({ settings, onClose }) => {
+interface ItemGuideCopy {
+  namePt: string;
+  nameEn: string;
+  shortPt: string;
+  shortEn: string;
+  categoryPt: string;
+  categoryEn: string;
+  accent: string;
+  effectPt: string;
+  effectEn: string;
+}
+
+const ITEM_GUIDE_DATA: Record<PowerUpType, ItemGuideCopy> = {
+  bomb_up: {
+    namePt: 'Bomba Extra',
+    nameEn: 'Bomb Up',
+    shortPt: '+Bomba',
+    shortEn: '+Bomb',
+    categoryPt: 'Atributo',
+    categoryEn: 'Stat',
+    accent: '#38bdf8',
+    effectPt: 'Permite soltar mais uma bomba simultânea na arena. Acumulativo até o limite máximo de 10 bombas.',
+    effectEn: 'Allows placing one additional simultaneous bomb. Cumulative up to a maximum of 10 bombs.',
+  },
+  fire_up: {
+    namePt: 'Chama +1',
+    nameEn: 'Fire Up',
+    shortPt: '+Chama',
+    shortEn: '+Fire',
+    categoryPt: 'Atributo',
+    categoryEn: 'Stat',
+    accent: '#f97316',
+    effectPt: 'Aumenta o alcance da explosão das suas bombas em +1 bloco em todas as 4 direções. Acumulativo.',
+    effectEn: 'Increases your bomb blast radius by +1 tile in all 4 cardinal directions. Cumulative.',
+  },
+  speed_up: {
+    namePt: 'Patins Turbo',
+    nameEn: 'Speed Skates',
+    shortPt: 'Patins',
+    shortEn: 'Skates',
+    categoryPt: 'Atributo',
+    categoryEn: 'Stat',
+    accent: '#38bdf8',
+    effectPt: 'Aumenta a velocidade de deslocamento do personagem para atravessar corredores e escapar de explosões rapidamente.',
+    effectEn: 'Increases character movement speed to cross corridors quickly and escape incoming blasts.',
+  },
+  full_fire: {
+    namePt: 'Fogo Máximo',
+    nameEn: 'Full Fire',
+    shortPt: 'Fogo Máx',
+    shortEn: 'Full Fire',
+    categoryPt: 'Ultra Raro',
+    categoryEn: 'Ultra Rare',
+    accent: '#facc15',
+    effectPt: 'Item raro (1 por partida): eleva instantaneamente o alcance das suas explosões ao poder máximo de 15 blocos.',
+    effectEn: 'Rare item (1 per match): instantly raises your bomb blast radius to maximum power (15 tiles).',
+  },
+  bomb_kick: {
+    namePt: 'Chute de Bomba',
+    nameEn: 'Bomb Kick',
+    shortPt: 'Chute',
+    shortEn: 'Kick',
+    categoryPt: 'Ação',
+    categoryEn: 'Action',
+    accent: '#22d3ee',
+    effectPt: 'Ao encostar em uma bomba parada, chuta a bomba em linha reta até colidir com um bloco, parede ou jogador.',
+    effectEn: 'Walking into a stationary bomb kicks it sliding in a straight line until it hits an obstacle or rival.',
+  },
+  bomb_throw: {
+    namePt: 'Luva de Arremesso',
+    nameEn: 'Power Glove',
+    shortPt: 'Luva B.',
+    shortEn: 'Glove',
+    categoryPt: 'Ação',
+    categoryEn: 'Action',
+    accent: '#60a5fa',
+    effectPt: 'Permite segurar a bomba acima da cabeça (congelando o pavio) e arremessá-la até 5 blocos à frente por cima de obstáculos.',
+    effectEn: 'Allows picking up a bomb overhead (freezing its fuse) and hurling it up to 5 tiles forward over obstacles.',
+  },
+  punch: {
+    namePt: 'Luva de Boxe',
+    nameEn: 'Boxing Punch',
+    shortPt: 'Boxe',
+    shortEn: 'Punch',
+    categoryPt: 'Ação',
+    categoryEn: 'Action',
+    accent: '#ef4444',
+    effectPt: 'Desfere um soco poderoso à frente capaz de arremessar bombas e atordoar adversários por até 4 blocos.',
+    effectEn: 'Delivers a heavy forward punch that knocks bombs and rivals up to 4 tiles away.',
+  },
+  heart: {
+    namePt: 'Coração Extra',
+    nameEn: 'Extra Heart',
+    shortPt: 'Coração',
+    shortEn: 'Heart',
+    categoryPt: 'Ultra Raro',
+    categoryEn: 'Ultra Rare',
+    accent: '#f43f5e',
+    effectPt: 'Concede 1 vida adicional que absorve um golpe letal automaticamente e ativa invencibilidade breve para contra-atacar.',
+    effectEn: 'Grants 1 extra life that automatically absorbs a lethal hit and triggers brief invulnerability.',
+  },
+  egg: {
+    namePt: 'Ovo Biomecânico',
+    nameEn: 'Mecha Egg',
+    shortPt: 'Ovo',
+    shortEn: 'Egg',
+    categoryPt: 'Montaria',
+    categoryEn: 'Mount',
+    accent: '#00e5ff',
+    effectPt: 'Choca instantaneamente uma das 7 criaturas montáveis aleatórias, garantindo habilidade exclusiva e proteção extra.',
+    effectEn: 'Instantly hatches one of the 7 rideable creatures, granting a unique active skill and extra hit protection.',
+  },
+  remote_bomb: {
+    namePt: 'Controle Remoto',
+    nameEn: 'Remote Control',
+    shortPt: 'Remoto',
+    shortEn: 'Remote',
+    categoryPt: 'Bomba',
+    categoryEn: 'Bomb',
+    accent: '#38bdf8',
+    effectPt: 'Substitui o pavio automático pela detonação manual: suas bombas explodem exatamente quando você acionar o controle.',
+    effectEn: 'Replaces timed fuses with manual detonation: your bombs explode on command whenever you trigger them.',
+  },
+  pierce_bomb: {
+    namePt: 'Bomba Perfurante',
+    nameEn: 'Pierce Bomb',
+    shortPt: 'Espinhos',
+    shortEn: 'Pierce',
+    categoryPt: 'Bomba',
+    categoryEn: 'Bomb',
+    accent: '#ef4444',
+    effectPt: 'Suas explosões atravessam todos os blocos destrutíveis ao longo do alcance total sem serem interrompidas no primeiro bloco.',
+    effectEn: 'Your explosions pierce straight through all soft blocks along full blast range instead of stopping at the first block.',
+  },
+  rubber_bomb: {
+    namePt: 'Bomba Borracha',
+    nameEn: 'Rubber Bomb',
+    shortPt: 'Borracha',
+    shortEn: 'Rubber',
+    categoryPt: 'Bomba',
+    categoryEn: 'Bomb',
+    accent: '#10b981',
+    effectPt: 'Bomba elástica que ricocheteia e quica imprevisivelmente ao ser chutada ou arremessada pela arena.',
+    effectEn: 'Elastic bomb that rebounds and bounces unpredictably across the arena when kicked or thrown.',
+  },
+  vest: {
+    namePt: 'Colete Blindado',
+    nameEn: 'Armor Vest',
+    shortPt: 'Colete',
+    shortEn: 'Vest',
+    categoryPt: 'Proteção',
+    categoryEn: 'Defense',
+    accent: '#facc15',
+    effectPt: 'Ativa escudo de invulnerabilidade temporária por 10 segundos contra explosões e armadilhas.',
+    effectEn: 'Activates a 10-second temporary invulnerability shield against blasts and arena hazards.',
+  },
+  skull: {
+    namePt: 'Caveira Maldita',
+    nameEn: 'Cursed Skull',
+    shortPt: 'Caveira',
+    shortEn: 'Skull',
+    categoryPt: 'Maldição',
+    categoryEn: 'Curse',
+    accent: '#a855f7',
+    effectPt: 'Aplica maldições aleatórias temporárias (controles invertidos, soltar bombas sem parar ou lentidão). Pode ser transferida ao encostar em rivais.',
+    effectEn: 'Inflicts random temporary curses (reversed controls, forced bomb drops, or slow movement). Can be passed to rivals on contact.',
+  },
+};
+
+export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({
+  settings,
+  onClose,
+  initialTab = 'characters',
+}) => {
   const isPt = settings.language === 'pt';
-  const [activeTab, setActiveTab] = useState<AlbumTab>('characters');
+  const isDark = settings.uiTheme === 'dark';
+
+  const [activeTab, setActiveTab] = useState<GuideTab>(initialTab);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
-  const [autoSpin, setAutoSpin] = useState<boolean>(true);
-
-  const stageRef = useRef<HTMLDivElement>(null);
-  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
-  const sceneRef = useRef<THREE.Scene | null>(null);
-  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const turntableRef = useRef<THREE.Group | null>(null);
-  const currentModelRef = useRef<THREE.Object3D | null>(null);
-  const pedRingMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
-  const rimLightRef = useRef<THREE.DirectionalLight | null>(null);
-  const animIdRef = useRef<number>(0);
-
-  const autoSpinRef = useRef(autoSpin);
-  autoSpinRef.current = autoSpin;
-
-  const yawStateRef = useRef({ target: 0.2, current: 0.2, dragging: false });
+  const [isWalking, setIsWalking] = useState<boolean>(false);
+  const [autoSpin, setAutoSpin] = useState<boolean>(false);
+  const [poseBurstCount, setPoseBurstCount] = useState<number>(0);
 
   const maxIndex =
     activeTab === 'characters'
@@ -131,683 +264,484 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({ settings, 
       : ITEM_TYPES.length;
 
   const safeIndex = Math.min(selectedIndex, Math.max(0, maxIndex - 1));
-
   const activeChar = CHARACTER_IDS[safeIndex] || CHARACTER_IDS[0];
   const activeMount = MOUNT_TYPES[safeIndex] || MOUNT_TYPES[0];
   const activeItem = ITEM_TYPES[safeIndex] || ITEM_TYPES[0];
 
-  const activeTabRef = useRef(activeTab);
-  activeTabRef.current = activeTab;
-  const activeCharRef = useRef(activeChar);
-  activeCharRef.current = activeChar;
-  const activeItemRef = useRef(activeItem);
-  activeItemRef.current = activeItem;
+  useEffect(() => appResourceManager.acquireBlockingModal(), []);
 
   useEffect(() => {
     setSelectedIndex(0);
+    setPoseBurstCount(0);
   }, [activeTab]);
 
   useEffect(() => {
-    const container = stageRef.current;
-    if (!container) return;
-
-    const width = Math.max(container.clientWidth || 380, 200);
-    const height = Math.max(container.clientHeight || 320, 200);
-
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        alpha: false,
-        antialias: true,
-        powerPreference: 'high-performance',
-      });
-    } catch (err) {
-      console.warn('Failed to initialize WebGLRenderer in EncyclopediaModal:', err);
-      return;
+    if (activeTab === 'characters') {
+      void appResourceManager.preloadCharacterAssets(activeChar);
     }
+  }, [activeTab, activeChar]);
 
-    renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.0));
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.28;
-    renderer.shadowMap.enabled = false;
-    rendererRef.current = renderer;
-    container.appendChild(renderer.domElement);
+  const cycleEntry = (dir: -1 | 1) => {
+    sound.playMenuMove();
+    setSelectedIndex((prev) => (prev + dir + maxIndex) % maxIndex);
+  };
 
-    const scene = new THREE.Scene();
-    const bgTex = createEncyclopediaBackdrop();
-    scene.background = bgTex;
-    sceneRef.current = scene;
-
-    const camera = new THREE.PerspectiveCamera(32, width / Math.max(1, height), 0.1, 60);
-    camera.position.set(0, 0.92, 2.85);
-    camera.lookAt(0, 0.66, 0);
-    cameraRef.current = camera;
-
-    let envTex: THREE.Texture | null = null;
-    try {
-      const pmremGenerator = new THREE.PMREMGenerator(renderer);
-      envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-      scene.environment = envTex;
-      pmremGenerator.dispose();
-    } catch {}
-
-    const ambient = new THREE.AmbientLight(0xffffff, 1.05);
-    scene.add(ambient);
-
-    const keyLight = new THREE.DirectionalLight(0xfffbeb, 2.3);
-    keyLight.position.set(3.2, 6.0, 5.2);
-    scene.add(keyLight);
-
-    const fillLight = new THREE.DirectionalLight(0x93c5fd, 1.2);
-    fillLight.position.set(-4.0, 2.8, 3.6);
-    scene.add(fillLight);
-
-    const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.85);
-    rimLight.position.set(0.2, 4.0, -4.5);
-    scene.add(rimLight);
-    rimLightRef.current = rimLight;
-
-    const floorMesh = new THREE.Mesh(
-      new THREE.CircleGeometry(4.5, 40),
-      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.48, metalness: 0.14 })
-    );
-    floorMesh.rotation.x = -Math.PI / 2;
-    floorMesh.position.y = -0.14;
-    scene.add(floorMesh);
-
-    const grid = new THREE.PolarGridHelper(4.0, 12, 6, 48, 0x94a3b8, 0xcbd5e1);
-    grid.position.y = -0.135;
-    scene.add(grid);
-
-    const turntable = new THREE.Group();
-    scene.add(turntable);
-    turntableRef.current = turntable;
-
-    const pedBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.76, 0.88, 0.14, 40),
-      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.28, metalness: 0.35 })
-    );
-    pedBase.position.y = -0.07;
-    turntable.add(pedBase);
-
-    const pedTop = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.68, 0.70, 0.018, 40),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.48 })
-    );
-    pedTop.position.y = -0.002;
-    turntable.add(pedTop);
-
-    const pedRingMat = new THREE.MeshBasicMaterial({ color: 0x00d2ff });
-    pedRingMatRef.current = pedRingMat;
-    const pedRing = new THREE.Mesh(new THREE.TorusGeometry(0.77, 0.028, 14, 48), pedRingMat);
-    pedRing.rotation.x = Math.PI / 2;
-    pedRing.position.y = 0.006;
-    turntable.add(pedRing);
-
-    const shadowTex = createEncyclopediaContactShadow();
-    const contactShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.22, 1.22),
-      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.88, depthWrite: false })
-    );
-    contactShadow.rotation.x = -Math.PI / 2;
-    contactShadow.position.y = 0.012;
-    turntable.add(contactShadow);
-
-    const dom = renderer.domElement;
-    let lastX = 0;
-    const onPointerDown = (e: PointerEvent) => {
-      yawStateRef.current.dragging = true;
-      lastX = e.clientX;
-      dom.setPointerCapture?.(e.pointerId);
-    };
-    const onPointerMove = (e: PointerEvent) => {
-      if (!yawStateRef.current.dragging) return;
-      const dx = e.clientX - lastX;
-      lastX = e.clientX;
-      yawStateRef.current.target += dx * 0.014;
-    };
-    const onPointerUp = (e: PointerEvent) => {
-      yawStateRef.current.dragging = false;
-      try {
-        dom.releasePointerCapture?.(e.pointerId);
-      } catch {}
-    };
-
-    dom.addEventListener('pointerdown', onPointerDown);
-    dom.addEventListener('pointermove', onPointerMove);
-    dom.addEventListener('pointerup', onPointerUp);
-    dom.addEventListener('pointercancel', onPointerUp);
-
-    const updateStageSize = () => {
-      if (!container || !rendererRef.current || !cameraRef.current) return;
-      const w = Math.max(container.clientWidth || 380, 180);
-      const h = Math.max(container.clientHeight || 320, 180);
-      cameraRef.current.aspect = w / Math.max(1, h);
-      cameraRef.current.updateProjectionMatrix();
-      rendererRef.current.setSize(w, h);
-    };
-    updateStageSize();
-    const resizeObserver = new ResizeObserver(updateStageSize);
-    resizeObserver.observe(container);
-
-    const clock = new THREE.Clock();
-    const animate = () => {
-      const dt = Math.min(clock.getDelta(), 0.05);
-      const elapsed = clock.getElapsedTime();
-
-      if (autoSpinRef.current && !yawStateRef.current.dragging) {
-        yawStateRef.current.target += dt * 0.72;
-      }
-      yawStateRef.current.current = THREE.MathUtils.damp(
-        yawStateRef.current.current,
-        yawStateRef.current.target,
-        10,
-        dt
-      );
-      if (turntableRef.current) {
-        turntableRef.current.rotation.y = yawStateRef.current.current;
-      }
-
-      const model = currentModelRef.current;
-      if (model) {
-        if (activeTabRef.current === 'characters') {
-          const breath = Math.sin(elapsed * 3.0);
-          model.position.y = breath * 0.016;
-          const parts = model.userData.cachedRigParts as {
-            head?: THREE.Object3D;
-            leftEar?: THREE.Object3D;
-            rightEar?: THREE.Object3D;
-            dishGroup?: THREE.Object3D;
-            clampClaw?: THREE.Object3D;
-            aegisShield?: THREE.Object3D;
-          } | undefined;
-          const head = parts?.head;
-          if (head) {
-            head.rotation.y = Math.sin(elapsed * 1.4) * 0.07;
-            head.rotation.x = Math.sin(elapsed * 2.0) * 0.03;
-          }
-          const cId = activeCharRef.current;
-          if (cId === 'hopper') {
-            const w = Math.sin(elapsed * 5.0) * 0.1;
-            if (parts?.leftEar) parts.leftEar.rotation.z = 0.36 + w;
-            if (parts?.rightEar) parts.rightEar.rotation.z = -0.36 - w;
-          } else if (cId === 'echo' && parts?.dishGroup) {
-            parts.dishGroup.rotation.y = Math.sin(elapsed * 1.8) * 0.45;
-          } else if (cId === 'clamp' && parts?.clampClaw) {
-            parts.clampClaw.rotation.x = Math.sin(elapsed * 2.6) * 0.14;
-          } else if (cId === 'aegis' && parts?.aegisShield) {
-            parts.aegisShield.rotation.z = elapsed * 0.45;
-          }
-          setRobotVisorExpression(model as THREE.Group, elapsed % 4.0 < 0.14 ? 'blink' : 'idle');
-        } else if (activeTabRef.current === 'items') {
-          if (activeItemRef.current === 'egg') {
-            const eggPhase = elapsed % 2.0;
-            if (eggPhase < 1.0) {
-              const env = Math.sin(eggPhase * Math.PI);
-              model.rotation.z = Math.sin(elapsed * 48) * 0.22 * env;
-              model.position.y = 0.28 + Math.abs(Math.sin(elapsed * 36)) * 0.05 * env;
-            } else {
-              model.rotation.z = 0;
-              model.position.y = 0.28;
-            }
-          } else {
-            model.position.y = 0.28 + Math.sin(elapsed * 3.0) * 0.08;
-          }
-        }
-      }
-
-      try {
-        const gl = renderer.getContext();
-        if (gl && !gl.isContextLost()) {
-          renderer.render(scene, camera);
-        }
-      } catch {}
-      animIdRef.current = requestAnimationFrame(animate);
-    };
-    animate();
-
-    return () => {
-      cancelAnimationFrame(animIdRef.current);
-      resizeObserver.disconnect();
-      dom.removeEventListener('pointerdown', onPointerDown);
-      dom.removeEventListener('pointermove', onPointerMove);
-      dom.removeEventListener('pointerup', onPointerUp);
-      dom.removeEventListener('pointercancel', onPointerUp);
-
-      disposeSubtree(scene);
-      bgTex.dispose();
-      envTex?.dispose();
-      shadowTex.dispose();
-      renderer.dispose();
-      try {
-        renderer.forceContextLoss();
-      } catch {}
-      if (container.contains(dom)) {
-        container.removeChild(dom);
-      }
-      rendererRef.current = null;
-      sceneRef.current = null;
-      cameraRef.current = null;
-      turntableRef.current = null;
-    };
-  }, []);
+  const cycleEntryRef = useRef(cycleEntry);
+  cycleEntryRef.current = cycleEntry;
 
   useEffect(() => {
-    const turntable = turntableRef.current;
-    const camera = cameraRef.current;
-    if (!turntable || !camera) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (activeEl && activeEl.tagName === 'INPUT') return;
+      if (e.key === 'ArrowLeft' || e.code === 'KeyA') {
+        e.preventDefault();
+        cycleEntryRef.current(-1);
+      } else if (e.key === 'ArrowRight' || e.code === 'KeyD') {
+        e.preventDefault();
+        cycleEntryRef.current(1);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        sound.playMenuCancel();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
-    if (currentModelRef.current) {
-      turntable.remove(currentModelRef.current);
-      disposeSubtree(currentModelRef.current);
-      currentModelRef.current = null;
-    }
-
-    let model: THREE.Object3D;
-    if (activeTab === 'characters') {
-      const def = CHARACTERS[activeChar] || CHARACTERS['vektor'];
-      const neonHex = parseInt(getCharacterNeonColor(activeChar).replace('#', '0x'), 16);
-      pedRingMatRef.current?.color.setHex(neonHex);
-      rimLightRef.current?.color.setHex(neonHex);
-
-      model = createBombermanMesh(def);
-      model.position.set(0, 0, 0);
-      model.scale.setScalar(1.08);
-      const cachedHead = model.getObjectByName('head') || undefined;
-      model.userData.cachedRigParts = {
-        head: cachedHead,
-        leftEar: cachedHead?.getObjectByName('leftEar') || undefined,
-        rightEar: cachedHead?.getObjectByName('rightEar') || undefined,
-        dishGroup: cachedHead?.getObjectByName('dishGroup') || undefined,
-        clampClaw: model.getObjectByName('clamp_claw') || undefined,
-        aegisShield: model.getObjectByName('aegisShield') || undefined,
-      };
-
-      camera.position.set(0, 0.90, 2.85);
-      camera.lookAt(0, 0.65, 0);
-    } else if (activeTab === 'mounts') {
-      pedRingMatRef.current?.color.setHex(0x16a34a);
-      rimLightRef.current?.color.setHex(0x4ade80);
-
-      model = createMountMesh(activeMount);
-      model.position.set(0, 0, 0);
-      model.scale.setScalar(0.72);
-
-      camera.position.set(0, 0.98, 3.10);
-      camera.lookAt(0, 0.46, 0);
-    } else {
-      pedRingMatRef.current?.color.setHex(0xeab308);
-      rimLightRef.current?.color.setHex(0xfacc15);
-
-      model = createPowerUpMesh(activeItem);
-      model.position.set(0, 0.28, 0);
-      model.scale.setScalar(1.75);
-
-      camera.position.set(0, 0.85, 2.45);
-      camera.lookAt(0, 0.45, 0);
-    }
-
-    camera.updateProjectionMatrix();
-    turntable.add(model);
-    currentModelRef.current = model;
-  }, [activeTab, safeIndex, activeChar, activeMount, activeItem]);
+  const subjectType =
+    activeTab === 'characters' ? 'character' : activeTab === 'mounts' ? 'mount' : 'item';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-[#0A1D3B]/70 backdrop-blur-xs select-none">
-      <div className="mb-panel relative w-full max-w-5xl h-[92dvh] overflow-hidden flex flex-col">
-        {/* Header Bar with Segmented Arcade Tabs */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between p-3 sm:px-6 sm:py-3.5 bg-gradient-to-b from-[#FFFFFF] to-[#E2EEFF] border-b-2 border-[#0F2B5B] gap-2 shrink-0">
-          <div className="flex items-center justify-between sm:justify-start gap-2.5">
-            <div className="flex items-center gap-2">
-              <BookOpen className="w-4 h-4 sm:w-5 sm:h-5 text-[#1668F0]" />
-              <h2 className="font-ui font-black text-sm sm:text-base text-[#0A1D3B] tracking-tight uppercase">
-                {isPt ? 'ENCICLOPÉDIA' : 'ENCYCLOPEDIA'}
-              </h2>
-            </div>
+    <div className="fixed inset-0 z-50 w-full h-[100dvh] overflow-hidden select-none text-[#0A1D3B] dark:text-slate-100">
+      {/* FULL-SCREEN EXCLUSIVE 3D HANGAR SHOWCASE STAGE */}
+      <div className="absolute inset-0 z-0">
+        <CharacterSpotlight3D
+          subjectType={subjectType}
+          charId={activeChar}
+          mountType={activeMount}
+          itemType={activeItem}
+          isPt={isPt}
+          isDark={isDark}
+          isWalking={isWalking}
+          autoSpin={autoSpin}
+          poseBurstCount={poseBurstCount}
+          hideFloatingControls
+          pauseOnModal={false}
+          screenGroup={null}
+          className="w-full h-full"
+        />
+      </div>
+
+      {/* UNIFIED ADAPTIVE NON-OVERLAPPING HUD OVERLAY */}
+      <div className="relative z-20 w-full h-full flex flex-col justify-between p-2 sm:p-3.5 lg:p-5 [@media(max-height:460px)]:p-2 gap-1.5 sm:gap-2.5 pointer-events-none">
+        {/* TOP NAVIGATION & CATEGORY SWITCHER */}
+        <header className="shrink-0 flex items-center justify-between gap-1 sm:gap-2">
+          <div className="flex items-center gap-1 shrink-0 pointer-events-auto">
             <button
+              type="button"
+              data-back-button="true"
               onClick={() => {
                 sound.playMenuCancel();
                 onClose();
               }}
-              className="sm:hidden p-1.5 mb-btn-ice cursor-pointer"
+              className="h-8 sm:h-9 px-1.5 sm:px-3.5 rounded-xl mb-btn-ice flex items-center gap-0.5 sm:gap-1 cursor-pointer font-ui font-black text-[9px] sm:text-xs uppercase whitespace-nowrap"
             >
-              <X className="w-4 h-4" />
+              <ArrowLeft className="w-3 h-3 sm:w-4 sm:h-4 stroke-[2.75]" />
+              <span>{isPt ? 'VOLTAR' : 'BACK'}</span>
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 overflow-x-auto min-w-0 justify-start sm:justify-end pointer-events-auto py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <button
+              type="button"
               onClick={() => {
                 sound.playMenuSelect();
                 setActiveTab('characters');
               }}
-              className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl font-ui font-black text-xs transition-all whitespace-nowrap cursor-pointer ${
+              className={`h-8 sm:h-9 px-1.5 sm:px-3.5 rounded-xl border-2 flex items-center gap-1 sm:gap-1.5 font-ui font-black text-[8.5px] sm:text-xs uppercase transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                 activeTab === 'characters'
-                  ? 'mb-btn-gold'
-                  : 'bg-white border-2 border-[#93C5FD] text-[#1E3A8A] hover:border-[#0F2B5B]'
+                  ? 'border-[#0F2B5B] bg-[#FFD014] text-[#0A1D3B] shadow-[0_2px_0_#0F2B5B]'
+                  : 'border-[#94A3B8]/80 dark:border-slate-700 bg-white/95 dark:bg-[#0f172a]/95 text-[#0A1D3B] dark:text-slate-100 hover:border-[#1668F0]'
               }`}
             >
-              {isPt ? 'PERSONAGENS' : 'CHARACTERS'}
+              <User className="hidden min-[440px]:inline w-3.5 h-3.5 shrink-0" />
+              <span>{isPt ? 'PERSONAGENS' : 'CHARACTERS'}</span>
             </button>
+
             <button
+              type="button"
               onClick={() => {
                 sound.playMenuSelect();
                 setActiveTab('mounts');
               }}
-              className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl font-ui font-black text-xs transition-all whitespace-nowrap cursor-pointer ${
+              className={`h-8 sm:h-9 px-1.5 sm:px-3.5 rounded-xl border-2 flex items-center gap-1 sm:gap-1.5 font-ui font-black text-[8.5px] sm:text-xs uppercase transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                 activeTab === 'mounts'
-                  ? 'mb-btn-gold'
-                  : 'bg-white border-2 border-[#93C5FD] text-[#1E3A8A] hover:border-[#0F2B5B]'
+                  ? 'border-[#0F2B5B] bg-[#FFD014] text-[#0A1D3B] shadow-[0_2px_0_#0F2B5B]'
+                  : 'border-[#94A3B8]/80 dark:border-slate-700 bg-white/95 dark:bg-[#0f172a]/95 text-[#0A1D3B] dark:text-slate-100 hover:border-[#1668F0]'
               }`}
             >
-              {isPt ? 'MONTÁVEIS' : 'MOUNTS'}
+              <Shield className="hidden min-[440px]:inline w-3.5 h-3.5 shrink-0" />
+              <span>{isPt ? 'MONTÁVEIS' : 'MOUNTS'}</span>
             </button>
+
             <button
+              type="button"
               onClick={() => {
                 sound.playMenuSelect();
                 setActiveTab('items');
               }}
-              className={`px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl font-ui font-black text-xs transition-all whitespace-nowrap cursor-pointer ${
+              className={`h-8 sm:h-9 px-1.5 sm:px-3.5 rounded-xl border-2 flex items-center gap-1 sm:gap-1.5 font-ui font-black text-[8.5px] sm:text-xs uppercase transition-all shrink-0 cursor-pointer whitespace-nowrap ${
                 activeTab === 'items'
-                  ? 'mb-btn-blue'
-                  : 'bg-white border-2 border-[#93C5FD] text-[#1E3A8A] hover:border-[#0F2B5B]'
+                  ? 'border-[#0F2B5B] bg-[#FFD014] text-[#0A1D3B] shadow-[0_2px_0_#0F2B5B]'
+                  : 'border-[#94A3B8]/80 dark:border-slate-700 bg-white/95 dark:bg-[#0f172a]/95 text-[#0A1D3B] dark:text-slate-100 hover:border-[#1668F0]'
               }`}
             >
-              {isPt ? 'ITENS' : 'ITEMS'}
+              <Package className="hidden min-[440px]:inline w-3.5 h-3.5 shrink-0" />
+              <span>{isPt ? 'ITENS' : 'ITEMS'}</span>
             </button>
           </div>
+        </header>
 
-          <button
-            data-back-button="true"
-            onClick={() => {
-              sound.playMenuCancel();
-              onClose();
-            }}
-            className="hidden sm:block p-1.5 mb-btn-ice cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+        {/* ADAPTIVE STAGE BODY:
+            - Portrait: Unobstructed 3D model + floating toolbar above; focused info card + grid below
+            - Landscape: 3D model + floating toolbar cleanly on LEFT; focused info card + grid on RIGHT */}
+        <div className="flex-1 min-h-0 flex flex-col [@media(orientation:landscape)]:grid [@media(orientation:landscape)]:grid-cols-12 gap-2 sm:gap-3 items-stretch">
+          {/* LEFT / UPPER SUBJECT STAGE COLUMN */}
+          <div className="flex-1 min-h-0 [@media(orientation:landscape)]:col-span-6 lg:col-span-7 flex flex-col justify-end">
+            <div className="pointer-events-auto flex items-center justify-center gap-1 sm:gap-1.5 flex-wrap pb-0.5 [@media(max-height:460px)]:pb-0">
+              <button
+                type="button"
+                onClick={() => cycleEntry(-1)}
+                aria-label={isPt ? 'Anterior' : 'Previous'}
+                className="w-8 h-8 sm:w-9 sm:h-9 [@media(max-height:460px)]:w-7 [@media(max-height:460px)]:h-7 rounded-xl mb-btn-gold flex items-center justify-center cursor-pointer hover:scale-105 transition-transform shrink-0"
+              >
+                <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A1D3B] stroke-[3]" />
+              </button>
 
-        {/* Main Split View */}
-        <div className="flex-1 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden">
-          {/* Left Side: Large Interactive 3D Showcase + Selector Grid */}
-          <div className="w-full md:w-1/2 bg-[#EAF2FF] p-3 sm:p-4 flex flex-col items-center justify-between border-b-2 md:border-b-0 md:border-r-2 border-[#CBD5E1] overflow-hidden">
-            <div className="w-full flex-1 min-h-[240px] sm:min-h-[340px] relative flex items-center justify-center bg-[#DBEAFE] rounded-xl border-2 border-[#0F2B5B] shadow-inner overflow-hidden">
-              <div className="absolute top-2.5 left-2.5 z-10 pointer-events-none px-2.5 py-0.5 rounded-lg bg-white/95 border border-[#0F2B5B] text-[10px] font-ui font-black text-[#1E3A8A] uppercase tracking-wider flex items-center gap-1.5">
-                <Compass className="w-3.5 h-3.5" />
-                <span>{isPt ? 'MODELO 3D OFICIAL' : '3D GAME MODEL'}</span>
-              </div>
+              {activeTab !== 'items' && (
+                <button
+                  type="button"
+                  onClick={() => setIsWalking((prev) => !prev)}
+                  className={`h-8 sm:h-9 [@media(max-height:460px)]:h-7 px-2.5 sm:px-3 [@media(max-height:460px)]:px-2 rounded-xl font-ui font-black text-[10px] sm:text-[11px] flex items-center gap-1 cursor-pointer border-2 border-[#0F2B5B] dark:border-[#335596] shadow-[0_2px_0_#0F2B5B] dark:shadow-[0_2px_0_#040812] transition-colors whitespace-nowrap ${
+                    isWalking
+                      ? 'bg-[#10B981] text-white'
+                      : 'bg-white dark:bg-[#172542] text-[#0A1D3B] dark:text-slate-100 hover:bg-[#D1FAE5] dark:hover:bg-emerald-950'
+                  }`}
+                >
+                  <Footprints className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isPt ? 'ANDAR' : 'WALK'}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setPoseBurstCount((c) => c + 1)}
+                className="h-8 sm:h-9 [@media(max-height:460px)]:h-7 px-2.5 sm:px-3 [@media(max-height:460px)]:px-2 rounded-xl mb-btn-gold font-ui font-black text-[10px] sm:text-[11px] flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>POSE</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setAutoSpin((prev) => !prev)}
-                className={`absolute bottom-2.5 right-2.5 z-10 px-2.5 py-1 rounded-lg font-ui font-black text-[10px] flex items-center gap-1 cursor-pointer border-2 border-[#0F2B5B] shadow-[0_2px_0_#0F2B5B] transition-colors ${
+                className={`h-8 sm:h-9 [@media(max-height:460px)]:h-7 px-2.5 sm:px-3 [@media(max-height:460px)]:px-2 rounded-xl font-ui font-black text-[10px] sm:text-[11px] flex items-center gap-1 cursor-pointer border-2 border-[#0F2B5B] dark:border-[#335596] shadow-[0_2px_0_#0F2B5B] dark:shadow-[0_2px_0_#040812] transition-colors whitespace-nowrap ${
                   autoSpin
                     ? 'bg-[#1668F0] text-white'
-                    : 'bg-white text-[#0A1D3B] hover:bg-[#FEF08A]'
+                    : 'bg-white dark:bg-[#172542] text-[#0A1D3B] dark:text-slate-100 hover:bg-[#FEF08A] dark:hover:bg-sky-900'
                 }`}
               >
-                <RotateCw className={`w-3 h-3 ${autoSpin ? 'animate-spin' : ''}`} />
+                <RotateCw className={`w-3.5 h-3.5 shrink-0 ${autoSpin ? 'animate-spin' : ''}`} />
                 <span>{isPt ? 'GIRAR' : 'SPIN'}</span>
               </button>
-              <div ref={stageRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
-            </div>
 
-            <div className="w-full mt-3 shrink-0">
-              <div className="text-[11px] font-ui font-extrabold text-[#475569] mb-2 uppercase">
-                {isPt ? 'SELECIONE PARA INSPEÇÃO:' : 'SELECT FOR INSPECTION:'}
-              </div>
-              <div className="grid grid-cols-5 gap-2 max-h-36 overflow-y-auto p-1">
-                {Array.from({ length: maxIndex }).map((_, idx) => {
-                  const isSelected = idx === safeIndex;
-                  return (
-                    <button
-                      key={idx}
-                      onClick={() => {
-                        sound.playMenuMove();
-                        setSelectedIndex(idx);
-                      }}
-                      className={`p-2 rounded-xl font-ui font-black text-xs transition-all flex flex-col items-center justify-center cursor-pointer tabular-nums ${
-                        isSelected
-                          ? 'mb-btn-gold'
-                          : 'bg-white text-[#0A1D3B] border-2 border-[#93C5FD] hover:border-[#0F2B5B]'
-                      }`}
-                    >
-                      <span>#{idx + 1}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Right Side: Clean Ice-White Lore Page */}
-          <div className="w-full md:w-1/2 p-5 sm:p-7 flex flex-col justify-between bg-white overflow-y-auto">
-            {activeTab === 'characters' && (() => {
-              const charDef = CHARACTERS[activeChar] || CHARACTERS['vektor'];
-              const diffColors = {
-                easy: 'bg-[#DCFCE7] text-[#14532D] border-[#15803D]',
-                medium: 'bg-[#DBEAFE] text-[#1E3A8A] border-[#1D4ED8]',
-                hard: 'bg-[#FEF3C7] text-[#92400E] border-[#B45309]',
-                pro: 'bg-[#F3E8FF] text-[#581C87] border-[#7E22CE]',
-              };
-
-              const diffLabels = {
-                easy: isPt ? 'FÁCIL' : 'EASY',
-                medium: isPt ? 'MÉDIO' : 'MEDIUM',
-                hard: isPt ? 'DIFÍCIL' : 'HARD',
-                pro: 'PRO',
-              };
-
-              return (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="inline-flex items-center gap-1.5 text-[#1668F0] font-ui font-black text-xs">
-                      <User className="w-3.5 h-3.5" />
-                      <span className="tabular-nums">{`MECHA #${safeIndex + 1}`}</span>
-                    </div>
-
-                    <div className={`px-2.5 py-1 rounded-lg border-2 font-ui font-black text-[10px] ${diffColors[charDef.difficultyRating]}`}>
-                      <span>{isPt ? 'DIFICULDADE: ' : 'DIFFICULTY: '}{diffLabels[charDef.difficultyRating]}</span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <h1 className="font-ui font-black text-xl sm:text-2xl text-[#0A1D3B] tracking-tight">
-                      {charDef.name} — <span className="text-[#1668F0]">{charDef.title}</span>
-                    </h1>
-                    <p className="text-xs sm:text-sm text-[#475569] mt-2 leading-relaxed font-ui">
-                      {isPt ? charDef.descriptionPt : charDef.descriptionEn}
-                    </p>
-                  </div>
-
-                  {/* Clean Hairline Attribute Section */}
-                  <div className="py-3 border-y-2 border-[#E2E8F0] space-y-2">
-                    <div className="font-ui font-black text-xs text-[#0A1D3B] tracking-wider mb-1 flex items-center gap-1.5 uppercase">
-                      <Sparkles className="w-3.5 h-3.5 text-[#F59E0B]" />
-                      <span>{isPt ? 'ATRIBUTOS DO MECHA' : 'MECHA ATTRIBUTES'}</span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[11px] gap-2">
-                      <span className="text-[#475569] font-ui font-bold text-xs w-28 shrink-0">⚡ VELOCIDADE:</span>
-                      <div className="flex-1 flex gap-1 h-3 bg-[#E2E8F0] rounded p-0.5 border border-[#93C5FD]">
-                        {Array.from({ length: 5 }).map((_, i) => (
-                          <div
-                            key={i}
-                            className={`flex-1 rounded-sm ${i < charDef.speedStat ? 'bg-[#1668F0]' : 'bg-[#CBD5E1]'}`}
-                          />
-                        ))}
-                      </div>
-                      <span className="font-accent tabular-nums text-xs font-bold text-[#1668F0] w-7 text-right">{charDef.speedStat}/5</span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[11px] gap-2">
-                      <span className="text-[#475569] font-ui font-bold text-xs w-28 shrink-0">🔥 ALCANCE FOGO:</span>
-                      <div className="flex-1 flex gap-1 h-3 bg-[#E2E8F0] rounded p-0.5 border border-[#93C5FD]">
-                        {Array.from({ length: 5 }).map((_, i) => (
-                          <div
-                            key={i}
-                            className={`flex-1 rounded-sm ${i < charDef.fireStat ? 'bg-[#EA580C]' : 'bg-[#CBD5E1]'}`}
-                          />
-                        ))}
-                      </div>
-                      <span className="font-accent tabular-nums text-xs font-bold text-[#C2410C] w-7 text-right">{charDef.fireStat}/5</span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[11px] gap-2">
-                      <span className="text-[#475569] font-ui font-bold text-xs w-28 shrink-0">💣 BOMBAS MAX:</span>
-                      <div className="flex-1 flex gap-1 h-3 bg-[#E2E8F0] rounded p-0.5 border border-[#93C5FD]">
-                        {Array.from({ length: 5 }).map((_, i) => (
-                          <div
-                            key={i}
-                            className={`flex-1 rounded-sm ${i < charDef.bombStat ? 'bg-[#EAB308]' : 'bg-[#CBD5E1]'}`}
-                          />
-                        ))}
-                      </div>
-                      <span className="font-accent tabular-nums text-xs font-bold text-[#B45309] w-7 text-right">{charDef.bombStat}/5</span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[11px] gap-2">
-                      <span className="text-[#475569] font-ui font-bold text-xs w-28 shrink-0">🛡️ ARMADURA:</span>
-                      <div className="flex-1 flex gap-1 h-3 bg-[#E2E8F0] rounded p-0.5 border border-[#93C5FD]">
-                        {Array.from({ length: 5 }).map((_, i) => (
-                          <div
-                            key={i}
-                            className={`flex-1 rounded-sm ${i < charDef.defenseStat ? 'bg-[#16A34A]' : 'bg-[#CBD5E1]'}`}
-                          />
-                        ))}
-                      </div>
-                      <span className="font-accent tabular-nums text-xs font-bold text-[#15803D] w-7 text-right">{charDef.defenseStat}/5</span>
-                    </div>
-                  </div>
-
-                  {/* Special Combat Ability */}
-                  <div className="bg-gradient-to-b from-[#1A4B8C] to-[#0D2B59] rounded-xl p-3.5 border border-[#60A5FA]/50 space-y-1.5 text-white">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-ui font-black text-[#FACC15]">
-                        <Zap className="w-4 h-4 fill-current" />
-                        <span>{isPt ? charDef.abilityNamePt : charDef.abilityNameEn}</span>
-                      </div>
-                      <span className="font-accent tabular-nums text-[11px] font-bold px-2 py-0.5 rounded-full bg-white/15 text-[#DCEBFF]">
-                        {isPt ? charDef.abilityCooldownPt : charDef.abilityCooldownEn}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#E2EEFF] leading-relaxed">
-                      {isPt ? charDef.abilityDescPt : charDef.abilityDescEn}
-                    </p>
-                  </div>
-
-                  {/* Pro Strategy */}
-                  <div className="bg-[#FEF9C3] rounded-xl p-3.5 border-2 border-[#0F2B5B] space-y-1.5">
-                    <div className="flex items-center gap-2 text-xs font-ui font-black text-[#92400E] uppercase">
-                      <Flame className="w-4 h-4 text-[#D97706]" />
-                      <span>{isPt ? 'DICA TÁTICA PRO DE COMBO' : 'PRO TACTICAL COMBO TIP'}</span>
-                    </div>
-                    <p className="text-xs text-[#334155] leading-relaxed font-ui">
-                      {isPt ? charDef.tacticalComboPt : charDef.tacticalComboEn}
-                    </p>
-                  </div>
-                </div>
-              );
-            })()}
-
-            {activeTab === 'mounts' && (() => {
-              const mDef = MOUNTS[activeMount] || MOUNTS['blue_raptor'];
-              return (
-                <div className="space-y-4">
-                  <div className="inline-flex items-center gap-2 text-[#15803D] font-ui font-black text-xs uppercase">
-                    <Shield className="w-4 h-4" />
-                    <span className="tabular-nums">{isPt ? `MONTÁVEL OFICIAL #${safeIndex + 1}` : `OFFICIAL MOUNT #${safeIndex + 1}`}</span>
-                  </div>
-
-                  <h1 className="font-ui font-black text-xl sm:text-2xl text-[#0A1D3B] tracking-tight">
-                    {isPt ? mDef.namePt : mDef.nameEn}
-                  </h1>
-
-                  <p className="text-sm text-[#475569] italic leading-relaxed">
-                    {isPt ? mDef.descriptionPt : mDef.descriptionEn}
-                  </p>
-
-                  <div className="space-y-3 pt-2">
-                    <div className="bg-[#EAF2FF] rounded-xl p-4 border-2 border-[#0F2B5B]">
-                      <div className="flex items-center gap-2 text-xs font-ui font-black text-[#1E3A8A] mb-1.5 uppercase">
-                        <Flame className="w-4 h-4 text-[#1668F0]" />
-                        <span>{isPt ? mDef.abilityNamePt : mDef.abilityNameEn}</span>
-                      </div>
-                      <p className="text-xs text-[#334155] leading-relaxed">
-                        {isPt ? mDef.abilityPt : mDef.abilityEn}
-                      </p>
-                    </div>
-
-                    <div className="bg-[#FEF9C3] rounded-xl p-4 border-2 border-[#0F2B5B]">
-                      <div className="flex items-center gap-2 text-xs font-ui font-black text-[#92400E] mb-1.5 uppercase">
-                        <Shield className="w-4 h-4 text-[#D97706]" />
-                        <span>{isPt ? 'ESCUDO BIOLÓGICO' : 'BIOLOGICAL SHIELD'}</span>
-                      </div>
-                      <p className="text-xs text-[#334155] leading-relaxed">
-                        {isPt
-                          ? 'Absorve 1 dano letal de explosão ou colisão pelo piloto, salvando a vida instantaneamente.'
-                          : 'Absorbs 1 lethal blast or collision for the pilot, saving life instantly.'}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              );
-            })()}
-
-            {activeTab === 'items' && (() => {
-              const item = activeItem;
-              return (
-                <div className="space-y-4">
-                  <div className="inline-flex items-center gap-2 text-[#1668F0] font-ui font-black text-xs uppercase">
-                    <Package className="w-4 h-4" />
-                    <span className="tabular-nums">{isPt ? `ITEM DE JOGO #${safeIndex + 1}` : `IN-GAME ITEM #${safeIndex + 1}`}</span>
-                  </div>
-
-                  <h1 className="font-ui font-black text-xl sm:text-2xl text-[#0A1D3B] tracking-tight uppercase">
-                    {item.replace('_', ' ')}
-                  </h1>
-
-                  <div className="bg-[#EAF2FF] rounded-xl p-5 border-2 border-[#0F2B5B] space-y-2.5">
-                    <div className="font-ui font-black text-xs text-[#1E3A8A] uppercase">
-                      {isPt ? 'DESCRIÇÃO E EFEITO NO JOGO:' : 'DESCRIPTION & IN-GAME EFFECT:'}
-                    </div>
-                    <p className="text-xs sm:text-sm text-[#0A1D3B] leading-relaxed">
-                      {item === 'bomb_up' && (isPt ? 'Permite soltar mais uma bomba simultânea. Acumulativo até o limite de 10.' : 'Allows placing an additional simultaneous bomb. Cumulative up to 10.')}
-                      {item === 'fire_up' && (isPt ? 'Aumenta o alcance da explosão em +1 bloco em todas as direções. Acumulativo.' : 'Increases blast radius by +1 tile in all directions. Cumulative.')}
-                      {item === 'speed_up' && (isPt ? 'Aumenta a velocidade de movimento do personagem. Acumulativo.' : 'Increases character movement speed. Cumulative.')}
-                      {item === 'full_fire' && (isPt ? 'Item ultra raro (1 por partida): eleva o alcance da explosão instantaneamente ao poder MÁXIMO (15 blocos).' : 'Ultra rare (1 per match): instantly grants MAXIMUM blast power (15 tiles).')}
-                      {item === 'bomb_kick' && (isPt ? 'Permite chutar bombas para deslizarem em linha reta até colidirem com obstáculos.' : 'Allows kicking bombs to slide straight until hitting obstacles.')}
-                      {item === 'bomb_throw' && (isPt ? 'Luva Branca: segura a bomba na mão (congelando o timer) e permite arremessá-la até 5 blocos.' : 'White Glove: carries bomb overhead (freezes fuse) and hurls up to 5 tiles.')}
-                      {item === 'punch' && (isPt ? 'Luva de Boxe: soque bombas e adversários à frente, lançando-os até 4 blocos de distância.' : 'Boxing Glove: punches bombs and rivals forward up to 4 tiles away.')}
-                      {item === 'heart' && (isPt ? 'Coração (1 por partida): vida extra com outline vermelha piscante e coração 2D flutuante.' : 'Heart (1 per match): extra life with flashing red outline & floating 2D heart.')}
-                      {item === 'egg' && (isPt ? 'Ovo de Montaria: choca um dos 8 montáveis biológicos ao ser coletado.' : 'Dino Egg: hatches one of 8 biological mounts upon collection.')}
-                      {item === 'remote_bomb' && (isPt ? 'Controle Remoto: permite detonar suas bombas manualmente a qualquer momento.' : 'Remote Control: allows detonating your placed bombs manually at any time.')}
-                      {item === 'pierce_bomb' && (isPt ? 'Bomba com Espinhos: chamas perfurantes que destroem todos os blocos no alcance.' : 'Pierce Spike Bomb: piercing flames that destroy all soft blocks in range.')}
-                      {item === 'rubber_bomb' && (isPt ? 'Bomba Gelatina: bomba de borracha que quica aleatoriamente pela arena.' : 'Rubber Bomb: jelly bomb that bounces randomly across the arena.')}
-                      {item === 'vest' && (isPt ? 'Colete de Invulnerabilidade: protege contra danos por 10 segundos.' : 'Vest of Invulnerability: protects against damage for 10 seconds.')}
-                      {item === 'skull' && (isPt ? 'Caveira Maldita: aplica maldições clássicas que prejudicam o personagem.' : 'Cursed Skull: inflicts classic curses that hinder the player.')}
-                    </p>
-                  </div>
-                </div>
-              );
-            })()}
-
-            <div className="pt-4 mt-4 border-t-2 border-[#CBD5E1] flex items-center justify-between text-xs text-[#475569] font-ui font-black">
-              <span>MECHABOMBERS MANUAL</span>
               <button
-                onClick={() => {
-                  sound.playMenuSelect();
-                  onClose();
-                }}
-                className="px-6 py-2 mb-btn-gold font-ui font-black cursor-pointer whitespace-nowrap"
+                type="button"
+                onClick={() => cycleEntry(1)}
+                aria-label={isPt ? 'Próximo' : 'Next'}
+                className="w-8 h-8 sm:w-9 sm:h-9 [@media(max-height:460px)]:w-7 [@media(max-height:460px)]:h-7 rounded-xl mb-btn-gold flex items-center justify-center cursor-pointer hover:scale-105 transition-transform shrink-0"
               >
-                {isPt ? 'FECHAR' : 'CLOSE'}
+                <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A1D3B] stroke-[3]" />
               </button>
             </div>
           </div>
+
+          {/* RIGHT / LOWER DOCK: FOCUSED INFO WINDOW + EXTERNAL SELECTOR GRID */}
+          <aside className="shrink-0 [@media(orientation:landscape)]:col-span-6 lg:col-span-5 flex flex-col justify-center items-end min-h-0">
+            <div className="w-full sm:max-w-[455px] max-h-[52dvh] [@media(orientation:landscape)]:max-h-full overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex flex-col gap-1.5 sm:gap-2.5 [@media(max-height:460px)]:gap-1.5 pointer-events-auto">
+              {/* THE INFO WINDOW */}
+              <div className="mb-panel bg-white/95 dark:bg-[#0b1529]/95 p-3 sm:p-5 [@media(max-height:460px)]:p-2.5 space-y-2 sm:space-y-3 [@media(max-height:460px)]:space-y-1.5 shadow-[0_12px_28px_rgba(10,29,59,0.28)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.65)]">
+                {activeTab === 'characters' && (() => {
+                  const charDef = CHARACTERS[activeChar] || CHARACTERS.vektor;
+                  const diffLabel =
+                    charDef.difficultyRating === 'easy'
+                      ? isPt
+                        ? 'FÁCIL'
+                        : 'EASY'
+                      : charDef.difficultyRating === 'medium'
+                      ? isPt
+                        ? 'MÉDIO'
+                        : 'MEDIUM'
+                      : charDef.difficultyRating === 'hard'
+                      ? isPt
+                        ? 'DIFÍCIL'
+                        : 'HARD'
+                      : 'PRO';
+
+                  const statRows = [
+                    { label: isPt ? 'VELOC.' : 'SPEED', val: charDef.speedStat, bar: 'bg-[#1668F0]' },
+                    { label: isPt ? 'FOGO' : 'FIRE', val: charDef.fireStat, bar: 'bg-[#EA580C]' },
+                    { label: isPt ? 'BOMBAS' : 'BOMBS', val: charDef.bombStat, bar: 'bg-[#EAB308]' },
+                    { label: isPt ? 'DEFESA' : 'ARMOR', val: charDef.defenseStat, bar: 'bg-[#16A34A]' },
+                  ];
+
+                  return (
+                    <>
+                      <div className="pb-1.5 sm:pb-2.5 [@media(max-height:460px)]:pb-1 border-b border-[#CBD5E1] dark:border-slate-700/80 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <h2 className="font-arcade text-lg sm:text-2xl lg:text-3xl [@media(max-height:460px)]:text-base text-[#0A1D3B] dark:text-white tracking-wide leading-none truncate">
+                            {charDef.name.toUpperCase()}
+                          </h2>
+                          <p className="font-ui font-bold text-[10px] sm:text-xs text-[#1668F0] dark:text-[#38BDF8] mt-1 truncate">
+                            {charDef.title}
+                          </p>
+                        </div>
+
+                        <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg border-2 border-[#0F2B5B] bg-[#FFD014] text-[#0A1D3B] font-ui font-black text-[10px] sm:text-[11px] shrink-0">
+                          {diffLabel}
+                        </span>
+                      </div>
+
+                      {/* Compact 2x2 Attribute Grid */}
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 py-1 border-b border-[#E2E8F0] dark:border-slate-800">
+                        {statRows.map((st) => (
+                          <div key={st.label} className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-ui font-extrabold text-[9px] sm:text-[10px] text-[#475569] dark:text-slate-300 w-11 sm:w-12 shrink-0 uppercase">
+                              {st.label}
+                            </span>
+                            <div className="flex-1 flex gap-0.5 h-2 bg-[#E2E8F0] dark:bg-slate-800 rounded p-[1px]">
+                              {Array.from({ length: 5 }).map((_, i) => (
+                                <div
+                                  key={i}
+                                  className={`flex-1 rounded-[1px] ${
+                                    i < st.val ? st.bar : 'bg-[#CBD5E1] dark:bg-slate-700'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Special Ability */}
+                      <div className="space-y-1 [@media(max-height:460px)]:space-y-0.5">
+                        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Zap className="w-4 h-4 text-[#D97706] dark:text-[#FACC15] fill-current shrink-0" />
+                            <h3 className="font-ui font-black text-xs sm:text-sm [@media(max-height:460px)]:text-[11px] text-[#1668F0] dark:text-[#38BDF8] uppercase leading-tight">
+                              {isPt ? charDef.abilityNamePt : charDef.abilityNameEn}
+                            </h3>
+                          </div>
+                          <span className="font-ui font-black text-[9px] sm:text-[10px] text-[#475569] dark:text-slate-300 tabular-nums shrink-0">
+                            {isPt ? charDef.abilityCooldownPt : charDef.abilityCooldownEn}
+                          </span>
+                        </div>
+
+                        <p className="font-ui font-semibold text-[11px] sm:text-xs [@media(max-height:460px)]:text-[10.5px] text-[#334155] dark:text-slate-200 leading-snug sm:leading-relaxed">
+                          {isPt ? charDef.abilityDescPt : charDef.abilityDescEn}
+                        </p>
+                      </div>
+                    </>
+                  );
+                })()}
+
+                {activeTab === 'mounts' && (() => {
+                  const mDef = MOUNTS[activeMount] || MOUNTS.blue_raptor;
+                  const fullName = isPt ? mDef.namePt : mDef.nameEn;
+                  const parenIdx = fullName.indexOf('(');
+                  const mainName = parenIdx > 0 ? fullName.slice(0, parenIdx).trim() : fullName;
+                  const species =
+                    parenIdx > 0 ? fullName.slice(parenIdx + 1).replace(')', '').trim() : '';
+
+                  return (
+                    <>
+                      <div className="pb-1.5 sm:pb-2.5 [@media(max-height:460px)]:pb-1 border-b border-[#CBD5E1] dark:border-slate-700/80 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <h2 className="font-arcade text-lg sm:text-2xl lg:text-3xl [@media(max-height:460px)]:text-base text-[#0A1D3B] dark:text-white tracking-wide leading-none truncate">
+                            {mainName.toUpperCase()}
+                          </h2>
+                          {species && (
+                            <p className="font-ui font-bold text-[10px] sm:text-xs text-[#15803D] dark:text-emerald-400 mt-1 truncate">
+                              {species}
+                            </p>
+                          )}
+                        </div>
+
+                        <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg border-2 border-[#0F2B5B] bg-[#FFD014] text-[#0A1D3B] font-ui font-black text-[10px] sm:text-xs tabular-nums shrink-0">
+                          {safeIndex + 1}/{MOUNT_TYPES.length}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5 sm:space-y-2">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5">
+                            <Flame className="w-4 h-4 text-[#D97706] dark:text-[#FACC15] shrink-0" />
+                            <h3 className="font-ui font-black text-xs sm:text-sm [@media(max-height:460px)]:text-[11px] text-[#1668F0] dark:text-[#38BDF8] uppercase leading-tight truncate">
+                              {isPt ? mDef.abilityNamePt : mDef.abilityNameEn}
+                            </h3>
+                          </div>
+                          <p className="font-ui font-semibold text-[11px] sm:text-xs [@media(max-height:460px)]:text-[10.5px] text-[#334155] dark:text-slate-200 leading-snug sm:leading-relaxed">
+                            {isPt ? mDef.abilityPt : mDef.abilityEn}
+                          </p>
+                        </div>
+
+                        <div className="pt-1.5 border-t border-[#E2E8F0] dark:border-slate-800 flex items-start gap-1.5">
+                          <Shield className="w-3.5 h-3.5 text-[#15803D] dark:text-emerald-400 shrink-0 mt-0.5" />
+                          <p className="font-ui font-semibold text-[10.5px] sm:text-[11px] text-[#475569] dark:text-slate-300 leading-snug">
+                            <span className="font-black text-[#0A1D3B] dark:text-slate-100 uppercase">
+                              {isPt ? 'Escudo Biológico: ' : 'Biological Shield: '}
+                            </span>
+                            {isPt
+                              ? 'absorve 1 dano letal ou colisão pelo piloto.'
+                              : 'absorbs 1 lethal blast or collision for the pilot.'}
+                          </p>
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
+
+                {activeTab === 'items' && (() => {
+                  const info = ITEM_GUIDE_DATA[activeItem];
+                  return (
+                    <>
+                      <div className="pb-1.5 sm:pb-2.5 [@media(max-height:460px)]:pb-1 border-b border-[#CBD5E1] dark:border-slate-700/80 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <h2 className="font-arcade text-lg sm:text-2xl lg:text-[1.65rem] [@media(max-height:460px)]:text-base text-[#0A1D3B] dark:text-white tracking-wide leading-none truncate">
+                            {(isPt ? info.namePt : info.nameEn).toUpperCase()}
+                          </h2>
+                          <p className="font-ui font-bold text-[10px] sm:text-xs text-[#1668F0] dark:text-[#38BDF8] mt-1 uppercase truncate">
+                            {isPt ? info.categoryPt : info.categoryEn}
+                          </p>
+                        </div>
+
+                        <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg border-2 border-[#0F2B5B] bg-[#FFD014] text-[#0A1D3B] font-ui font-black text-[10px] sm:text-xs tabular-nums shrink-0">
+                          {safeIndex + 1}/{ITEM_TYPES.length}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-1.5">
+                          <Package className="w-4 h-4 text-[#D97706] dark:text-[#FACC15] shrink-0" />
+                          <h3 className="font-ui font-black text-xs sm:text-sm [@media(max-height:460px)]:text-[11px] text-[#1668F0] dark:text-[#38BDF8] uppercase leading-tight">
+                            {isPt ? 'EFEITO EM ARENA' : 'ARENA EFFECT'}
+                          </h3>
+                        </div>
+
+                        <p className="font-ui font-semibold text-[11px] sm:text-xs lg:text-sm [@media(max-height:460px)]:text-[10.5px] text-[#334155] dark:text-slate-200 leading-snug sm:leading-relaxed">
+                          {isPt ? info.effectPt : info.effectEn}
+                        </p>
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+
+              {/* EXTERNAL SELECTOR GRID OUTSIDE THE WINDOW */}
+              {activeTab === 'characters' && (
+                <div className="grid grid-cols-5 gap-1 sm:gap-1.5">
+                  {CHARACTER_IDS.map((cid, idx) => {
+                    const c = CHARACTERS[cid];
+                    const active = idx === safeIndex;
+                    return (
+                      <button
+                        key={cid}
+                        type="button"
+                        onClick={() => {
+                          sound.playMenuMove();
+                          setSelectedIndex(idx);
+                        }}
+                        className={`py-1.5 [@media(max-height:460px)]:py-1 px-0.5 sm:px-1 rounded-lg font-ui font-black text-[7.5px] sm:text-[9px] tracking-tight uppercase cursor-pointer border-2 transition-all flex items-center justify-center gap-0.5 sm:gap-1 min-w-0 ${
+                          active
+                            ? 'border-[#0F2B5B] bg-[#FFD014] text-[#0A1D3B] shadow-[0_2px_0_#0F2B5B]'
+                            : 'border-[#94A3B8]/80 dark:border-slate-700 bg-white/95 dark:bg-[#0f172a]/95 text-[#0A1D3B] dark:text-slate-200 hover:border-[#1668F0]'
+                        }`}
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full border border-[#0A1D3B] shrink-0"
+                          style={{ backgroundColor: c.suitColor }}
+                        />
+                        <span className="truncate">{c.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {activeTab === 'mounts' && (
+                <div className="grid grid-cols-4 gap-1 sm:gap-1.5">
+                  {MOUNT_TYPES.map((mt, idx) => {
+                    const m = MOUNTS[mt];
+                    const full = isPt ? m.namePt : m.nameEn;
+                    const shortName = full.split('(')[0].trim();
+                    const active = idx === safeIndex;
+                    return (
+                      <button
+                        key={mt}
+                        type="button"
+                        onClick={() => {
+                          sound.playMenuMove();
+                          setSelectedIndex(idx);
+                        }}
+                        className={`py-1.5 [@media(max-height:460px)]:py-1 px-1 rounded-lg font-ui font-black text-[8px] sm:text-[9.5px] tracking-tight uppercase cursor-pointer border-2 transition-all flex items-center justify-center gap-1 min-w-0 ${
+                          active
+                            ? 'border-[#0F2B5B] bg-[#FFD014] text-[#0A1D3B] shadow-[0_2px_0_#0F2B5B]'
+                            : 'border-[#94A3B8]/80 dark:border-slate-700 bg-white/95 dark:bg-[#0f172a]/95 text-[#0A1D3B] dark:text-slate-200 hover:border-[#1668F0]'
+                        }`}
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full border border-[#0A1D3B] shrink-0"
+                          style={{ backgroundColor: m.color }}
+                        />
+                        <span className="truncate">{shortName}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {activeTab === 'items' && (
+                <div className="grid grid-cols-5 gap-1 sm:gap-1.5">
+                  {ITEM_TYPES.map((it, idx) => {
+                    const itemCopy = ITEM_GUIDE_DATA[it];
+                    const active = idx === safeIndex;
+                    return (
+                      <button
+                        key={it}
+                        type="button"
+                        onClick={() => {
+                          sound.playMenuMove();
+                          setSelectedIndex(idx);
+                        }}
+                        className={`py-1.5 [@media(max-height:460px)]:py-1 px-0.5 sm:px-1 rounded-lg font-ui font-black text-[6.5px] sm:text-[7.5px] lg:text-[8.5px] tracking-tight uppercase cursor-pointer border-2 transition-all flex items-center justify-center gap-0.5 sm:gap-1 min-w-0 ${
+                          active
+                            ? 'border-[#0F2B5B] bg-[#FFD014] text-[#0A1D3B] shadow-[0_2px_0_#0F2B5B]'
+                            : 'border-[#94A3B8]/80 dark:border-slate-700 bg-white/95 dark:bg-[#0f172a]/95 text-[#0A1D3B] dark:text-slate-200 hover:border-[#1668F0]'
+                        }`}
+                      >
+                        <span
+                          className="w-1.5 h-1.5 rounded-full border border-[#0A1D3B] shrink-0"
+                          style={{ backgroundColor: itemCopy.accent }}
+                        />
+                        <span className="truncate">{isPt ? itemCopy.shortPt : itemCopy.shortEn}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </aside>
         </div>
       </div>
     </div>

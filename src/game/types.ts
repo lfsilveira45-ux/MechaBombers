@@ -77,10 +77,13 @@ export interface GridCell {
 
 export type Direction = 'up' | 'down' | 'left' | 'right' | 'none' | 'up_left' | 'up_right' | 'down_left' | 'down_right';
 
+export type TeamId = 'blue' | 'red';
+
 export interface PlayerStats {
   id: number;
   character: CharacterId;
   name: string;
+  team?: TeamId;
   isAi: boolean;
   isTrainingDummy?: boolean;
   aiDifficulty: 'easy' | 'medium' | 'hard';
@@ -96,7 +99,14 @@ export interface PlayerStats {
   spawnX?: number;
   spawnY?: number;
   spawnDir?: Direction;
-  
+  // Deathmatch / Respawn state
+  spawnProtectionTimer?: number;
+  respawnTimer?: number;
+  respawnAnimTimer?: number;
+  respawnAnimDuration?: number;
+  vektorDashStartX?: number;
+  vektorDashStartY?: number;
+
   // Powerups & gameplay attributes
   maxBombs: number;
   activeBombs: number;
@@ -141,8 +151,14 @@ export interface PlayerStats {
   mountMaxCooldown: number; // Max cooldown of current mount ability (1s for Aoba/Mogumogu, 30s for others)
   mountCooldowns?: Partial<Record<MountType, number>>; // Persistent cooldowns per mount (survives dismount/remount)
   mountAbilityAnimationTimer?: number; // Duration of active ability cast/jaw opening
+  mountAbilityAnimDuration?: number; // Total animation duration for normalized progress
   mountJumpTimer?: number; // Aoba jump animation timer
   mountJumpDuration?: number; // Aoba jump total duration
+  mountJumpStartX?: number;
+  mountJumpStartY?: number;
+  mountJumpTargetX?: number;
+  mountJumpTargetY?: number;
+  mountJumpTargetElevated?: boolean;
   frozenTimer?: number; // Borealis frost breath debuff (4s complete immobilization)
   umbraWarp?: {
     phase: 'suck' | 'emerge' | 'fade';
@@ -152,6 +168,13 @@ export interface PlayerStats {
     originY: number;
     targetX: number;
     targetY: number;
+  } | null;
+  pendingMountAttack?: {
+    mount: MountType;
+    timer: number;
+    duration: number;
+    targetX?: number;
+    targetY?: number;
   } | null;
   
   // State
@@ -209,8 +232,11 @@ export interface PlayerStats {
     targetY: number;
   } | null;
 
-  // Vektor Supersonic Dash
+  // Vektor Supersonic Dash & Sprinter Prep + Dynamic Special Steering
   vektorDashTimer?: number;
+  vektorPrepTimer?: number;
+  vektorPrepDuration?: number;
+  specialAimAngle?: number;
 
   // BOT BOMB BURST WINDOW & COOLDOWN MECHANIC:
   // Once cooldown finishes, bots can drop as many bombs as they want until their first bomb detonates.
@@ -270,6 +296,8 @@ export interface BombEntity {
 
   sourceAbilityOwnerId?: number; // Character who placed this special bomb
   sourceAbilityType?: string; // Type of ability for immunity validation
+  chainOwnerId?: number; // Player who triggered a chained detonation of this bomb
+  plantedAtTime?: number;
 }
 
 export interface LavaHazard {
@@ -294,6 +322,11 @@ export interface LaserHazard {
   y: number;
   timer: number; // 3.0 seconds duration
   ownerId: number; // Vektor id (Vektor is 100% immune)
+  trailId?: string;
+  startX?: number;
+  startY?: number;
+  endX?: number;
+  endY?: number;
 }
 
 export interface MeteorStrike {
@@ -306,6 +339,7 @@ export interface MeteorStrike {
   timer: number; // total flight time (e.g. 0.85s)
   duration: number;
   ownerId: number; // Nova id (Nova is 100% immune)
+  fireRadius?: number;
 }
 
 export interface VolcanoLavaShot {
@@ -341,7 +375,7 @@ export interface MountProjectile {
 
 export interface MountShockwaveEffect {
   id: string;
-  type: 'solleon_roar' | 'borealis_frost' | 'umbra_shadow' | 'umbra_blackhole' | 'bazooka_beam';
+  type: 'solleon_roar' | 'borealis_frost' | 'umbra_shadow' | 'umbra_blackhole' | 'bazooka_beam' | 'aegis_burst';
   ownerId: number;
   x: number;
   y: number;
@@ -374,6 +408,9 @@ export interface FlameCell {
   originX?: number; // Explosion center X
   originY?: number; // Explosion center Y
   staggerDelay?: number; // Randomized micro-stagger (20-50ms) per consecutive block
+  renderKey?: number; // Float-safe unique render key for continuous Deathmatch coordinates
+  chainOwnerId?: number;
+  attackId?: string;
 }
 
 export interface DestroyedBlockEffect {
@@ -394,6 +431,70 @@ export interface FallingPillar {
 export type GraphicsQualityPreset = 'performance' | 'balanced' | 'ultra' | 'custom';
 export type AntiAliasingMode = 'off' | 'fxaa' | 'msaa_ultra';
 export type TargetFps = 30 | 60 | 120;
+export type PostProcessingQuality = 'off' | 'balanced' | 'high';
+
+export interface PerformanceMetricsSnapshot {
+  fps: number;
+  avgFps: number;
+  frameTimeMs: number;
+  frameJitterMs: number;
+  simTimeMs: number;
+  renderTimeMs: number;
+  cpuRenderPrepMs: number;
+  gpuTimeMs: number | null;
+  gpuTimingSupported: boolean;
+  gpuTimingStatus: 'active' | 'unsupported' | 'disjoint';
+  aiTimeMs: number;
+  entitySyncTimeMs: number;
+  animTimeMs: number;
+  particlesTimeMs: number;
+  drawCalls: number;
+  renderPasses: number;
+  shadowPassCalls: number;
+  mainPassCalls: number;
+  maskPassCalls: number;
+  postFxPassCalls: number;
+  auxPassCalls: number;
+  shadowCastersCount: number;
+  triangles: number;
+  geometries: number;
+  textures: number;
+  shaderPrograms: number;
+  activeParticles: number;
+  pooledParticles: number;
+  activeEntities: number;
+  pooledEntities: number;
+  hudUpdatesPerSec: number;
+  auxRenderers: number;
+  auxActiveLoops: number;
+  audioActiveVoices: number;
+  effectiveDpr: number;
+  dynamicScale: number;
+  targetMaxDpr: number;
+  renderWidth: number;
+  renderHeight: number;
+  thermalTier: 0 | 1 | 2 | 3 | 4;
+  thermalState: 'optimal' | 'scaling' | 'warm' | 'hot' | 'throttled';
+  bgUpdateStride: number;
+  particleDensityScale: number;
+  cachedTexturesCount: number;
+  cachedMemoryMb: number;
+  antiAliasing: AntiAliasingMode;
+  effectiveAntiAliasing: 'off' | 'fxaa' | 'msaa_native' | 'msaa_fbo' | 'msaa+fxaa';
+  preset: GraphicsQualityPreset;
+  configuredShadows: boolean;
+  shadowsEnabled: boolean;
+  shadowReason: 'active' | 'theme_disabled' | 'user_off' | 'preset_off' | 'thermal_throttled';
+  postProcessingQuality: PostProcessingQuality;
+  bottleneckHint:
+    | 'balanced'
+    | 'cpu_draw_calls'
+    | 'gpu_fillrate'
+    | 'gpu_shaders_tris'
+    | 'thermal_throttle';
+  rendererMode: 'webgl2' | 'software';
+  jsHeapMb: number | null;
+}
 
 export interface GameSettings {
   roundDuration: number; // seconds, 0 = unlimited, default 180 (3:00)
@@ -413,6 +514,13 @@ export interface GameSettings {
   antiAliasing: AntiAliasingMode;
   targetFps: TargetFps;
   particleQuality: 'low' | 'high';
+  dynamicResolution: boolean;
+  resolutionScale: number;
+  shadowsEnabled: boolean;
+  postProcessingQuality: PostProcessingQuality;
+  showPerformanceMonitor: boolean;
+  uiTheme: 'light' | 'dark';
+  bombsDestroyItems?: boolean;
 }
 
 export const DEFAULT_CUSTOM_ITEMS: Record<PowerUpType, number> = {
@@ -435,12 +543,20 @@ export const DEFAULT_CUSTOM_ITEMS: Record<PowerUpType, number> = {
 
 export type GameScreen =
   | 'title'
+  | 'mode_select'
+  | 'slot_setup'
   | 'setup'
   | 'character_select'
+  | 'match_config'
   | 'arena_select'
+  | 'dm_arena_select'
   | 'battle'
   | 'test_room'
   | 'round_victory'
   | 'battle_champion'
   | 'round_over'
-  | 'match_over';
+  | 'match_over'
+  | 'deathmatch_setup'
+  | 'deathmatch_battle'
+  | 'deathmatch_victory'
+  | 'online_lobby';

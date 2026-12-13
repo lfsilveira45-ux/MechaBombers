@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ArenaTheme } from '../../game/types';
+import { ArenaTheme, GraphicsQualityPreset } from '../../game/types';
 
 export interface SceneLightingRig {
   scene: THREE.Scene;
@@ -52,15 +52,48 @@ export function setEntityShadows(group: THREE.Object3D, enableShadows: boolean):
   });
 }
 
+export function resolveShadowMapSize(
+  isSoftwareGl: boolean,
+  graphicsPreset?: GraphicsQualityPreset,
+  isMobile = false
+): number {
+  if (isSoftwareGl || graphicsPreset === 'performance') return 768;
+  if (graphicsPreset === 'balanced') return 1024;
+  if (graphicsPreset === 'ultra') return isMobile ? 1024 : 1536;
+  return 1024;
+}
+
 export function applyThemeShadowSettings(
   theme: ArenaTheme,
   renderer: THREE.WebGLRenderer,
-  dirLight: THREE.DirectionalLight
+  dirLight: THREE.DirectionalLight,
+  graphicsPreset?: GraphicsQualityPreset,
+  isSoftwareGl = false,
+  shadowsEnabled = true,
+  isMobile = false
 ): void {
-  const isShadowTheme = isArenaShadowTheme(theme);
-  renderer.shadowMap.enabled = isShadowTheme;
-  renderer.shadowMap.autoUpdate = isShadowTheme;
-  dirLight.castShadow = isShadowTheme;
+  const useShadows = shadowsEnabled && isArenaShadowTheme(theme);
+  const useDynamicShadowUpdates =
+    useShadows &&
+    graphicsPreset !== 'balanced' &&
+    graphicsPreset !== 'performance' &&
+    isDynamicEntityShadowTheme(theme);
+  renderer.shadowMap.enabled = useShadows;
+  renderer.shadowMap.autoUpdate = useDynamicShadowUpdates;
+  renderer.shadowMap.needsUpdate = useShadows;
+  dirLight.castShadow = useShadows;
+
+  if (useShadows) {
+    const shadowSize = resolveShadowMapSize(isSoftwareGl, graphicsPreset, isMobile);
+    if (dirLight.shadow.mapSize.width !== shadowSize) {
+      dirLight.shadow.mapSize.set(shadowSize, shadowSize);
+      dirLight.shadow.map?.dispose();
+      dirLight.shadow.map = null;
+    }
+  } else if (dirLight.shadow.map) {
+    dirLight.shadow.map.dispose();
+    dirLight.shadow.map = null;
+  }
 }
 
 const THEME_BACKGROUND_COLORS: Record<string, number> = {
@@ -98,7 +131,10 @@ export function configureThemeLighting(
   rig: SceneLightingRig,
   theme: ArenaTheme,
   cols: number,
-  rows: number
+  rows: number,
+  graphicsPreset?: GraphicsQualityPreset,
+  shadowsEnabled = true,
+  isMobile = false
 ): void {
   const {
     scene,
@@ -126,6 +162,7 @@ export function configureThemeLighting(
   const isCandy = theme === 'candy_park';
   const isTestRoom = theme === 'test_room';
   const isShadowTheme = isArenaShadowTheme(theme);
+  const useShadows = shadowsEnabled && isShadowTheme;
 
   const tLight = THEME_LIGHTING_PALETTES[theme] || THEME_LIGHTING_PALETTES.meadow;
   dirLight.color.setHex(tLight.sun);
@@ -184,23 +221,37 @@ export function configureThemeLighting(
     dirLight.intensity = tLight.sunInt || 1.55;
     dirLight.visible = true;
     if (isShadowTheme) {
-      const shadowSize = isSoftwareGl ? 1024 : 2048;
-      if (dirLight.shadow.mapSize.width !== shadowSize) {
-        dirLight.shadow.mapSize.set(shadowSize, shadowSize);
-        dirLight.shadow.map?.dispose();
-        dirLight.shadow.map = null;
+      if (useShadows) {
+        const shadowSize = resolveShadowMapSize(isSoftwareGl, graphicsPreset, isMobile);
+        if (dirLight.shadow.mapSize.width !== shadowSize) {
+          dirLight.shadow.mapSize.set(shadowSize, shadowSize);
+          dirLight.shadow.map?.dispose();
+          dirLight.shadow.map = null;
+        }
+        const arenaHalfSpan = Math.max(cols, rows) * 0.5;
+        const shadowBound = Math.max(11.5, arenaHalfSpan + 4.5);
+        dirLight.shadow.camera.far = isDesert || isIce || isGraveyard || isCandy ? 96 : 86;
+        dirLight.shadow.camera.left = -shadowBound;
+        dirLight.shadow.camera.right = shadowBound;
+        dirLight.shadow.camera.top = shadowBound;
+        dirLight.shadow.camera.bottom = -shadowBound;
+        dirLight.shadow.camera.updateProjectionMatrix();
+        dirLight.castShadow = true;
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.autoUpdate =
+          graphicsPreset !== 'balanced' &&
+          graphicsPreset !== 'performance' &&
+          isDynamicEntityShadowTheme(theme);
+        renderer.shadowMap.needsUpdate = true;
+      } else {
+        dirLight.castShadow = false;
+        renderer.shadowMap.enabled = false;
+        renderer.shadowMap.autoUpdate = false;
+        if (dirLight.shadow.map) {
+          dirLight.shadow.map.dispose();
+          dirLight.shadow.map = null;
+        }
       }
-      const shadowBound = isDesert || isIce || isGraveyard || isCandy ? 34 : 26;
-      dirLight.shadow.camera.far = isDesert || isIce || isGraveyard || isCandy ? 115 : 95;
-      dirLight.shadow.camera.left = -shadowBound;
-      dirLight.shadow.camera.right = shadowBound;
-      dirLight.shadow.camera.top = shadowBound;
-      dirLight.shadow.camera.bottom = -shadowBound;
-      dirLight.shadow.camera.updateProjectionMatrix();
-      dirLight.castShadow = true;
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.autoUpdate = true;
-      renderer.shadowMap.needsUpdate = true;
 
       if (isMeadow) {
         renderer.toneMappingExposure = 0.96;

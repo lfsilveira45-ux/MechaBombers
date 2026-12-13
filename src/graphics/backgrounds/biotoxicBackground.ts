@@ -1,9 +1,18 @@
 import * as THREE from 'three';
-import type { ArenaBackgroundController } from './types';
+import type { ArenaBackgroundController, BackgroundBuildOptions } from './types';
 import { attachInvertedHullOutline, mergeStaticGroupMeshes } from '../outlineUtils';
-import { buildNormalTextureFromHeightDraw } from '../textures/normalMapHelper';
-
-const labTexCache = new Map<string, THREE.CanvasTexture>();
+import {
+  createTexture,
+  createLinearDataTexture,
+  createNormalMapTexture,
+} from './backgroundTextureUtils';
+import {
+  bakeFakeLightsIntoGroup,
+  cleanupMergedVertexClones,
+  consolidateSolidMaterialsForBatching,
+  createStylizedMaterial,
+  type FakeColoredLight,
+} from '../stylizedLighting';
 
 function makeLabRng(seed: number): () => number {
   let s = seed >>> 0;
@@ -19,22 +28,11 @@ function getLabTex(
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   key: string,
   srgb = true
-): THREE.CanvasTexture {
-  const existing = labTexCache.get(key);
-  if (existing) return existing;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  draw(ctx, w, h);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.needsUpdate = true;
-  tex.userData.isSharedCache = true;
-  labTexCache.set(key, tex);
-  return tex;
+): THREE.Texture {
+  const scopedKey = `bio_${key}`;
+  return srgb
+    ? createTexture(w, h, draw, scopedKey)
+    : createLinearDataTexture(w, h, draw, scopedKey);
 }
 
 function getLabNormTex(
@@ -43,12 +41,8 @@ function getLabNormTex(
   drawHeight: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   strength: number,
   key: string
-): THREE.CanvasTexture {
-  const existing = labTexCache.get(key);
-  if (existing) return existing;
-  const tex = buildNormalTextureFromHeightDraw(w, h, drawHeight, strength, false);
-  labTexCache.set(key, tex);
-  return tex;
+): THREE.Texture {
+  return createNormalMapTexture(w, h, drawHeight, strength, `bio_${key}`);
 }
 
 function drawBiohazardSymbol(
@@ -127,11 +121,12 @@ export function createBiotoxicBackground(
   cols: number,
   rows: number,
   centerX: number,
-  centerZ: number
+  centerZ: number,
+  options?: BackgroundBuildOptions
 ): ArenaBackgroundController {
+  const shadowsEnabled = options?.shadowsEnabled ?? true;
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
-  const bioLights: THREE.PointLight[] = [];
 
   const westEdge = -1.35;
   const eastEdge = cols + 0.35;
@@ -349,24 +344,31 @@ export function createBiotoxicBackground(
 
   const chevronArrowTex = getLabTex(128, 256, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
-    // Crisp glowing lime-green directional chevrons pointing toward -V (top of canvas)
+    // Crisp glowing lime-green directional chevrons pointing toward -V (multi-pass glow, zero shadowBlur)
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     for (let k = 0; k < 3; k++) {
       const cy = 44 + k * 76;
-      ctx.save();
-      ctx.shadowColor = '#4ade80';
-      ctx.shadowBlur = 12;
-      ctx.strokeStyle = '#a3e635';
-      ctx.lineWidth = 18;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
       ctx.beginPath();
       ctx.moveTo(22, cy + 28);
       ctx.lineTo(w / 2, cy - 12);
       ctx.lineTo(w - 22, cy + 28);
+
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.22)';
+      ctx.lineWidth = 30;
       ctx.stroke();
-      ctx.restore();
+
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.45)';
+      ctx.lineWidth = 22;
+      ctx.stroke();
+
+      ctx.strokeStyle = '#a3e635';
+      ctx.lineWidth = 14;
+      ctx.stroke();
     }
-  }, 'biotoxic_chevron_arrow_v2');
+    ctx.restore();
+  }, 'biotoxic_chevron_arrow_v3');
 
   const centerBiohazardScreenTex = getLabTex(512, 256, (ctx, w, h) => {
     ctx.fillStyle = '#031209';
@@ -535,54 +537,48 @@ export function createBiotoxicBackground(
   }, 'biotoxic_floor_pool_v2');
 
   // ============================================================================
-  // 2. PBR MATERIALS (METALLIC ARMOR, HAZARD YELLOW, TOXIC GLASS, EMISSIVE LEDS)
+  // 2. TYPED STYLIZED MATERIALS (METALLIC ARMOR, HAZARD YELLOW, TOXIC GLASS, LEDS)
   // ============================================================================
-  const deckFloorMat = new THREE.MeshStandardMaterial({
+  const deckFloorMat = createStylizedMaterial('metal', {
     map: deckFloorTex,
     normalMap: deckFloorNorm,
     normalScale: new THREE.Vector2(0.75, 0.75),
     roughness: 0.42,
     metalness: 0.62,
-    envMapIntensity: 0.55,
   });
-  const wallArmorMat = new THREE.MeshStandardMaterial({
+  const wallArmorMat = createStylizedMaterial('metal', {
     map: wallPanelTex,
     normalMap: wallPanelNorm,
     normalScale: new THREE.Vector2(0.85, 0.85),
     roughness: 0.46,
     metalness: 0.72,
-    envMapIntensity: 0.55,
   });
-  const grateMat = new THREE.MeshStandardMaterial({
+  const grateMat = createStylizedMaterial('metal', {
     map: corridorGrateTex,
     roughness: 0.36,
     metalness: 0.82,
-    envMapIntensity: 0.58,
   });
-  const steelDarkMat = new THREE.MeshStandardMaterial({
+  const steelDarkMat = createStylizedMaterial('metal', {
     color: 0x161c20,
     roughness: 0.38,
     metalness: 0.84,
-    envMapIntensity: 0.62,
   });
-  const steelMidMat = new THREE.MeshStandardMaterial({
+  const steelMidMat = createStylizedMaterial('metal', {
     color: 0x2a353d,
     roughness: 0.32,
     metalness: 0.86,
-    envMapIntensity: 0.66,
   });
-  const hazardYellowMat = new THREE.MeshStandardMaterial({
+  const hazardYellowMat = createStylizedMaterial('painted_armor', {
     color: 0xfacc15,
     roughness: 0.36,
     metalness: 0.28,
-    envMapIntensity: 0.52,
   });
-  const hazardStripeMat = new THREE.MeshStandardMaterial({
+  const hazardStripeMat = createStylizedMaterial('matte', {
     map: hazardStripeTex,
     roughness: 0.44,
     metalness: 0.22,
   });
-  const crateMat = new THREE.MeshStandardMaterial({
+  const crateMat = createStylizedMaterial('metal', {
     map: crateTex,
     normalMap: crateNorm,
     normalScale: new THREE.Vector2(0.85, 0.85),
@@ -592,19 +588,18 @@ export function createBiotoxicBackground(
     roughness: 0.36,
     metalness: 0.54,
   });
-  const greenPipeMat = new THREE.MeshStandardMaterial({
+  const greenPipeMat = createStylizedMaterial('painted_armor', {
     color: 0x15803d,
     roughness: 0.28,
     metalness: 0.64,
-    envMapIntensity: 0.58,
   });
-  const toxicGlowMat = new THREE.MeshStandardMaterial({
+  const toxicGlowMat = createStylizedMaterial('gloss_candy', {
     color: 0xbef264,
     emissive: 0x4ade80,
     emissiveIntensity: 1.95,
     roughness: 0.14,
   });
-  const toxicLiquidCoreMat = new THREE.MeshStandardMaterial({
+  const toxicLiquidCoreMat = createStylizedMaterial('gloss_candy', {
     color: 0xa3e635,
     emissive: 0x22c55e,
     emissiveIntensity: 1.65,
@@ -612,17 +607,15 @@ export function createBiotoxicBackground(
     transparent: true,
     opacity: 0.86,
   });
-  const vatGlassMat = new THREE.MeshPhysicalMaterial({
+  const vatGlassMat = createStylizedMaterial('crystal', {
     color: 0xdcfce7,
-    roughness: 0.08,
-    metalness: 0.05,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
+    roughness: 0.10,
+    metalness: 0.08,
     transparent: true,
-    opacity: 0.32,
+    opacity: 0.34,
     depthWrite: false,
   });
-  const redAlertMat = new THREE.MeshStandardMaterial({
+  const redAlertMat = createStylizedMaterial('gloss_candy', {
     color: 0xff6b6b,
     emissive: 0xef4444,
     emissiveIntensity: 2.35,
@@ -637,38 +630,38 @@ export function createBiotoxicBackground(
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   });
-  const centerScreenMat = new THREE.MeshStandardMaterial({
+  const centerScreenMat = createStylizedMaterial('gloss_candy', {
     map: centerBiohazardScreenTex,
     emissiveMap: centerBiohazardScreenTex,
     emissive: 0xffffff,
     emissiveIntensity: 1.35,
     roughness: 0.22,
   });
-  const dnaScreenMat = new THREE.MeshStandardMaterial({
+  const dnaScreenMat = createStylizedMaterial('gloss_candy', {
     map: dnaScreenTex,
     emissiveMap: dnaScreenTex,
     emissive: 0xffffff,
     emissiveIntensity: 1.30,
     roughness: 0.22,
   });
-  const scanScreenMat = new THREE.MeshStandardMaterial({
+  const scanScreenMat = createStylizedMaterial('gloss_candy', {
     map: bioScanScreenTex,
     emissiveMap: bioScanScreenTex,
     emissive: 0xffffff,
     emissiveIntensity: 1.30,
     roughness: 0.22,
   });
-  const brassValveMat = new THREE.MeshStandardMaterial({
+  const brassValveMat = createStylizedMaterial('chrome_gold', {
     color: 0xd97706,
     roughness: 0.28,
     metalness: 0.84,
   });
-  const redValveMat = new THREE.MeshStandardMaterial({
+  const redValveMat = createStylizedMaterial('painted_armor', {
     color: 0xdc2626,
     roughness: 0.36,
     metalness: 0.35,
   });
-  const tunnelDarkMat = new THREE.MeshStandardMaterial({
+  const tunnelDarkMat = createStylizedMaterial('matte', {
     color: 0x020704,
     roughness: 0.96,
   });
@@ -1036,6 +1029,7 @@ export function createBiotoxicBackground(
       tendril.rotation.z = Math.cos(a) * 0.18;
       coreGroup.add(tendril);
     }
+    mergeStaticGroupMeshes(coreGroup, undefined, geometries);
     vatGroup.add(coreGroup);
 
     const bubbles: AnimatedVatSpecimen['bubbles'] = [];
@@ -1321,6 +1315,13 @@ export function createBiotoxicBackground(
 
     crateGroup.add(dangle);
     attachInvertedHullOutline(crateGroup, 1.035, 0x05080b);
+    const dangleClones = consolidateSolidMaterialsForBatching(dangle);
+    mergeStaticGroupMeshes(dangle, undefined, geometries);
+    cleanupMergedVertexClones(dangleClones, geometries);
+    const crateExclude = new Set([dangle]);
+    const crateClones = consolidateSolidMaterialsForBatching(crateGroup, crateExclude);
+    mergeStaticGroupMeshes(crateGroup, crateExclude, geometries);
+    cleanupMergedVertexClones(crateClones, geometries);
     group.add(crateGroup);
 
     movingCrates.push({
@@ -1431,20 +1432,14 @@ export function createBiotoxicBackground(
   });
 
   // ============================================================================
-  // 9. STRATEGIC CONTAINMENT POINT LIGHTS (3 HIGH-IMPACT GREEN ACCENT LIGHTS)
+  // 9. BAKED CONTAINMENT GREEN FAKE LIGHTS + STATIC ARCHITECTURE MERGE
   // ============================================================================
-  const lNorth = new THREE.PointLight(0x4ade80, 9.5, 22, 1.3);
-  lNorth.position.set(centerX, 3.4, wallBackZ + 2.0);
-  const lWest = new THREE.PointLight(0x22c55e, 7.5, 20, 1.35);
-  lWest.position.set(trackLeftX, 3.2, centerZ);
-  const lEast = new THREE.PointLight(0x22c55e, 7.5, 20, 1.35);
-  lEast.position.set(trackRightX, 3.2, centerZ);
-  bioLights.push(lNorth, lWest, lEast);
-  bioLights.forEach((l) => group.add(l));
+  const bioFakeLights: FakeColoredLight[] = [
+    { x: centerX, y: 3.4, z: wallBackZ + 2.0, color: 0x4ade80, radius: 18, intensity: 0.72 },
+    { x: trackLeftX, y: 3.2, z: centerZ, color: 0x22c55e, radius: 16, intensity: 0.65 },
+    { x: trackRightX, y: 3.2, z: centerZ, color: 0x22c55e, radius: 16, intensity: 0.65 },
+  ];
 
-  // ============================================================================
-  // 10. MERGE STATIC ARCHITECTURE + REAL-TIME ANIMATION LOOP
-  // ============================================================================
   const exclude = new Set<THREE.Object3D>();
   movingCrates.forEach((mc) => exclude.add(mc.groupNode));
   blastDoors.forEach((bd) => {
@@ -1456,10 +1451,26 @@ export function createBiotoxicBackground(
     vs.bubbles.forEach((b) => exclude.add(b.mesh));
   });
   vaporPlumes.forEach((vp) => exclude.add(vp.mesh));
-  alertBeacons.forEach((ab) => exclude.add(ab));
-  glassMeshes.forEach((gm) => exclude.add(gm));
 
+  if (!shadowsEnabled) {
+    group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh || (obj as THREE.InstancedMesh).isInstancedMesh) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      }
+    });
+  }
+
+  const bioClones = consolidateSolidMaterialsForBatching(group, exclude);
+  bakeFakeLightsIntoGroup(group, bioFakeLights, exclude);
   mergeStaticGroupMeshes(group, exclude, geometries);
+  cleanupMergedVertexClones(bioClones, geometries);
+  group.traverse((obj) => {
+    const m = obj as THREE.Mesh;
+    if (m.isMesh && m.material === vatGlassMat) {
+      m.renderOrder = 3;
+    }
+  });
 
   // Freeze static transform matrices across lab hierarchy (keep moving crates, doors, specimens, bubbles, vapor dynamic)
   const dynamicSet = new Set<THREE.Object3D>();
@@ -1579,7 +1590,6 @@ export function createBiotoxicBackground(
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
-      bioLights.forEach((l) => l.dispose());
     },
   };
 }

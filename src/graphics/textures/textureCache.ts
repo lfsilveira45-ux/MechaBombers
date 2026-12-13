@@ -1,9 +1,161 @@
 import * as THREE from 'three';
 import { createSobelNormalMapCanvas } from './normalMapHelper';
 
-// Cache generated textures
-const textureCache = new Map<string, THREE.CanvasTexture>();
-const linearTextureCache = new Map<string, THREE.CanvasTexture>();
+interface TextureCacheEntry {
+  texture: THREE.CanvasTexture;
+  bytes: number;
+  lastUsed: number;
+  category: string;
+}
+
+// Cache generated textures with LRU metadata for bounded memory footprint
+const textureCache = new Map<string, TextureCacheEntry>();
+const linearTextureCache = new Map<string, TextureCacheEntry>();
+let cacheAccessClock = 1;
+
+function estimateCanvasTextureBytes(width: number, height: number, mipmaps = true): number {
+  const base = Math.max(1, width) * Math.max(1, height) * 4;
+  return mipmaps ? Math.round(base * 1.334) : base;
+}
+
+function inferTextureCategory(key: string): string {
+  if (key.startsWith('char_') || key.includes('visor')) return 'character';
+  if (key.startsWith('mount_')) return 'mount';
+  if (
+    key === 'pillar_shared_norm_v2' ||
+    key === 'pillar_shared_rough_v2' ||
+    key === 'soft_block_shared_norm_v2' ||
+    key === 'soft_block_shared_rough_v2' ||
+    key === 'conveyor_rough_v2'
+  ) {
+    return 'core';
+  }
+  if (
+    key.startsWith('floor_') ||
+    key.startsWith('curb_') ||
+    key.startsWith('stadium_curb_') ||
+    key.startsWith('pillar_') ||
+    key.startsWith('soft_block_') ||
+    key.startsWith('conveyor_') ||
+    key.startsWith('grass_tile_') ||
+    key.startsWith('meadow_') ||
+    key.startsWith('lava_') ||
+    key.startsWith('factory_') ||
+    key.startsWith('desert_') ||
+    key.startsWith('cyberpunk_') ||
+    key.startsWith('ice_') ||
+    key.startsWith('space_') ||
+    key.startsWith('toxic_') ||
+    key.startsWith('candy_') ||
+    key.startsWith('haunted_') ||
+    key.startsWith('urban_pavement_') ||
+    key.startsWith('test_room_')
+  ) {
+    return 'arena';
+  }
+  if (key.startsWith('item_') || key.startsWith('bomb_') || key.startsWith('egg') || key.startsWith('powerup_')) {
+    return 'item';
+  }
+  return 'core';
+}
+
+export function getCoreTextureCacheStats(): { count: number; totalBytes: number } {
+  let count = 0;
+  let totalBytes = 0;
+  textureCache.forEach((entry) => {
+    count++;
+    totalBytes += entry.bytes;
+  });
+  linearTextureCache.forEach((entry) => {
+    count++;
+    totalBytes += entry.bytes;
+  });
+  return { count, totalBytes };
+}
+
+const THEME_KEEP_ALIASES: Record<string, string[]> = {
+  ice_castle: ['ice_', 'glacial'],
+  haunted_graveyard: ['haunted', 'graveyard'],
+  toxic_sewer: ['toxic', 'biotoxic'],
+  candy_park: ['candy'],
+  space_station: ['space'],
+};
+
+export function evictCoreTextureCache(
+  maxTotalBytes = 48 * 1024 * 1024,
+  keepSubstrings: string[] = []
+): number {
+  const { totalBytes } = getCoreTextureCacheStats();
+  if (totalBytes <= maxTotalBytes) return 0;
+
+  const expandedKeeps: string[] = [];
+  for (let i = 0; i < keepSubstrings.length; i++) {
+    const token = keepSubstrings[i];
+    if (!token) continue;
+    expandedKeeps.push(token);
+    const aliases = THEME_KEEP_ALIASES[token];
+    if (aliases) {
+      for (let j = 0; j < aliases.length; j++) {
+        expandedKeeps.push(aliases[j]);
+      }
+    }
+  }
+
+  const candidates: Array<{
+    map: Map<string, TextureCacheEntry>;
+    key: string;
+    entry: TextureCacheEntry;
+  }> = [];
+
+  const collect = (map: Map<string, TextureCacheEntry>) => {
+    map.forEach((entry, key) => {
+      if (entry.category === 'core') return;
+      for (let i = 0; i < expandedKeeps.length; i++) {
+        if (expandedKeeps[i] && key.includes(expandedKeeps[i])) return;
+      }
+      candidates.push({ map, key, entry });
+    });
+  };
+
+  collect(textureCache);
+  collect(linearTextureCache);
+  candidates.sort((a, b) => a.entry.lastUsed - b.entry.lastUsed);
+
+  let currentBytes = totalBytes;
+  let evicted = 0;
+  for (let i = 0; i < candidates.length && currentBytes > maxTotalBytes; i++) {
+    const c = candidates[i];
+    c.map.delete(c.key);
+    c.entry.texture.userData.isEvicted = true;
+    c.entry.texture.dispose();
+    currentBytes -= c.entry.bytes;
+    evicted++;
+  }
+  return evicted;
+}
+
+/**
+ * Creates a lightweight CanvasTexture wrapper sharing the same backing canvas
+ * so each scene/mesh can configure independent wrap/repeat UVs without mutating
+ * cached singleton textures used by other active canvases.
+ */
+export function cloneTextureWithRepeat(
+  source: THREE.CanvasTexture,
+  repeatX: number,
+  repeatY: number
+): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(source.image);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.magFilter = source.magFilter;
+  tex.minFilter = source.minFilter;
+  tex.generateMipmaps = source.generateMipmaps;
+  tex.anisotropy = source.anisotropy;
+  tex.colorSpace = source.colorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
 
 export interface ProceduralPBRMaps {
   map: THREE.CanvasTexture;
@@ -36,8 +188,10 @@ export function createCachedTexture(
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   wrapRepeat: boolean = false
 ): THREE.CanvasTexture {
-  if (textureCache.has(key)) {
-    return textureCache.get(key)!;
+  const existing = textureCache.get(key);
+  if (existing) {
+    existing.lastUsed = ++cacheAccessClock;
+    return existing.texture;
   }
 
   const canvas = document.createElement('canvas');
@@ -58,7 +212,12 @@ export function createCachedTexture(
   texture.needsUpdate = true;
   texture.userData.isSharedCache = true;
 
-  textureCache.set(key, texture);
+  textureCache.set(key, {
+    texture,
+    bytes: estimateCanvasTextureBytes(width, height, true),
+    lastUsed: ++cacheAccessClock,
+    category: inferTextureCategory(key),
+  });
   return texture;
 }
 
@@ -72,8 +231,10 @@ export function createCachedLinearTexture(
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   wrapRepeat: boolean = true
 ): THREE.CanvasTexture {
-  if (linearTextureCache.has(key)) {
-    return linearTextureCache.get(key)!;
+  const existing = linearTextureCache.get(key);
+  if (existing) {
+    existing.lastUsed = ++cacheAccessClock;
+    return existing.texture;
   }
 
   const canvas = document.createElement('canvas');
@@ -94,7 +255,12 @@ export function createCachedLinearTexture(
   texture.needsUpdate = true;
   texture.userData.isSharedCache = true;
 
-  linearTextureCache.set(key, texture);
+  linearTextureCache.set(key, {
+    texture,
+    bytes: estimateCanvasTextureBytes(width, height, true),
+    lastUsed: ++cacheAccessClock,
+    category: inferTextureCategory(key),
+  });
   return texture;
 }
 
@@ -109,8 +275,10 @@ export function createCachedNormalTexture(
   strength: number = 2.2,
   wrapRepeat: boolean = true
 ): THREE.CanvasTexture {
-  if (linearTextureCache.has(key)) {
-    return linearTextureCache.get(key)!;
+  const existing = linearTextureCache.get(key);
+  if (existing) {
+    existing.lastUsed = ++cacheAccessClock;
+    return existing.texture;
   }
 
   const srcCanvas = document.createElement('canvas');
@@ -177,7 +345,12 @@ export function createCachedNormalTexture(
   texture.needsUpdate = true;
   texture.userData.isSharedCache = true;
 
-  linearTextureCache.set(key, texture);
+  linearTextureCache.set(key, {
+    texture,
+    bytes: estimateCanvasTextureBytes(width, height, true),
+    lastUsed: ++cacheAccessClock,
+    category: inferTextureCategory(key),
+  });
   return texture;
 }
 

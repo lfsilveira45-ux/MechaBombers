@@ -127,29 +127,29 @@ export type VisorExpression =
   | 'crying';
 
 export const CHARACTER_NEON_COLORS: Record<string, string> = {
-  vektor: '#00e5ff',   // Electric Cyan
-  bastion: '#ff6a00',  // Molten Magma Orange
-  sprout: '#22ff55',   // Neon Bio Green
+  vektor: '#00efff',   // Luminous Tech Cyan
+  bastion: '#ff7200',  // Volcanic Magma Orange
+  sprout: '#4cff1f',   // Luminous Botanical Lime
   prism: '#e879f9',    // Radiant Magenta Crystal
   fuse: '#ff8c00',     // Hazard Digital Amber
   aegis: '#00e5ff',    // Paladin Cyan
   hopper: '#ff22aa',   // Hot Kinetic Magenta
-  echo: '#00e5ff',     // Sonar Cyan
-  clamp: '#00f0ff',    // Forge Cyan
-  nova: '#ff2244',     // Crimson Vanguard Red
+  echo: '#00dfff',     // Sonar Cyan
+  clamp: '#00e5ff',    // Industrial Crane Cyan
+  nova: '#ff331a',     // Crimson Vanguard Red
 };
 
 export const CHARACTER_EYE_COLORS: Record<string, string> = {
-  vektor: '#00e5ff',   // Electric Cyan
-  bastion: '#ff7b00',  // Fiery Orange-Gold
-  sprout: '#22ff55',   // Bio Neon Green
-  prism: '#00e5ff',    // Crisp Cyan (contrasting purple/magenta crystals)
-  fuse: '#ff8c00',     // Digital Amber Orange
+  vektor: '#00efff',   // Luminous Tech Cyan
+  bastion: '#ff7200',  // Volcanic Magma Orange
+  sprout: '#4cff1f',   // Luminous Botanical Lime
+  prism: '#00dfff',    // Luminous Crystalline Cyan (contrasting purple/pink armor)
+  fuse: '#ffb000',     // High-Voltage Luminous Amber Yellow
   aegis: '#00e5ff',    // Bright Cyan
-  hopper: '#ff22aa',   // Hot Pink / Magenta
-  echo: '#00e5ff',     // Sonar Cyan
-  clamp: '#00f0ff',    // Bright Cyan
-  nova: '#ff1e38',     // Fierce Crimson Red
+  hopper: '#ff33c8',   // Neon Magenta-Pink
+  echo: '#00dfff',     // Sonar Cyan
+  clamp: '#00e5ff',    // Industrial Cyan
+  nova: '#ff2814',     // Fierce Fiery Crimson-Orange
 };
 
 export function getCharacterNeonColor(charId: string): string {
@@ -170,7 +170,11 @@ export function getCharacterVisorEyeColor(charId: string): string {
  *   * Vektor, Sprout, Prism, Aegis, Hopper, Echo, Clamp: Iconic wide glowing LED lens eyes
  */
 export function getRobotVisorTexture(charId: string, expression: VisorExpression = 'idle'): THREE.CanvasTexture {
-  return createCachedTexture(`robot_visor_v2_${charId}_${expression}`, 512, 512, (ctx, w, h) => {
+  return createCachedTexture(`robot_visor_v2_${charId}_${expression}`, 256, 256, (ctx, actualW, actualH) => {
+    const w = 512;
+    const h = 512;
+    ctx.save();
+    ctx.scale(actualW / w, actualH / h);
     const cx = w / 2;
     const cy = h / 2;
 
@@ -259,20 +263,29 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
         ctx.closePath();
       };
 
-      // Atmospheric bloom
-      ctx.shadowColor = eyeColor;
-      ctx.shadowBlur = 28;
+      // Atmospheric bloom via multi-pass translucent scale halos (zero shadowBlur overhead)
       ctx.fillStyle = eyeColor;
-      ctx.globalAlpha = 0.60;
+      ctx.save();
+      ctx.scale(1.26, 1.28);
+      ctx.globalAlpha = 0.16;
       pathFn();
       ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      ctx.scale(1.13, 1.15);
+      ctx.globalAlpha = 0.32;
+      pathFn();
+      ctx.fill();
+      ctx.restore();
+
+      const coreColor = charId === 'bastion' ? '#ffd43b' : charId === 'nova' ? '#ff9f60' : '#ffffff';
 
       // Saturated body with subtle gradient
       const coreGrad = ctx.createLinearGradient(0, -hh, 0, hh);
-      coreGrad.addColorStop(0, '#ffffff');
+      coreGrad.addColorStop(0, coreColor);
       coreGrad.addColorStop(0.28, eyeColor);
       coreGrad.addColorStop(1, eyeColor);
-      ctx.shadowBlur = 12;
       ctx.fillStyle = coreGrad;
       ctx.globalAlpha = 1.0;
       pathFn();
@@ -280,11 +293,9 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
 
       // Inner crisp bright core
       ctx.save();
-      ctx.scale(0.62, 0.72);
-      ctx.fillStyle = '#ffffff';
-      ctx.globalAlpha = 0.72;
-      ctx.shadowBlur = 6;
-      ctx.shadowColor = '#ffffff';
+      ctx.scale(0.64, 0.74);
+      ctx.fillStyle = charId === 'nova' ? '#ffdcb4' : coreColor;
+      ctx.globalAlpha = charId === 'bastion' ? 0.92 : charId === 'nova' ? 0.96 : 0.78;
       pathFn();
       ctx.fill();
       ctx.restore();
@@ -297,56 +308,98 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 24;
       ctx.strokeStyle = color;
-      ctx.lineWidth = lineWidth * 1.75;
-      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = lineWidth * 2.15;
+      ctx.globalAlpha = 0.20;
       pathFn();
       ctx.stroke();
 
-      ctx.shadowBlur = 10;
+      ctx.lineWidth = lineWidth * 1.5;
+      ctx.globalAlpha = 0.42;
+      pathFn();
+      ctx.stroke();
+
       ctx.lineWidth = lineWidth;
       ctx.globalAlpha = 1.0;
       pathFn();
       ctx.stroke();
 
-      ctx.shadowBlur = 3;
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = Math.max(3, lineWidth * 0.34);
+      ctx.globalAlpha = 0.92;
       pathFn();
       ctx.stroke();
 
       ctx.restore();
     };
 
-    // Fuse Exclusive Digital Segmented Display: `[ ] : [ ]`
+    // Fuse Exclusive Digital Segmented Display: `[ ] : [ ]` (compensated for ~3.58:1 panoramic visor UV)
     const drawFuseDigitalDisplay = (squint = false) => {
       const boxW = 54;
-      const boxH = squint ? 38 : 74;
-      const strokeW = 13;
+      const boxH = squint ? 88 : 144;
+      const wallX = 9;
+      const wallY = squint ? 20 : 28;
+      const eyeY = ey + 6;
 
-      for (const sx of [lx - 4, rx + 4]) {
-        drawNeonStroke(() => {
-          ctx.beginPath();
-          ctx.roundRect(sx - boxW / 2, ey - boxH / 2, boxW, boxH, 6);
-        }, eyeColor, strokeW);
-      }
-
-      // Center digital colon dots `:`
-      ctx.save();
-      ctx.shadowColor = eyeColor;
-      ctx.shadowBlur = 14;
-      ctx.fillStyle = eyeColor;
-      for (const dy of [-14, 14]) {
+      for (const sx of [lx + 2, rx - 2]) {
+        // Soft luminous outer halo
+        ctx.save();
+        ctx.fillStyle = eyeColor;
+        ctx.globalAlpha = 0.22;
         ctx.beginPath();
-        ctx.arc(cx, ey + dy, 6, 0, Math.PI * 2);
+        ctx.roundRect(sx - boxW / 2 - 6, eyeY - boxH / 2 - 18, boxW + 12, boxH + 36, 10);
         ctx.fill();
-      }
-      ctx.fillStyle = '#ffffff';
-      for (const dy of [-14, 14]) {
+
+        ctx.globalAlpha = 0.42;
         ctx.beginPath();
-        ctx.arc(cx, ey + dy, 3, 0, Math.PI * 2);
+        ctx.roundRect(sx - boxW / 2 - 3, eyeY - boxH / 2 - 9, boxW + 6, boxH + 18, 8);
+        ctx.fill();
+
+        // Main amber segmented frame
+        ctx.globalAlpha = 1.0;
+        ctx.beginPath();
+        ctx.roundRect(sx - boxW / 2, eyeY - boxH / 2, boxW, boxH, 7);
+        ctx.fill();
+
+        // Bright warm core edge highlight
+        ctx.fillStyle = '#fff1a8';
+        ctx.globalAlpha = 0.72;
+        ctx.beginPath();
+        ctx.roundRect(sx - boxW / 2 + 2.5, eyeY - boxH / 2 + 7, boxW - 5, boxH - 14, 5);
+        ctx.fill();
+
+        // Inner dark screen cutout with uniform-thickness borders on 3D mesh
+        ctx.globalAlpha = 1.0;
+        ctx.fillStyle = '#03050c';
+        ctx.beginPath();
+        ctx.roundRect(
+          sx - boxW / 2 + wallX,
+          eyeY - boxH / 2 + wallY,
+          boxW - wallX * 2,
+          boxH - wallY * 2,
+          3
+        );
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Center digital colon dots `:` (oval in UV so round in 3D view)
+      ctx.save();
+      for (const dy of [-28, 28]) {
+        ctx.fillStyle = eyeColor;
+        ctx.globalAlpha = 0.30;
+        ctx.beginPath();
+        ctx.ellipse(cx, eyeY + dy, 9, 28, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = 1.0;
+        ctx.beginPath();
+        ctx.ellipse(cx, eyeY + dy, 5.5, 16, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#fff5bd';
+        ctx.beginPath();
+        ctx.ellipse(cx, eyeY + dy, 3, 9, 0, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -362,33 +415,41 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
         if (isFuse) {
           drawFuseDigitalDisplay(false);
         } else if (isBastion) {
-          // Fierce narrow predatory demon V-eyes
-          drawHeroEye(lx - 2, ey + 6, 66, 48, 10, 0.22, 28);
-          drawHeroEye(rx + 2, ey + 6, 66, 48, 10, -0.22, 28);
+          // Fierce aggressive triangular volcanic magma eyes (#FF7200 + #FFD43B core)
+          drawHeroEye(lx - 6, ey + 2, 102, 80, 9, 0.20, 48);
+          drawHeroEye(rx + 6, ey + 2, 102, 80, 9, -0.20, 48);
         } else if (isNova) {
-          // Sharp determined red vanguard eyes
-          drawHeroEye(lx, ey + 2, 60, 62, 12, 0.14, 22);
-          drawHeroEye(rx, ey + 2, 60, 62, 12, -0.14, 22);
+          // Sharp fierce fiery crimson wedge eyes positioned squarely inside visor cavity
+          drawHeroEye(lx - 2, ey + 20, 96, 94, 7, 0.14, 50);
+          drawHeroEye(rx + 2, ey + 20, 96, 94, 7, -0.14, 50);
         } else if (charId === 'hopper') {
-          // Huge expressive cute rounded magenta eyes
-          drawHeroEye(lx, ey, 62, 82, 24, -0.05, 0);
-          drawHeroEye(rx, ey, 62, 82, 24, 0.05, 0);
+          // Determined horizontal neon-pink rectangular cyber eyes compensated for ~2.55:1 visor UV span
+          drawHeroEye(lx + 4, ey + 6, 80, 96, 12, 0.04, 12);
+          drawHeroEye(rx - 4, ey + 6, 80, 96, 12, -0.04, 12);
         } else if (charId === 'sprout') {
-          // Tall friendly rectangular bio-LED eyes
-          drawHeroEye(lx, ey, 54, 80, 14, 0, 0);
-          drawHeroEye(rx, ey, 54, 80, 14, 0, 0);
+          // Friendly luminous lime rounded-square bio-LED eyes compensated for ~2.2:1 visor UV span
+          drawHeroEye(lx + 10, ey + 6, 62, 108, 13, 0, 0);
+          drawHeroEye(rx - 10, ey + 6, 62, 108, 13, 0, 0);
         } else if (charId === 'prism') {
-          // Sharp slanted mystic cyan lenses
-          drawHeroEye(lx, ey + 2, 60, 66, 14, 0.08, 16);
-          drawHeroEye(rx, ey + 2, 60, 66, 14, -0.08, 16);
+          // Sharp aggressive upward-slanted cyan lenses compensated for panoramic visor UV aspect
+          drawHeroEye(lx + 6, ey + 6, 82, 92, 11, 0.16, 40);
+          drawHeroEye(rx - 6, ey + 6, 82, 92, 11, -0.16, 40);
+        } else if (charId === 'vektor') {
+          // Reference-faithful bold angled luminous cyan hero visor eyes (taller for ~1.95:1 panoramic UV)
+          drawHeroEye(lx + 4, ey + 6, 84, 108, 16, 0.08, 36);
+          drawHeroEye(rx - 4, ey + 6, 84, 108, 16, -0.08, 36);
+        } else if (charId === 'aegis') {
+          // Determined noble guardian rectangular-trapezoid cyan cyber-eyes compensated for visor UV
+          drawHeroEye(lx + 6, ey + 5, 82, 88, 15, 0.08, 22);
+          drawHeroEye(rx - 6, ey + 5, 82, 88, 15, -0.08, 22);
+        } else if (charId === 'echo') {
+          // Crisp luminous cyan horizontal cyber lenses compensated for Echo's panoramic visor UV
+          drawHeroEye(lx + 4, ey + 5, 80, 90, 14, 0.04, 12);
+          drawHeroEye(rx - 4, ey + 5, 80, 90, 14, -0.04, 12);
         } else {
-          // Vektor, Aegis, Echo, Clamp: distinct crisp rounded-rect cyber eyes
-          const ew = charId === 'clamp' ? 62 : 56;
-          const eh = charId === 'vektor' ? 68 : 74;
-          const er = charId === 'vektor' ? 14 : 18;
-          const slant = charId === 'vektor' ? 12 : 0;
-          drawHeroEye(lx, ey, ew, eh, er, charId === 'vektor' ? 0.05 : -0.03, slant);
-          drawHeroEye(rx, ey, ew, eh, er, charId === 'vektor' ? -0.05 : 0.03, slant);
+          // Clamp: focused horizontal cyan cyber-optics compensated for panoramic visor UV
+          drawHeroEye(lx + 4, ey + 6, 82, 54, 14, 0, 0);
+          drawHeroEye(rx - 4, ey + 6, 82, 54, 14, 0, 0);
         }
         break;
       }
@@ -402,12 +463,36 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
       case 'moving': {
         if (isFuse) {
           drawFuseDigitalDisplay(false);
+        } else if (isBastion) {
+          drawHeroEye(lx - 4, ey + 2, 98, 72, 9, 0.24, 48);
+          drawHeroEye(rx + 4, ey + 2, 98, 72, 9, -0.24, 48);
+        } else if (isNova) {
+          drawHeroEye(lx - 2, ey + 20, 92, 82, 7, 0.18, 48);
+          drawHeroEye(rx + 2, ey + 20, 92, 82, 7, -0.18, 48);
         } else if (isFierceHero) {
           drawHeroEye(lx, ey + 2, 58, 62, 12, 0.18, 24);
           drawHeroEye(rx, ey + 2, 58, 62, 12, -0.18, 24);
+        } else if (charId === 'vektor') {
+          drawHeroEye(lx + 4, ey + 6, 82, 94, 14, 0.11, 38);
+          drawHeroEye(rx - 4, ey + 6, 82, 94, 14, -0.11, 38);
+        } else if (charId === 'sprout') {
+          drawHeroEye(lx + 10, ey + 6, 62, 92, 12, -0.04, 6);
+          drawHeroEye(rx - 10, ey + 6, 62, 92, 12, 0.04, 6);
+        } else if (charId === 'prism') {
+          drawHeroEye(lx + 6, ey + 6, 80, 82, 10, 0.20, 42);
+          drawHeroEye(rx - 6, ey + 6, 80, 82, 10, -0.20, 42);
+        } else if (charId === 'aegis') {
+          drawHeroEye(lx + 6, ey + 5, 80, 82, 14, 0.11, 26);
+          drawHeroEye(rx - 6, ey + 5, 80, 82, 14, -0.11, 26);
+        } else if (charId === 'hopper') {
+          drawHeroEye(lx + 4, ey + 6, 78, 90, 11, 0.07, 16);
+          drawHeroEye(rx - 4, ey + 6, 78, 90, 11, -0.07, 16);
+        } else if (charId === 'echo') {
+          drawHeroEye(lx + 4, ey + 5, 78, 84, 13, 0.08, 16);
+          drawHeroEye(rx - 4, ey + 5, 78, 84, 13, -0.08, 16);
         } else {
-          drawHeroEye(lx, ey, 56, 68, 16, -0.06, 8);
-          drawHeroEye(rx, ey, 56, 68, 16, 0.04, 8);
+          drawHeroEye(lx + 4, ey + 6, 78, 50, 13, 0.03, 6);
+          drawHeroEye(rx - 4, ey + 6, 78, 50, 13, -0.03, 6);
         }
         break;
       }
@@ -421,6 +506,21 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
       case 'attacking': {
         if (isFuse) {
           drawFuseDigitalDisplay(true);
+        } else if (charId === 'aegis') {
+          drawHeroEye(lx + 6, ey + 5, 80, 80, 14, 0.16, 30);
+          drawHeroEye(rx - 6, ey + 5, 80, 80, 14, -0.16, 30);
+        } else if (charId === 'hopper') {
+          drawHeroEye(lx + 4, ey + 6, 80, 88, 10, 0.12, 22);
+          drawHeroEye(rx - 4, ey + 6, 80, 88, 10, -0.12, 22);
+        } else if (charId === 'echo') {
+          drawHeroEye(lx + 4, ey + 5, 78, 80, 12, 0.13, 24);
+          drawHeroEye(rx - 4, ey + 5, 78, 80, 12, -0.13, 24);
+        } else if (charId === 'clamp') {
+          drawHeroEye(lx + 4, ey + 6, 80, 52, 12, 0.06, 10);
+          drawHeroEye(rx - 4, ey + 6, 80, 52, 12, -0.06, 10);
+        } else if (isNova) {
+          drawHeroEye(lx - 2, ey + 20, 94, 80, 7, 0.22, 50);
+          drawHeroEye(rx + 2, ey + 20, 94, 80, 7, -0.22, 50);
         } else {
           drawHeroEye(lx, ey + 2, 58, 64, 12, 0.20, 26);
           drawHeroEye(rx, ey + 2, 58, 64, 12, -0.20, 26);
@@ -489,6 +589,9 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
       case 'special': {
         if (isFuse) {
           drawFuseDigitalDisplay(false);
+        } else if (isNova) {
+          drawHeroEye(lx - 2, ey + 19, 94, 88, 8, 0.16, 48);
+          drawHeroEye(rx + 2, ey + 19, 94, 88, 8, -0.16, 48);
         } else {
           drawHeroEye(lx, ey, 60, 74, 18, 0, isFierceHero ? 20 : 6);
           drawHeroEye(rx, ey, 60, 74, 18, 0, isFierceHero ? 20 : 6);
@@ -507,14 +610,27 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
             ctx.closePath();
           }, '#ffffff', 7);
         };
-        drawStarCore(lx, ey);
-        drawStarCore(rx, ey);
+        const starY = isNova ? ey + 19 : ey;
+        drawStarCore(lx, starY);
+        drawStarCore(rx, starY);
         break;
       }
 
       case 'riding': {
         if (isFuse) {
           drawFuseDigitalDisplay(false);
+        } else if (charId === 'aegis') {
+          drawHeroEye(lx + 6, ey + 5, 80, 84, 14, 0.10, 24);
+          drawHeroEye(rx - 6, ey + 5, 80, 84, 14, -0.10, 24);
+        } else if (charId === 'hopper') {
+          drawHeroEye(lx + 4, ey + 6, 80, 92, 12, 0.06, 14);
+          drawHeroEye(rx - 4, ey + 6, 80, 92, 12, -0.06, 14);
+        } else if (charId === 'echo') {
+          drawHeroEye(lx + 4, ey + 5, 80, 86, 13, 0.07, 14);
+          drawHeroEye(rx - 4, ey + 5, 80, 86, 13, -0.07, 14);
+        } else if (isNova) {
+          drawHeroEye(lx - 2, ey + 20, 92, 84, 7, 0.15, 48);
+          drawHeroEye(rx + 2, ey + 20, 92, 84, 7, -0.15, 48);
         } else if (isFierceHero) {
           drawHeroEye(lx, ey + 2, 58, 66, 12, 0.14, 22);
           drawHeroEye(rx, ey + 2, 58, 66, 12, -0.14, 22);
@@ -537,7 +653,35 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
         break;
       }
     }
+    ctx.restore();
   });
+}
+
+export const ALL_VISOR_EXPRESSIONS: readonly VisorExpression[] = [
+  'idle',
+  'blink',
+  'moving',
+  'danger',
+  'attacking',
+  'riding',
+  'special',
+  'stunned',
+  'cursed',
+  'defeated',
+  'victory',
+  'crying',
+];
+
+export function preWarmCharacterVisorTextures(
+  charId: string,
+  renderer?: THREE.WebGLRenderer
+): void {
+  for (let i = 0; i < ALL_VISOR_EXPRESSIONS.length; i++) {
+    const tex = getRobotVisorTexture(charId, ALL_VISOR_EXPRESSIONS[i]);
+    if (renderer) {
+      renderer.initTexture(tex);
+    }
+  }
 }
 
 /**
@@ -647,125 +791,18 @@ export function getRobotArmorTexture(charId: string, baseColorHex: number): THRE
       ctx.restore();
 
     } else if (charId === 'bastion') {
-      // BASTION: Demonic Volcanic Juggernaut - Earthy dark brown rock chassis with incandescent lava fissures
+      // BASTION: Predominantly Dark Brown Armor with Sparse Clean Lava Fissures
+      const bField = getBastionArmorField('torso');
+      const fSize = bField.size;
+      const off = document.createElement('canvas');
+      off.width = fSize;
+      off.height = fSize;
+      const octx = off.getContext('2d')!;
+      const img = octx.createImageData(fSize, fSize);
+      paintBastionAlbedoPixels(img.data, bField.lavaArr, bField.heightArr, fSize);
+      octx.putImageData(img, 0, 0);
       ctx.save();
-
-      // 1. Dark scorched demonic brown stone base
-      ctx.fillStyle = '#2e190d';
-      ctx.fillRect(pad, pad, w - pad * 2, h - pad * 2);
-
-      // Rough rock texture flecks
-      ctx.fillStyle = '#4a2815';
-      for (let i = 0; i < 90; i++) {
-        const rx = pad + 10 + Math.random() * (w - pad * 2 - 20);
-        const ry = pad + 10 + Math.random() * (h - pad * 2 - 20);
-        ctx.fillRect(rx, ry, 3 + Math.random() * 5, 2 + Math.random() * 4);
-      }
-
-      // 2. Molten Volcanic Lava Fissures (Fiery glowing cracks coursing through body)
-      const drawLavaFissure = (points: [number, number][], mainWidth: number) => {
-        // Outer magma heat aura
-        ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
-        ctx.lineWidth = mainWidth + 12;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.beginPath();
-        ctx.moveTo(points[0][0], points[0][1]);
-        for (let p = 1; p < points.length; p++) ctx.lineTo(points[p][0], points[p][1]);
-        ctx.stroke();
-
-        // Molten orange lava stream
-        ctx.strokeStyle = '#f97316';
-        ctx.lineWidth = mainWidth + 5;
-        ctx.beginPath();
-        ctx.moveTo(points[0][0], points[0][1]);
-        for (let p = 1; p < points.length; p++) ctx.lineTo(points[p][0], points[p][1]);
-        ctx.stroke();
-
-        // Incandescent core fissure
-        ctx.strokeStyle = '#fef08a';
-        ctx.lineWidth = Math.max(2, mainWidth);
-        ctx.beginPath();
-        ctx.moveTo(points[0][0], points[0][1]);
-        for (let p = 1; p < points.length; p++) ctx.lineTo(points[p][0], points[p][1]);
-        ctx.stroke();
-      };
-
-      // Central diagonal rift
-      drawLavaFissure([
-        [pad + 30, h * 0.20],
-        [w * 0.35, h * 0.35],
-        [w * 0.45, h * 0.50],
-        [w * 0.65, h * 0.62],
-        [w - pad - 40, h * 0.85],
-      ], 6);
-
-      // Branch 1: Upper right chest rift
-      drawLavaFissure([
-        [w * 0.35, h * 0.35],
-        [w * 0.55, h * 0.25],
-        [w * 0.80, h * 0.18],
-      ], 4);
-
-      // Branch 2: Lower left abdominal rift
-      drawLavaFissure([
-        [w * 0.45, h * 0.50],
-        [w * 0.28, h * 0.65],
-        [w * 0.15, h * 0.82],
-      ], 4);
-
-      // Branch 3: Transversal molten fissure
-      drawLavaFissure([
-        [w * 0.20, h * 0.42],
-        [w * 0.40, h * 0.40],
-        [w * 0.65, h * 0.46],
-        [w * 0.85, h * 0.55],
-      ], 3);
-
-      // 3. Central Demonic Magma Sigil (Lava Heart Core)
-      const cx = w / 2;
-      const cy = h / 2;
-      ctx.fillStyle = '#1c0f08';
-      ctx.beginPath();
-      ctx.arc(cx, cy, 48, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Blazing lava ring
-      ctx.strokeStyle = '#f97316';
-      ctx.lineWidth = 6;
-      ctx.stroke();
-
-      ctx.fillStyle = '#ff3b00';
-      ctx.beginPath();
-      ctx.arc(cx, cy, 38, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#fde047';
-      ctx.beginPath();
-      ctx.arc(cx, cy, 22, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(cx, cy, 10, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Demonic volcanic horn rune marks
-      ctx.fillStyle = '#f97316';
-      ctx.beginPath();
-      ctx.moveTo(cx - 32, cy - 36);
-      ctx.lineTo(cx - 48, cy - 65);
-      ctx.lineTo(cx - 24, cy - 44);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(cx + 32, cy - 36);
-      ctx.lineTo(cx + 48, cy - 65);
-      ctx.lineTo(cx + 24, cy - 44);
-      ctx.closePath();
-      ctx.fill();
-
+      ctx.drawImage(off, pad, pad, w - pad * 2, h - pad * 2);
       ctx.restore();
 
     } else if (charId === 'sprout') {
@@ -1284,7 +1321,11 @@ export function getRobotArmorBumpTexture(): THREE.CanvasTexture {
  * Rounded soft bevels for smooth, bubbly cartoon figurine lighting.
  */
 export function getRobotArmorNormalTexture(): THREE.CanvasTexture {
-  return createCachedTexture('robot_armor_normal_hd', 1024, 1024, (ctx, w, h) => {
+  return createCachedTexture('robot_armor_normal_hd', 512, 512, (ctx, actualW, actualH) => {
+    const w = 1024;
+    const h = 1024;
+    ctx.save();
+    ctx.scale(actualW / w, actualH / h);
     // Normal map neutral flat surface (128, 128, 255)
     ctx.fillStyle = '#8080ff';
     ctx.fillRect(0, 0, w, h);
@@ -1352,6 +1393,7 @@ export function getRobotArmorNormalTexture(): THREE.CanvasTexture {
       ctx.fillRect(pad + 40, y + 10, 160, 3);
       ctx.fillRect(w - pad - 200, y + 10, 160, 3);
     }
+    ctx.restore();
   });
 }
 
@@ -1362,7 +1404,11 @@ export function getRobotArmorNormalTexture(): THREE.CanvasTexture {
  * and glistening specular highlights.
  */
 export function getRobotArmorRoughnessTexture(): THREE.CanvasTexture {
-  return createCachedTexture('robot_armor_roughness_hd', 1024, 1024, (ctx, w, h) => {
+  return createCachedTexture('robot_armor_roughness_hd', 512, 512, (ctx, actualW, actualH) => {
+    const w = 1024;
+    const h = 1024;
+    ctx.save();
+    ctx.scale(actualW / w, actualH / h);
     // Ultra-glossy base automotive lacquer (~0.16 roughness -> #292929)
     ctx.fillStyle = '#292929';
     ctx.fillRect(0, 0, w, h);
@@ -1404,6 +1450,7 @@ export function getRobotArmorRoughnessTexture(): THREE.CanvasTexture {
       ctx.arc(sx, sy, 18, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
   });
 }
 
@@ -1435,12 +1482,214 @@ export function getToonGradientMap(): THREE.CanvasTexture {
  * 5.11 Specialized Member-Specific Textures for All Characters
  * Mappings for Torso, Helmet, Gauntlets, Boots, and Detail Plates with unique aesthetics
  */
+type BastionArmorMember = 'torso' | 'helmet' | 'gauntlet' | 'boot' | 'detail';
+
+interface BastionArmorField {
+  size: number;
+  lavaArr: Float32Array;
+  heightArr: Float32Array;
+}
+
+const bastionFieldCache = new Map<BastionArmorMember, BastionArmorField>();
+
+function getBastionArmorField(member: BastionArmorMember): BastionArmorField {
+  const cached = bastionFieldCache.get(member);
+  if (cached) return cached;
+
+  const size = 256;
+  const seedOffset =
+    member === 'torso' ? 1103 : member === 'helmet' ? 2309 : member === 'gauntlet' ? 3517 : 4721;
+
+  const hash = (ix: number, iy: number) => {
+    const n = Math.sin(ix * 127.1 + iy * 311.7 + seedOffset * 0.13) * 43758.5453;
+    return n - Math.floor(n);
+  };
+  const noise = (x: number, y: number, period: number) => {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx);
+    const uy = fy * fy * (3 - 2 * fy);
+    const wrap = (v: number) => ((v % period) + period) % period;
+    const a = hash(wrap(ix), wrap(iy));
+    const b = hash(wrap(ix + 1), wrap(iy));
+    const c = hash(wrap(ix), wrap(iy + 1));
+    const d = hash(wrap(ix + 1), wrap(iy + 1));
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+  };
+  const fbm = (u: number, v: number) =>
+    noise(u * 4, v * 4, 4) * 0.56 +
+    noise(u * 8, v * 8, 8) * 0.30 +
+    noise(u * 16, v * 16, 16) * 0.14;
+
+  // Tapered jagged fissure distance: returns [distance, normalizedWidth]
+  const fissureSeg = (
+    px: number,
+    py: number,
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number,
+    halfWidth: number
+  ) => {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy || 1e-6;
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+    const d = Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
+    // Natural pinch at tips of each fissure
+    const taper = Math.sin(Math.max(0.05, Math.min(0.95, t)) * Math.PI);
+    const w = halfWidth * (0.45 + 0.55 * taper);
+    return w > 1e-5 ? d / w : 99;
+  };
+
+  // Moderate, clean tectonic magma fissures per armor member (predominantly deep dark brown surface)
+  const fissures: Array<[number, number, number, number, number]> =
+    member === 'torso'
+      ? [
+          [0.10, 0.18, 0.38, 0.44, 0.022],
+          [0.90, 0.20, 0.62, 0.44, 0.022],
+          [0.26, 0.32, 0.16, 0.56, 0.015],
+          [0.74, 0.34, 0.84, 0.58, 0.015],
+          [0.24, 0.68, 0.48, 0.88, 0.019],
+          [0.78, 0.64, 0.56, 0.86, 0.018],
+          [0.50, 0.54, 0.44, 0.72, 0.016],
+        ]
+      : member === 'helmet'
+      ? [
+          [0.14, 0.24, 0.36, 0.48, 0.018],
+          [0.86, 0.24, 0.64, 0.48, 0.018],
+          [0.24, 0.42, 0.14, 0.64, 0.014],
+          [0.76, 0.42, 0.86, 0.64, 0.014],
+          [0.22, 0.70, 0.40, 0.84, 0.015],
+          [0.78, 0.70, 0.60, 0.84, 0.015],
+        ]
+      : [
+          [0.14, 0.20, 0.46, 0.44, 0.020],
+          [0.84, 0.26, 0.58, 0.48, 0.018],
+          [0.28, 0.38, 0.18, 0.64, 0.015],
+          [0.80, 0.56, 0.48, 0.78, 0.019],
+          [0.20, 0.74, 0.44, 0.90, 0.016],
+          [0.64, 0.68, 0.76, 0.88, 0.014],
+        ];
+
+  const lavaArr = new Float32Array(size * size);
+  const heightArr = new Float32Array(size * size);
+
+  for (let py = 0; py < size; py++) {
+    const v = py / size;
+    for (let px = 0; px < size; px++) {
+      const u = px / size;
+      const w1 = fbm(u + 0.17, v + 0.43) - 0.5;
+      const w2 = fbm(u + 0.61, v + 0.19) - 0.5;
+      const su = u + w1 * 0.058;
+      const sv = v + w2 * 0.058;
+
+      let minNormDist = 99;
+      for (let f = 0; f < fissures.length; f++) {
+        const [ax, ay, bx, by, hw] = fissures[f];
+        const nd = fissureSeg(su, sv, ax, ay, bx, by, hw);
+        if (nd < minNormDist) minNormDist = nd;
+      }
+
+      // Sharp, crisp magma glow inside the volcanic fissures
+      const lava = minNormDist < 1.0 ? Math.pow(1.0 - minNormDist, 1.3) : 0.0;
+
+      // Subtle smooth dark-brown armor plate relief + crisp carved fissure groove
+      const subtleWave = (noise(u * 6, v * 6, 6) - 0.5) * 0.08;
+      const groove = minNormDist < 1.45 ? Math.max(0, 1.0 - minNormDist / 1.45) : 0.0;
+      const hVal = Math.max(0.08, Math.min(0.96, 0.86 + subtleWave - groove * 0.68));
+
+      const idx = py * size + px;
+      lavaArr[idx] = lava;
+      heightArr[idx] = hVal;
+    }
+  }
+
+  const field = { size, lavaArr, heightArr };
+  bastionFieldCache.set(member, field);
+  return field;
+}
+
+function paintBastionAlbedoPixels(
+  dst: Uint8ClampedArray,
+  lavaArr: Float32Array,
+  heightArr: Float32Array,
+  size: number
+): void {
+  for (let i = 0; i < size * size; i++) {
+    const lava = lavaArr[i];
+    const hVal = heightArr[i];
+
+    // Deep dark volcanic brown armor (#2d190e) with subtle height shading
+    const shade = 0.78 + hVal * 0.26;
+    const br = Math.min(255, Math.round(46 * shade));
+    const bg = Math.min(255, Math.round(25 * shade));
+    const bb = Math.min(255, Math.round(14 * shade));
+
+    if (lava <= 0.01) {
+      dst[i * 4] = br;
+      dst[i * 4 + 1] = bg;
+      dst[i * 4 + 2] = bb;
+      dst[i * 4 + 3] = 255;
+      continue;
+    }
+
+    // Crisp molten lava inside the sparse fissures: dark ember rim -> fiery orange -> bright amber-gold
+    let mr = 0;
+    let mg = 0;
+    let mb = 0;
+    if (lava < 0.35) {
+      const t = lava / 0.35;
+      mr = 135 + t * 105;
+      mg = 28 + t * 44;
+      mb = 8;
+    } else if (lava < 0.75) {
+      const t = (lava - 0.35) / 0.40;
+      mr = 240 + t * 15;
+      mg = 72 + t * 110;
+      mb = 8 + t * 26;
+    } else {
+      const t = (lava - 0.75) / 0.25;
+      mr = 255;
+      mg = 182 + t * 58;
+      mb = 34 + t * 105;
+    }
+
+    const mix = Math.min(1.0, lava * 1.45);
+    dst[i * 4] = Math.round(br * (1 - mix) + mr * mix);
+    dst[i * 4 + 1] = Math.round(bg * (1 - mix) + mg * mix);
+    dst[i * 4 + 2] = Math.round(bb * (1 - mix) + mb * mix);
+    dst[i * 4 + 3] = 255;
+  }
+}
+
+/**
+ * 5.11 Specialized Member-Specific Textures for All Characters
+ * Mappings for Torso, Helmet, Gauntlets, Boots, and Detail Plates with unique aesthetics
+ */
 export function getMemberArmorTexture(
   charId: string,
   member: 'torso' | 'helmet' | 'gauntlet' | 'boot' | 'detail',
   baseColorHex: number
 ): THREE.CanvasTexture {
-  return createCachedTexture(`member_tex_v2_${charId}_${member}_${baseColorHex}`, 256, 256, (ctx, w, h) => {
+  return createCachedTexture(`member_tex_v5_${charId}_${member}_${baseColorHex}`, 256, 256, (ctx, w, h) => {
+    // BASTION EXCLUSIVE: Predominantly Dark Brown Armor with Sparse Clean Lava Fissures
+    if (charId === 'bastion') {
+      const field = getBastionArmorField(member);
+      const fSize = field.size;
+      const off = document.createElement('canvas');
+      off.width = fSize;
+      off.height = fSize;
+      const octx = off.getContext('2d')!;
+      const img = octx.createImageData(fSize, fSize);
+      paintBastionAlbedoPixels(img.data, field.lavaArr, field.heightArr, fSize);
+      octx.putImageData(img, 0, 0);
+      ctx.drawImage(off, 0, 0, w, h);
+      return;
+    }
+
     const colorStr = `#${baseColorHex.toString(16).padStart(6, '0')}`;
     ctx.fillStyle = colorStr;
     ctx.fillRect(0, 0, w, h);
@@ -1462,42 +1711,6 @@ export function getMemberArmorTexture(
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(pad + 2, pad + 2, w - pad * 2 - 4, h - pad * 2 - 4);
-
-    // BASTION EXCLUSIVE: Dark Obsidian Volcanic Armor with Molten Magma Veins
-    if (charId === 'bastion') {
-      ctx.fillStyle = '#221b18';
-      ctx.fillRect(0, 0, w, h);
-
-      // Subtle basalt rock speckles
-      for (let i = 0; i < 160; i++) {
-        ctx.fillStyle = i % 3 === 0 ? '#362a25' : '#140f0d';
-        ctx.fillRect((i * 47) % w, (i * 89) % h, 3, 2);
-      }
-
-      const drawCracks = (pts: Array<[number, number]>, width: number) => {
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.strokeStyle = '#dc2626';
-        ctx.lineWidth = width + 7;
-        ctx.beginPath();
-        ctx.moveTo(pts[0][0], pts[0][1]);
-        for (let p = 1; p < pts.length; p++) ctx.lineTo(pts[p][0], pts[p][1]);
-        ctx.stroke();
-
-        ctx.strokeStyle = '#ff6a00';
-        ctx.lineWidth = width + 3;
-        ctx.stroke();
-
-        ctx.strokeStyle = '#fde047';
-        ctx.lineWidth = Math.max(1.5, width);
-        ctx.stroke();
-      };
-
-      drawCracks([[14, h * 0.22], [w * 0.38, h * 0.40], [w * 0.62, h * 0.56], [w - 14, h * 0.80]], 3);
-      drawCracks([[w * 0.38, h * 0.40], [w * 0.56, h * 0.20], [w * 0.82, h * 0.14]], 2);
-      drawCracks([[w * 0.62, h * 0.56], [w * 0.42, h * 0.78], [w * 0.20, h * 0.90]], 2);
-      return;
-    }
 
     if (member === 'torso') {
       // Sleek chest panel seams and side vent louvers
@@ -1540,40 +1753,64 @@ export function getMemberArmorTexture(
       ctx.fillStyle = 'rgba(15, 23, 42, 0.24)';
       ctx.fillRect(w * 0.5 - 8, 18, 16, h - 52);
     }
-  });
+  }, charId === 'bastion');
 }
 
 /**
- * Emissive Magma Fissures Map for Bastion's Glowing Lava Armor
+ * Emissive Magma Fissures Map for Bastion's Sparse Glowing Lava Armor
  */
-export function getBastionLavaEmissiveTexture(): THREE.CanvasTexture {
-  return createCachedTexture('bastion_lava_emissive_v1', 256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(0, 0, w, h);
+export function getBastionLavaEmissiveTexture(
+  member: 'torso' | 'helmet' | 'gauntlet' | 'boot' | 'detail' = 'gauntlet'
+): THREE.CanvasTexture {
+  return createCachedTexture(`bastion_lava_emissive_v5_${member}`, 256, 256, (ctx, w, h) => {
+    const field = getBastionArmorField(member);
+    const fSize = field.size;
+    const img = ctx.createImageData(fSize, fSize);
+    const data = img.data;
+    for (let i = 0; i < fSize * fSize; i++) {
+      const glow = field.lavaArr[i];
+      if (glow <= 0.02) {
+        data[i * 4] = 0;
+        data[i * 4 + 1] = 0;
+        data[i * 4 + 2] = 0;
+        data[i * 4 + 3] = 255;
+        continue;
+      }
+      const r = Math.min(255, Math.round(Math.pow(glow, 0.75) * 260));
+      const g = Math.min(255, Math.round(Math.pow(glow, 1.35) * 205));
+      const b = Math.min(255, Math.round(Math.pow(glow, 2.2) * 120));
+      data[i * 4] = r;
+      data[i * 4 + 1] = g;
+      data[i * 4 + 2] = b;
+      data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    if (w !== fSize || h !== fSize) {
+      ctx.drawImage(ctx.canvas, 0, 0, w, h);
+    }
+  }, true);
+}
 
-    const drawGlowCrack = (pts: Array<[number, number]>, width: number) => {
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = '#ea580c';
-      ctx.lineWidth = width + 6;
-      ctx.beginPath();
-      ctx.moveTo(pts[0][0], pts[0][1]);
-      for (let p = 1; p < pts.length; p++) ctx.lineTo(pts[p][0], pts[p][1]);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#ff9900';
-      ctx.lineWidth = width + 2;
-      ctx.stroke();
-
-      ctx.strokeStyle = '#fef08a';
-      ctx.lineWidth = width;
-      ctx.stroke();
-    };
-
-    drawGlowCrack([[14, h * 0.22], [w * 0.38, h * 0.40], [w * 0.62, h * 0.56], [w - 14, h * 0.80]], 3);
-    drawGlowCrack([[w * 0.38, h * 0.40], [w * 0.56, h * 0.20], [w * 0.82, h * 0.14]], 2);
-    drawGlowCrack([[w * 0.62, h * 0.56], [w * 0.42, h * 0.78], [w * 0.20, h * 0.90]], 2);
-  });
+/**
+ * Synchronized Tangent-Space Normal Map for Bastion's Carved Fissure Depth
+ */
+export function getBastionArmorNormalTexture(
+  member: 'torso' | 'helmet' | 'gauntlet' | 'boot' | 'detail' = 'gauntlet'
+): THREE.CanvasTexture {
+  return createCachedNormalTexture(`bastion_armor_normal_v5_${member}`, 256, 256, (ctx) => {
+    const field = getBastionArmorField(member);
+    const fSize = field.size;
+    const img = ctx.createImageData(fSize, fSize);
+    const data = img.data;
+    for (let i = 0; i < fSize * fSize; i++) {
+      const val = Math.round(field.heightArr[i] * 255);
+      data[i * 4] = val;
+      data[i * 4 + 1] = val;
+      data[i * 4 + 2] = val;
+      data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  }, 2.0, true);
 }
 
 /**

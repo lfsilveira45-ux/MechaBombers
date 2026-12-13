@@ -1,12 +1,16 @@
 import * as THREE from 'three';
-import type { ArenaBackgroundController } from './types';
+import type { ArenaBackgroundController, BackgroundBuildOptions } from './types';
 import { attachInvertedHullOutline, mergeStaticGroupMeshes } from '../outlineUtils';
-import { buildNormalTextureFromHeightDraw } from '../textures/normalMapHelper';
+import {
+  createTexture as bgCreateTexture,
+  createLinearDataTexture as bgCreateLinearDataTexture,
+  createNormalMapTexture as bgCreateNormalMapTexture,
+} from './backgroundTextureUtils';
 
-const spaceTextureCache = new Map<string, THREE.CanvasTexture>();
 const nebulaCubeCache = new WeakMap<THREE.WebGLRenderer, THREE.WebGLCubeRenderTarget>();
 const _savedViewport = new THREE.Vector4();
 const _savedScissor = new THREE.Vector4();
+let sharedSpaceNoiseTex: THREE.DataTexture | null = null;
 
 function makeSpaceRng(seed: number): () => number {
   let s = seed >>> 0;
@@ -16,35 +20,63 @@ function makeSpaceRng(seed: number): () => number {
   };
 }
 
+function getSharedSpaceNoiseTex(): THREE.DataTexture {
+  if (sharedSpaceNoiseTex) return sharedSpaceNoiseTex;
+  const size = 256;
+  const data = new Uint8Array(size * size * 4);
+  const lattice = new Float32Array(size * size);
+  const rng = makeSpaceRng(918273);
+  for (let i = 0; i < lattice.length; i++) lattice[i] = rng();
+
+  const sampleTile = (x: number, y: number, period: number): number => {
+    const px = ((x % period) + period) % period;
+    const py = ((y % period) + period) % period;
+    const x0 = Math.floor(px);
+    const y0 = Math.floor(py);
+    const x1 = (x0 + 1) % period;
+    const y1 = (y0 + 1) % period;
+    const fx = px - x0;
+    const fy = py - y0;
+    const ux = fx * fx * (3 - 2 * fx);
+    const uy = fy * fy * (3 - 2 * fy);
+    const a = lattice[(y0 & 255) * size + (x0 & 255)];
+    const b = lattice[(y0 & 255) * size + (x1 & 255)];
+    const c = lattice[(y1 & 255) * size + (x0 & 255)];
+    const d = lattice[(y1 & 255) * size + (x1 & 255)];
+    return (a + (b - a) * ux) + ((c + (d - c) * ux) - (a + (b - a) * ux)) * uy;
+  };
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round(sampleTile(x * 0.0625, y * 0.0625, 16) * 255);
+      data[idx + 1] = Math.round(sampleTile((x + 41) * 0.125, (y + 19) * 0.125, 32) * 255);
+      data[idx + 2] = Math.round(sampleTile((x + 97) * 0.25, (y + 73) * 0.25, 64) * 255);
+      data[idx + 3] = Math.round(sampleTile((x + 151) * 0.5, (y + 131) * 0.5, 128) * 255);
+    }
+  }
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  tex.userData.isSharedCache = true;
+  sharedSpaceNoiseTex = tex;
+  return tex;
+}
+
 function getSpaceTexture(
   width: number,
   height: number,
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   cacheKey: string,
   srgb = true
-): THREE.CanvasTexture {
-  const existing = spaceTextureCache.get(cacheKey);
-  if (existing) return existing;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d')!;
-  draw(ctx, width, height);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  tex.userData.isSharedCache = true;
-
-  spaceTextureCache.set(cacheKey, tex);
-  return tex;
+): THREE.Texture {
+  const scopedKey = `space_${cacheKey}`;
+  return srgb
+    ? bgCreateTexture(width, height, draw, scopedKey)
+    : bgCreateLinearDataTexture(width, height, draw, scopedKey);
 }
 
 function getSpaceNormalMap(
@@ -53,13 +85,8 @@ function getSpaceNormalMap(
   drawHeight: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   strength: number,
   cacheKey: string
-): THREE.CanvasTexture {
-  const existing = spaceTextureCache.get(cacheKey);
-  if (existing) return existing;
-
-  const tex = buildNormalTextureFromHeightDraw(width, height, drawHeight, strength, true);
-  spaceTextureCache.set(cacheKey, tex);
-  return tex;
+): THREE.Texture {
+  return bgCreateNormalMapTexture(width, height, drawHeight, strength, `space_${cacheKey}`);
 }
 
 export function createCosmosSpaceBackground(
@@ -67,8 +94,11 @@ export function createCosmosSpaceBackground(
   cols: number,
   rows: number,
   centerX: number,
-  centerZ: number
+  centerZ: number,
+  options?: BackgroundBuildOptions
 ): ArenaBackgroundController {
+  const shadowsEnabled = options?.shadowsEnabled ?? true;
+  const isLowQuality = options?.graphicsPreset === 'performance' || Boolean(options?.isMobile);
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
 
@@ -152,7 +182,7 @@ export function createCosmosSpaceBackground(
         vec3 stars = vec3(0.0);
         stars += deepPinpointStars(d, 155.0, 0.945) * 1.15;
         stars += deepPinpointStars(d + vec3(0.17, 0.31, 0.09), 245.0, 0.955) * 0.88;
-        stars += deepPinpointStars(d + vec3(0.61, 0.13, 0.47), 360.0, 0.962) * 0.65;
+        ${isLowQuality ? '' : 'stars += deepPinpointStars(d + vec3(0.61, 0.13, 0.47), 360.0, 0.962) * 0.65;'}
         col += stars * starWeight;
 
         gl_FragColor = vec4(col, 1.0);
@@ -167,7 +197,8 @@ export function createCosmosSpaceBackground(
   const ensureNebulaCubeBaked = (renderer: THREE.WebGLRenderer) => {
     let cubeRT = nebulaCubeCache.get(renderer);
     if (!cubeRT) {
-      cubeRT = new THREE.WebGLCubeRenderTarget(1024, {
+      const cubeRes = isLowQuality ? 256 : 512;
+      cubeRT = new THREE.WebGLCubeRenderTarget(cubeRes, {
         type: THREE.HalfFloatType,
         generateMipmaps: false,
         minFilter: THREE.LinearFilter,
@@ -347,10 +378,14 @@ export function createCosmosSpaceBackground(
   group.add(skyDomeMesh);
 
   // Subtle concentric volumetric inner gas veil sphere (r = 560m, additive) for 3D parallax depth on camera orbit
+  const spaceNoiseUniform = { value: getSharedSpaceNoiseTex() };
   const innerVeilGeom = new THREE.SphereGeometry(560, 56, 36);
   geometries.push(innerVeilGeom);
   const innerVeilMat = new THREE.ShaderMaterial({
-    uniforms: cosmosUniforms,
+    uniforms: {
+      uTime: cosmosUniforms.uTime,
+      uNoiseTex: spaceNoiseUniform,
+    },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -360,33 +395,13 @@ export function createCosmosSpaceBackground(
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform sampler2D uNoiseTex;
       varying vec3 vDir;
 
-      float hash31(vec3 p) {
-        p = fract(p * vec3(443.8975, 397.2973, 491.1871));
-        p += dot(p, p.yxz + 19.19);
-        return fract((p.x + p.y) * p.z);
-      }
-
-      float noise3(vec3 p) {
-        vec3 i = floor(p);
-        vec3 f = fract(p);
-        vec3 u = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(mix(hash31(i), hash31(i + vec3(1,0,0)), u.x), mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), u.x), u.y),
-          mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), u.x), mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), u.x), u.y),
-          u.z
-        );
-      }
-
-      float fbm3(vec3 p) {
-        float s = 0.0, a = 0.5;
-        for (int i = 0; i < 4; i++) {
-          s += a * noise3(p);
-          p = p * 2.05 + vec3(11.3, 19.7, 3.1);
-          a *= 0.5;
-        }
-        return s;
+      float fastVeilNoise(vec3 p) {
+        vec4 s1 = texture2D(uNoiseTex, p.xy * 0.08 + vec2(p.z * 0.06, -p.z * 0.04));
+        vec4 s2 = texture2D(uNoiseTex, p.yz * 0.16 - vec2(p.x * 0.07, p.x * 0.05));
+        return s1.r * 0.35 + s1.g * 0.25 + s2.b * 0.25 + s2.a * 0.15;
       }
 
       void main() {
@@ -398,7 +413,7 @@ export function createCosmosSpaceBackground(
         float frontWeight = smoothstep(-0.35, 0.5, dot(d, camF));
 
         vec3 q = d * 4.2 + vec3(uTime * 0.008, -uTime * 0.005, 2.4);
-        float wisp = smoothstep(0.46, 0.84, fbm3(q)) * fbm3(q * 1.9 + vec3(3.1, 8.7, 1.9));
+        float wisp = smoothstep(0.42, 0.82, fastVeilNoise(q)) * fastVeilNoise(q * 1.9 + vec3(3.1, 8.7, 1.9));
         float leftGlow = exp(-dot(vec2(vx + 0.52, vy), vec2(vx + 0.52, vy)) * 4.8);
         float rightGlow = exp(-dot(vec2(vx - 0.44, vy + 0.24), vec2(vx - 0.44, vy + 0.24)) * 4.2);
 
@@ -496,8 +511,8 @@ export function createCosmosSpaceBackground(
     ctx.fill();
   }, 'cosmos_diffraction_spike_tex_v3');
 
-  // Distribute 2,600 crisp parallax stars across a 3D spherical shell (r = 260..460m)
-  const parallaxStarCount = 2600;
+  // Distribute parallax pinpoint stars across a 3D spherical shell (r = 260..460m)
+  const parallaxStarCount = isLowQuality ? 1650 : 2600;
   const parallaxStarGeom = new THREE.BufferGeometry();
   geometries.push(parallaxStarGeom);
   const pStarPos = new Float32Array(parallaxStarCount * 3);
@@ -1512,7 +1527,22 @@ export function createCosmosSpaceBackground(
   }
   const sparkPositions = new Float32Array(sparkCount * 3);
   const sparkColors = new Float32Array(sparkCount * 3);
+  const sparkOffsetAttr = new Float32Array(sparkCount * 4);
+  const sparkParamAttr = new Float32Array(sparkCount * 3);
   for (let i = 0; i < sparkCount; i++) {
+    const sd = sparkData[i];
+    const ep = nozzleExitPoints[sd.nIdx];
+    sparkPositions[i * 3] = ep.x;
+    sparkPositions[i * 3 + 1] = ep.y;
+    sparkPositions[i * 3 + 2] = ep.z;
+    sparkOffsetAttr[i * 4] = sd.offY;
+    sparkOffsetAttr[i * 4 + 1] = sd.offZ;
+    sparkOffsetAttr[i * 4 + 2] = sd.spreadY;
+    sparkOffsetAttr[i * 4 + 3] = sd.spreadZ;
+    sparkParamAttr[i * 3] = sd.t;
+    sparkParamAttr[i * 3 + 1] = sd.speed;
+    sparkParamAttr[i * 3 + 2] = ep.yawOffset;
+
     const tint = sparkRng();
     if (tint < 0.45) {
       sparkColors[i * 3] = 0.88;
@@ -1531,6 +1561,8 @@ export function createCosmosSpaceBackground(
   const sparkGeom = new THREE.BufferGeometry();
   sparkGeom.setAttribute('position', new THREE.BufferAttribute(sparkPositions, 3));
   sparkGeom.setAttribute('color', new THREE.BufferAttribute(sparkColors, 3));
+  sparkGeom.setAttribute('aSparkOffset', new THREE.BufferAttribute(sparkOffsetAttr, 4));
+  sparkGeom.setAttribute('aSparkParam', new THREE.BufferAttribute(sparkParamAttr, 3));
   geometries.push(sparkGeom);
 
   const sparkMat = new THREE.PointsMaterial({
@@ -1542,6 +1574,27 @@ export function createCosmosSpaceBackground(
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
+  sparkMat.customProgramCacheKey = () => 'space_sparks_pts_v1';
+  sparkMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = plasmaUniforms.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        attribute vec4 aSparkOffset;
+        attribute vec3 aSparkParam;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float spCycle = mod(aSparkParam.x + uTime * aSparkParam.y, 1.0);
+        float spDist = spCycle * 11.0;
+        transformed.x -= cos(aSparkParam.z) * spDist;
+        transformed.y += aSparkOffset.x + aSparkOffset.z * spCycle * 0.78;
+        transformed.z += sin(aSparkParam.z) * spDist + aSparkOffset.y + aSparkOffset.w * spCycle * 0.78;`
+      );
+  };
   materials.push(sparkMat);
   const plasmaSparks = new THREE.Points(sparkGeom, sparkMat);
   plasmaSparks.frustumCulled = false;
@@ -1669,7 +1722,10 @@ export function createCosmosSpaceBackground(
   geometries.push(accretionDiskGeom);
 
   const accretionDiskMat = new THREE.ShaderMaterial({
-    uniforms: bhUniforms,
+    uniforms: {
+      uTime: bhUniforms.uTime,
+      uNoiseTex: spaceNoiseUniform,
+    },
     vertexShader: /* glsl */ `
       varying vec3 vLocalPos;
       void main() {
@@ -1679,34 +1735,13 @@ export function createCosmosSpaceBackground(
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform sampler2D uNoiseTex;
       varying vec3 vLocalPos;
 
-      float hash21(vec2 p) {
-        p = fract(p * vec2(123.34, 456.21));
-        p += dot(p, p + 45.32);
-        return fract(p.x * p.y);
-      }
-
-      float vnoise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        float a = hash21(i);
-        float b = hash21(i + vec2(1.0, 0.0));
-        float c = hash21(i + vec2(0.0, 1.0));
-        float d = hash21(i + vec2(1.0, 1.0));
-        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-      }
-
-      float fbm(vec2 p) {
-        float sum = 0.0;
-        float amp = 0.5;
-        for (int i = 0; i < 4; i++) {
-          sum += amp * vnoise(p);
-          p = p * 2.04 + vec2(17.1, 31.7);
-          amp *= 0.5;
-        }
-        return sum;
+      float fastFbm(vec2 p) {
+        vec4 s1 = texture2D(uNoiseTex, p * 0.045);
+        vec4 s2 = texture2D(uNoiseTex, p * 0.135 + vec2(0.37, 0.71));
+        return s1.r * 0.50 + s1.g * 0.25 + s2.b * 0.15 + s2.a * 0.10;
       }
 
       void main() {
@@ -1716,10 +1751,14 @@ export function createCosmosSpaceBackground(
 
         float omega = 1.9 / pow(0.30 + t, 1.15);
         float spiralAngle = theta + uTime * omega - 9.2 * log(0.36 + t);
+        float cAng = cos(spiralAngle);
+        float sAng = sin(spiralAngle);
+        float c2Ang = 2.0 * cAng * cAng - 1.0;
+        float s2Ang = 2.0 * sAng * cAng;
 
-        vec2 uvA = vec2(cos(spiralAngle) * 2.8 + r * 0.72, sin(spiralAngle) * 2.8 - uTime * 0.42);
-        vec2 uvB = vec2(cos(spiralAngle * 2.0) * 3.6 - r * 1.1, sin(spiralAngle * 2.0) * 3.6 + uTime * 0.30);
-        float plasma = fbm(uvA * 1.6) * 0.65 + fbm(uvB * 2.3) * 0.35;
+        vec2 uvA = vec2(cAng * 2.8 + r * 0.72, sAng * 2.8 - uTime * 0.42);
+        vec2 uvB = vec2(c2Ang * 3.6 - r * 1.1, s2Ang * 3.6 + uTime * 0.30);
+        float plasma = fastFbm(uvA * 1.6) * 0.65 + fastFbm(uvB * 2.3) * 0.35;
 
         float rings = 0.56 + 0.44 * sin(r * 8.2 - uTime * 2.4 + plasma * 5.8);
         float fineArcs = 0.62 + 0.38 * cos(spiralAngle * 5.0 + r * 4.5 - uTime * 1.8);
@@ -1801,7 +1840,7 @@ export function createCosmosSpaceBackground(
   coronaDiskMesh.renderOrder = 1;
   blackHoleGroup.add(coronaDiskMesh);
 
-  const bhEmberCount = 240;
+  const bhEmberCount = isLowQuality ? 150 : 240;
   const bhEmberPos = new Float32Array(bhEmberCount * 3);
   const bhEmberCol = new Float32Array(bhEmberCount * 3);
   const bhEmberData: Array<{
@@ -1840,9 +1879,25 @@ export function createCosmosSpaceBackground(
       bhEmberCol[i * 3 + 2] = 0.96;
     }
   }
+  const bhEmberOrbitAttr = new Float32Array(bhEmberCount * 4);
+  const bhEmberOscAttr = new Float32Array(bhEmberCount * 2);
+  for (let i = 0; i < bhEmberCount; i++) {
+    const eb = bhEmberData[i];
+    bhEmberPos[i * 3] = Math.cos(eb.angle) * eb.radius;
+    bhEmberPos[i * 3 + 1] = eb.yOffset;
+    bhEmberPos[i * 3 + 2] = Math.sin(eb.angle) * eb.radius;
+    bhEmberOrbitAttr[i * 4] = eb.radius;
+    bhEmberOrbitAttr[i * 4 + 1] = eb.angle;
+    bhEmberOrbitAttr[i * 4 + 2] = eb.speed;
+    bhEmberOrbitAttr[i * 4 + 3] = eb.yOffset;
+    bhEmberOscAttr[i * 2] = eb.yAmp;
+    bhEmberOscAttr[i * 2 + 1] = eb.phase;
+  }
   const bhEmberGeom = new THREE.BufferGeometry();
   bhEmberGeom.setAttribute('position', new THREE.BufferAttribute(bhEmberPos, 3));
   bhEmberGeom.setAttribute('color', new THREE.BufferAttribute(bhEmberCol, 3));
+  bhEmberGeom.setAttribute('aEmberOrbit', new THREE.BufferAttribute(bhEmberOrbitAttr, 4));
+  bhEmberGeom.setAttribute('aEmberOsc', new THREE.BufferAttribute(bhEmberOscAttr, 2));
   geometries.push(bhEmberGeom);
 
   const bhEmberMat = new THREE.PointsMaterial({
@@ -1854,6 +1909,25 @@ export function createCosmosSpaceBackground(
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
+  bhEmberMat.customProgramCacheKey = () => 'space_bh_embers_pts_v1';
+  bhEmberMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = bhUniforms.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        attribute vec4 aEmberOrbit;
+        attribute vec2 aEmberOsc;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float curAng = aEmberOrbit.y + uTime * aEmberOrbit.z;
+        float curY = aEmberOrbit.w + sin(uTime * 2.2 + aEmberOsc.y) * aEmberOsc.x;
+        transformed = vec3(cos(curAng) * aEmberOrbit.x, curY, sin(curAng) * aEmberOrbit.x);`
+      );
+  };
   materials.push(bhEmberMat);
   const bhEmberPoints = new THREE.Points(bhEmberGeom, bhEmberMat);
   bhEmberPoints.frustumCulled = false;
@@ -1872,6 +1946,15 @@ export function createCosmosSpaceBackground(
   spaceLight.matrixAutoUpdate = false;
   spaceLight.updateMatrix();
   group.add(spaceLight);
+
+  if (!shadowsEnabled) {
+    group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh || (obj as THREE.InstancedMesh).isInstancedMesh) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      }
+    });
+  }
 
   mergeStaticGroupMeshes(group, spaceExclude, geometries);
 
@@ -1918,32 +2001,8 @@ export function createCosmosSpaceBackground(
         p.sheath.scale.set(lenFlicker * 1.04, radFlicker * 1.04, radFlicker * 1.04);
       }
 
-      const spAttr = sparkGeom.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < sparkCount; i++) {
-        const sd = sparkData[i];
-        const cycle = (sd.t + time * sd.speed) % 1.0;
-        const ep = nozzleExitPoints[sd.nIdx];
-        const dist = cycle * 11.0;
-        spAttr.setXYZ(
-          i,
-          ep.x - Math.cos(ep.yawOffset) * dist,
-          ep.y + sd.offY + sd.spreadY * cycle * 0.78,
-          ep.z + Math.sin(ep.yawOffset) * dist + sd.offZ + sd.spreadZ * cycle * 0.78
-        );
-      }
-      spAttr.needsUpdate = true;
-
       portThrusterLight.intensity = 10.0 + Math.sin(time * 28.0) * 1.6;
       starboardAccretionLight.intensity = 7.0 + Math.sin(time * 4.5) * 0.6;
-
-      const bhEmberAttr = bhEmberGeom.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < bhEmberCount; i++) {
-        const eb = bhEmberData[i];
-        const curAng = eb.angle + time * eb.speed;
-        const curY = eb.yOffset + Math.sin(time * 2.2 + eb.phase) * eb.yAmp;
-        bhEmberAttr.setXYZ(i, Math.cos(curAng) * eb.radius, curY, Math.sin(curAng) * eb.radius);
-      }
-      bhEmberAttr.needsUpdate = true;
     },
     dispose: () => {
       geometries.forEach((g) => g.dispose());

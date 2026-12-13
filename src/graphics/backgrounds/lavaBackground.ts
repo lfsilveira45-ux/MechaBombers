@@ -1,16 +1,27 @@
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getLavaVolcanoPositions } from '../../game/constants';
-import type { ArenaBackgroundController } from './types';
+import type { ArenaBackgroundController, BackgroundBuildOptions } from './types';
 import { makeRng, createTexture, createNormalMapTexture } from './backgroundTextureUtils';
+import { mergeStaticGroupMeshes } from '../outlineUtils';
+import {
+  bakeFakeLightsIntoGroup,
+  cleanupMergedVertexClones,
+  consolidateSolidMaterialsForBatching,
+  createStylizedMaterial,
+  type FakeColoredLight,
+} from '../stylizedLighting';
 
 export function createLavaBackground(
   group: THREE.Group,
   cols: number,
   rows: number,
   centerX: number,
-  centerZ: number
+  centerZ: number,
+  options?: BackgroundBuildOptions
 ): ArenaBackgroundController {
+  const shadowsEnabled = options?.shadowsEnabled ?? true;
+  const isLowQuality = options?.graphicsPreset === 'performance' || Boolean(options?.isMobile);
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
 
@@ -283,7 +294,7 @@ export function createLavaBackground(
   groundGeom.computeVertexNormals();
   geometries.push(groundGeom);
 
-  const groundMat = new THREE.MeshStandardMaterial({
+  const groundMat = createStylizedMaterial('matte', {
     map: rockySoilTex,
     normalMap: rockySoilNorm,
     normalScale: new THREE.Vector2(1.05, 1.05),
@@ -300,7 +311,7 @@ export function createLavaBackground(
   group.add(groundMesh);
 
   // Shared Stylized Charcoal Basalt Rock Material + Warm Iron Material
-  const basaltRockMat = new THREE.MeshStandardMaterial({
+  const basaltRockMat = createStylizedMaterial('matte', {
     color: 0x33323b,
     normalMap: rockySoilNorm,
     normalScale: new THREE.Vector2(0.9, 0.9),
@@ -309,7 +320,7 @@ export function createLavaBackground(
   });
   materials.push(basaltRockMat);
 
-  const ironDarkMat = new THREE.MeshStandardMaterial({
+  const ironDarkMat = createStylizedMaterial('metal', {
     color: 0x2c282b,
     normalMap: rockySoilNorm,
     normalScale: new THREE.Vector2(0.45, 0.45),
@@ -318,14 +329,14 @@ export function createLavaBackground(
   });
   materials.push(ironDarkMat);
 
-  const bronzeTrimMat = new THREE.MeshStandardMaterial({
+  const bronzeTrimMat = createStylizedMaterial('chrome_gold', {
     color: 0x5c4738,
     roughness: 0.36,
     metalness: 0.62,
   });
   materials.push(bronzeTrimMat);
 
-  const furnaceGlowMat = new THREE.MeshStandardMaterial({
+  const furnaceGlowMat = createStylizedMaterial('gloss_candy', {
     color: 0xffd24c,
     emissive: 0xff7b00,
     emissiveIntensity: 2.5,
@@ -333,14 +344,14 @@ export function createLavaBackground(
   });
   materials.push(furnaceGlowMat);
 
-  const timberRailMat = new THREE.MeshStandardMaterial({
+  const timberRailMat = createStylizedMaterial('matte', {
     color: 0x3f2a1d,
     roughness: 0.86,
     metalness: 0.05,
   });
   materials.push(timberRailMat);
 
-  const railSteelMat = new THREE.MeshStandardMaterial({
+  const railSteelMat = createStylizedMaterial('metal', {
     color: 0x9ca3af,
     roughness: 0.25,
     metalness: 0.85,
@@ -405,11 +416,23 @@ export function createLavaBackground(
           return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
         }
 
+        float fbmWarp(vec2 p) {
+          float v = 0.0;
+          float amp = 0.52;
+          mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+          for (int i = 0; i < 2; i++) {
+            v += amp * vnoise(p);
+            p = rot * p * 2.04 + vec2(1.7, 9.2);
+            amp *= 0.5;
+          }
+          return v;
+        }
+
         float fbm(vec2 p) {
           float v = 0.0;
           float amp = 0.52;
           mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-          for (int i = 0; i < 4; i++) {
+          for (int i = 0; i < ${isLowQuality ? 3 : 4}; i++) {
             v += amp * vnoise(p);
             p = rot * p * 2.04 + vec2(1.7, 9.2);
             amp *= 0.5;
@@ -421,8 +444,8 @@ export function createLavaBackground(
           vec2 p = vWorldPos.xz * uScale + uFlowVel * uTime;
 
           vec2 q = vec2(
-            fbm(p + vec2(0.0, uTime * 0.14)),
-            fbm(p + vec2(5.2, -uTime * 0.11))
+            fbmWarp(p + vec2(0.0, uTime * 0.14)),
+            fbmWarp(p + vec2(5.2, -uTime * 0.11))
           );
           float n = fbm(p + 2.15 * q + vec2(0.0, uTime * 0.18));
           float ridge = 1.0 - abs(vnoise(p * 1.45 + q * 2.4 - uTime * 0.12) * 2.0 - 1.0);
@@ -771,7 +794,7 @@ export function createLavaBackground(
   // --------------------------------------------------------------------------
   // 5. VOLCANIC SCULPTING HELPER (Colossal North Volcano + 6 Gameplay Volcanoes)
   // --------------------------------------------------------------------------
-  const volcanoRockMat = new THREE.MeshStandardMaterial({
+  const volcanoRockMat = createStylizedMaterial('matte', {
     map: rockySoilTex,
     normalMap: rockySoilNorm,
     normalScale: new THREE.Vector2(1.1, 1.1),
@@ -858,8 +881,8 @@ export function createLavaBackground(
         let y: number;
 
         if (s <= rimFrac) {
-          const t = s / rimFrac;
-          const profileR = Math.pow(1 - t, 1.38) * 0.72 + (1 - t) * 0.12 + 0.30;
+          const t = Math.max(0, Math.min(1, s / rimFrac));
+          const profileR = Math.pow(Math.max(0, 1 - t), 1.38) * 0.72 + (1 - t) * 0.12 + 0.30;
           const skirtFlare = t < 0.25 ? (1 - t / 0.25) * 0.16 : 0;
           rad = radius * (profileR + skirtFlare) * (1.0 + flute * (1.0 - t * 0.35));
 
@@ -1387,7 +1410,7 @@ export function createLavaBackground(
     cartGroup.add(cartBody);
 
     // Heap of faceted glowing golden-amber ore chunks inside the mine cart!
-    const oreMat = new THREE.MeshStandardMaterial({
+    const oreMat = createStylizedMaterial('crystal', {
       color: 0xffd23f,
       emissive: 0xff8c00,
       emissiveIntensity: 1.65,
@@ -1503,10 +1526,25 @@ export function createLavaBackground(
     ctx.fillRect(0, 0, w, h);
   }, 'lava_ember_dot_v1');
 
-  const emberCount = craterEmbersData.length;
+  const emberCount = Math.max(1, craterEmbersData.length);
   const emberPositions = new Float32Array(emberCount * 3);
+  const emberDataAttr = new Float32Array(emberCount * 4);
+  const emberIdxAttr = new Float32Array(emberCount);
+  for (let i = 0; i < craterEmbersData.length; i++) {
+    const ed = craterEmbersData[i];
+    emberPositions[i * 3] = ed.x;
+    emberPositions[i * 3 + 1] = ed.baseY;
+    emberPositions[i * 3 + 2] = ed.z;
+    emberDataAttr[i * 4] = ed.phase;
+    emberDataAttr[i * 4 + 1] = ed.speed;
+    emberDataAttr[i * 4 + 2] = ed.driftX;
+    emberDataAttr[i * 4 + 3] = ed.driftZ;
+    emberIdxAttr[i] = i;
+  }
   const emberGeom = new THREE.BufferGeometry();
   emberGeom.setAttribute('position', new THREE.BufferAttribute(emberPositions, 3));
+  emberGeom.setAttribute('aEmberData', new THREE.BufferAttribute(emberDataAttr, 4));
+  emberGeom.setAttribute('aEmberIdx', new THREE.BufferAttribute(emberIdxAttr, 1));
   geometries.push(emberGeom);
 
   const emberMat = new THREE.PointsMaterial({
@@ -1518,6 +1556,27 @@ export function createLavaBackground(
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
+  emberMat.customProgramCacheKey = () => 'lava_ember_pts_v1';
+  emberMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = lavaShaderUniforms.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        attribute vec4 aEmberData;
+        attribute float aEmberIdx;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float eCycle = mod(aEmberData.x + uTime * aEmberData.y, 1.0);
+        float eSway = sin(uTime * 3.5 + aEmberIdx) * 0.16 * eCycle;
+        transformed.x += aEmberData.z * eCycle + eSway;
+        transformed.y += eCycle * 2.25;
+        transformed.z += aEmberData.w * eCycle;`
+      );
+  };
   materials.push(emberMat);
   const emberPoints = new THREE.Points(emberGeom, emberMat);
   emberPoints.frustumCulled = false;
@@ -1593,7 +1652,7 @@ export function createLavaBackground(
   // --------------------------------------------------------------------------
   // 6c. GLOWING AMBER-GOLD CRYSTAL CLUSTERS (IMAGEM 1 Signature Asset!)
   // --------------------------------------------------------------------------
-  const crystalMat = new THREE.MeshStandardMaterial({
+  const crystalMat = createStylizedMaterial('crystal', {
     color: 0xffc633,
     emissive: 0xff7b00,
     emissiveIntensity: 1.55,
@@ -1708,8 +1767,24 @@ export function createLavaBackground(
 
   const smokeCount = Math.max(1, smokeData.length);
   const smokePositions = new Float32Array(smokeCount * 3);
+  const smokeDataAttr = new Float32Array(smokeCount * 4);
+  const smokeExtraAttr = new Float32Array(smokeCount * 2);
+  for (let i = 0; i < smokeData.length; i++) {
+    const sd = smokeData[i];
+    smokePositions[i * 3] = sd.x;
+    smokePositions[i * 3 + 1] = sd.baseY;
+    smokePositions[i * 3 + 2] = sd.z;
+    smokeDataAttr[i * 4] = sd.phase;
+    smokeDataAttr[i * 4 + 1] = sd.speed;
+    smokeDataAttr[i * 4 + 2] = sd.driftX;
+    smokeDataAttr[i * 4 + 3] = sd.driftZ;
+    smokeExtraAttr[i * 2] = sd.riseH;
+    smokeExtraAttr[i * 2 + 1] = i;
+  }
   const smokeGeom = new THREE.BufferGeometry();
   smokeGeom.setAttribute('position', new THREE.BufferAttribute(smokePositions, 3));
+  smokeGeom.setAttribute('aSmokeData', new THREE.BufferAttribute(smokeDataAttr, 4));
+  smokeGeom.setAttribute('aSmokeExtra', new THREE.BufferAttribute(smokeExtraAttr, 2));
   geometries.push(smokeGeom);
 
   const smokeMat = new THREE.PointsMaterial({
@@ -1720,6 +1795,26 @@ export function createLavaBackground(
     opacity: 0.42,
     depthWrite: false,
   });
+  smokeMat.customProgramCacheKey = () => 'lava_smoke_pts_v1';
+  smokeMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = lavaShaderUniforms.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        attribute vec4 aSmokeData;
+        attribute vec2 aSmokeExtra;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float sCycle = mod(aSmokeData.x + uTime * aSmokeData.y, 1.0);
+        transformed.x += aSmokeData.z * sCycle + sin(uTime * 1.4 + aSmokeExtra.y) * 0.25 * sCycle;
+        transformed.y += sCycle * aSmokeExtra.x;
+        transformed.z += aSmokeData.w * sCycle;`
+      );
+  };
   materials.push(smokeMat);
   const smokePoints = new THREE.Points(smokeGeom, smokeMat);
   smokePoints.frustumCulled = false;
@@ -1782,8 +1877,19 @@ export function createLavaBackground(
     });
   }
   const ambientPositions = new Float32Array(ambientEmberCount * 3);
+  const ambientParams = new Float32Array(ambientEmberCount * 3);
+  for (let i = 0; i < ambientEmberCount; i++) {
+    const ad = ambientEmberData[i];
+    ambientPositions[i * 3] = ad.x;
+    ambientPositions[i * 3 + 1] = ad.y;
+    ambientPositions[i * 3 + 2] = ad.z;
+    ambientParams[i * 3] = ad.phase;
+    ambientParams[i * 3 + 1] = ad.speed;
+    ambientParams[i * 3 + 2] = ad.amp;
+  }
   const ambientGeom = new THREE.BufferGeometry();
   ambientGeom.setAttribute('position', new THREE.BufferAttribute(ambientPositions, 3));
+  ambientGeom.setAttribute('aAmbientData', new THREE.BufferAttribute(ambientParams, 3));
   geometries.push(ambientGeom);
   const ambientMat = new THREE.PointsMaterial({
     map: emberDotTex,
@@ -1794,6 +1900,25 @@ export function createLavaBackground(
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
+  ambientMat.customProgramCacheKey = () => 'lava_ambient_pts_v1';
+  ambientMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = lavaShaderUniforms.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        attribute vec3 aAmbientData;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float aCycle = mod(aAmbientData.x * 0.15 + uTime * aAmbientData.y, 1.0);
+        transformed.x += sin(uTime * 0.9 + aAmbientData.x) * aAmbientData.z;
+        transformed.y = 0.35 + mod(position.y + aCycle * 3.8, 4.6);
+        transformed.z += cos(uTime * 0.75 + aAmbientData.x) * aAmbientData.z;`
+      );
+  };
   materials.push(ambientMat);
   const ambientPoints = new THREE.Points(ambientGeom, ambientMat);
   ambientPoints.frustumCulled = false;
@@ -1821,74 +1946,43 @@ export function createLavaBackground(
   skyBackdrop.updateMatrix();
   group.add(skyBackdrop);
 
-  // Rich molten orange/gold point lights reflecting off basalt rocks & metal structures
-  const lavaLights: THREE.PointLight[] = [];
-  const addMagmaLight = (color: number, intensity: number, distance: number, x: number, y: number, z: number) => {
-    const light = new THREE.PointLight(color, intensity, distance, 1.0);
-    light.position.set(x, y, z);
-    group.add(light);
-    lavaLights.push(light);
-  };
-  addMagmaLight(0xff7718, 9.5, 34, crucibleX, 2.5, crucibleZ);
-  addMagmaLight(0xff8420, 9.5, 34, cols + 10.2, 2.8, 3.6);
-  addMagmaLight(0xff5e12, 10.0, 44, centerX, 8.8, -16.5);
-  addMagmaLight(0xff6814, 7.5, 38, -4.5, 4.2, centerZ);
-  addMagmaLight(0xff6814, 7.5, 38, cols + 3.5, 4.2, centerZ);
-  addMagmaLight(0xff5210, 5.5, 32, centerX, 4.0, rows + 3.0);
+  // Baked colored magma light pools replacing real-time PointLights
+  const lavaFakeLights: FakeColoredLight[] = [
+    { x: crucibleX, y: 2.8, z: crucibleZ, color: 0xff7718, radius: 22, intensity: 0.72 },
+    { x: cols + 10.2, y: 3.0, z: 3.6, color: 0xff8420, radius: 22, intensity: 0.72 },
+    { x: centerX, y: 8.8, z: -10.5, color: 0xff6214, radius: 26, intensity: 0.75 },
+  ];
+
+  if (!shadowsEnabled) {
+    group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh || (obj as THREE.InstancedMesh).isInstancedMesh) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      }
+    });
+  }
+
+  const lavaExclude = new Set<THREE.Object3D>([emberPoints, smokePoints, ambientPoints]);
+  const lavaClones = consolidateSolidMaterialsForBatching(group, lavaExclude);
+  bakeFakeLightsIntoGroup(group, lavaFakeLights, lavaExclude);
+  mergeStaticGroupMeshes(group, lavaExclude, geometries);
+  cleanupMergedVertexClones(lavaClones, geometries);
+  group.updateMatrixWorld(true);
+  group.traverse((obj) => {
+    if (obj !== group) {
+      obj.matrixAutoUpdate = false;
+      obj.updateMatrix();
+    }
+  });
 
   return {
     group,
     update: (_deltaTime: number, time: number) => {
       lavaShaderUniforms.uTime.value = time;
-
-      // Animate rising glowing embers from craters
-      const attr = emberGeom.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < emberCount; i++) {
-        const ed = craterEmbersData[i];
-        const cycle = (ed.phase + time * ed.speed) % 1.0;
-        const rise = cycle * 2.25;
-        const sway = Math.sin(time * 3.5 + i) * 0.16 * cycle;
-        attr.setXYZ(
-          i,
-          ed.x + ed.driftX * cycle + sway,
-          ed.baseY + rise,
-          ed.z + ed.driftZ * cycle
-        );
-      }
-      attr.needsUpdate = true;
-
-      // Animate billowing volcanic smoke plumes from North hero volcano & smelter chimneys
-      const sAttr = smokeGeom.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < smokeData.length; i++) {
-        const sd = smokeData[i];
-        const cycle = (sd.phase + time * sd.speed) % 1.0;
-        sAttr.setXYZ(
-          i,
-          sd.x + sd.driftX * cycle + Math.sin(time * 1.4 + i) * 0.25 * cycle,
-          sd.baseY + cycle * sd.riseH,
-          sd.z + sd.driftZ * cycle
-        );
-      }
-      sAttr.needsUpdate = true;
-
-      // Animate drifting ambient ash/ember motes
-      const aAttr = ambientGeom.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < ambientEmberCount; i++) {
-        const ad = ambientEmberData[i];
-        const cycle = (ad.phase * 0.15 + time * ad.speed) % 1.0;
-        aAttr.setXYZ(
-          i,
-          ad.x + Math.sin(time * 0.9 + ad.phase) * ad.amp,
-          0.35 + ((ad.y + cycle * 3.8) % 4.6),
-          ad.z + Math.cos(time * 0.75 + ad.phase) * ad.amp
-        );
-      }
-      aAttr.needsUpdate = true;
     },
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
-      lavaLights.forEach((l) => l.dispose());
     },
   };
 }

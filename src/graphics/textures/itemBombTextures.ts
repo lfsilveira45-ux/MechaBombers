@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { CHARACTER_BOMB_COLORS } from '../../game/constants';
+import { CharacterId } from '../../game/types';
 import {
   makeTexRng,
   createCachedTexture,
@@ -23,6 +25,846 @@ export function getBombSurfaceTexture(): THREE.CanvasTexture {
     ctx.ellipse(w * 0.35, h * 0.25, w * 0.22, h * 0.09, -Math.PI / 6, 0, Math.PI * 2);
     ctx.fill();
   });
+}
+
+export type BombTextureKey = CharacterId | 'default';
+
+const BOMB_HEX_TO_CHAR = new Map<string, CharacterId>(
+  (Object.entries(CHARACTER_BOMB_COLORS) as Array<[CharacterId, string]>).map(([id, hex]) => [
+    hex.toLowerCase(),
+    id,
+  ])
+);
+
+export function resolveCharacterBombId(charOrColor?: string): BombTextureKey {
+  if (!charOrColor) return 'default';
+  const norm = charOrColor.trim().toLowerCase();
+  if (norm in CHARACTER_BOMB_COLORS) return norm as CharacterId;
+  const byHex = BOMB_HEX_TO_CHAR.get(norm);
+  if (byHex) return byHex;
+  return 'default';
+}
+
+export interface BombTextureBundle {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  emissiveMap?: THREE.CanvasTexture;
+}
+
+const CHARACTER_BOMB_PALETTES: Record<
+  BombTextureKey,
+  { c1: string; c2: string; band: string; accent: string; glow: string }
+> = {
+  vektor: { c1: '#3b82f6', c2: '#1e3a8a', band: '#f8fafc', accent: '#38bdf8', glow: '#00f0ff' },
+  bastion: { c1: '#362621', c2: '#170e0b', band: '#451a03', accent: '#f97316', glow: '#ff7b00' },
+  sprout: { c1: '#22c55e', c2: '#14532d', band: '#dcfce7', accent: '#86efac', glow: '#4ade80' },
+  prism: { c1: '#9333ea', c2: '#3b0764', band: '#facc15', accent: '#e879f9', glow: '#67e8f9' },
+  fuse: { c1: '#27272a', c2: '#09090b', band: '#f59e0b', accent: '#fbbf24', glow: '#ff8c00' },
+  aegis: { c1: '#f8fafc', c2: '#0f766e', band: '#14b8a6', accent: '#facc15', glow: '#2dd4bf' },
+  hopper: { c1: '#facc15', c2: '#a16207', band: '#1e293b', accent: '#fef08a', glow: '#fde047' },
+  echo: { c1: '#0c4a6e', c2: '#082f49', band: '#00d2ff', accent: '#7dd3fc', glow: '#38bdf8' },
+  clamp: { c1: '#d97706', c2: '#78350f', band: '#451a03', accent: '#fde68a', glow: '#f59e0b' },
+  nova: { c1: '#ef4444', c2: '#7f1d1d', band: '#fbbf24', accent: '#fde047', glow: '#ff5500' },
+  default: { c1: '#334155', c2: '#0f172a', band: '#475569', accent: '#94a3b8', glow: '#f59e0b' },
+};
+
+function drawBombSeamRivets(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  y: number,
+  count: number,
+  color: string,
+  radius: number
+) {
+  ctx.fillStyle = color;
+  for (let i = 0; i < count; i++) {
+    const rx = ((i + 0.5) / count) * w;
+    ctx.beginPath();
+    ctx.arc(rx, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/**
+ * High-Definition Character-Specific PBR Bomb Textures (Albedo + Normal + Emissive)
+ * Equirectangular sphere UV layout (equator around y = 0.5*h, 4 quadrants around x).
+ */
+export function getCharacterBombTextures(charOrColor?: string): BombTextureBundle {
+  const key = resolveCharacterBombId(charOrColor);
+  const pal = CHARACTER_BOMB_PALETTES[key];
+
+  const map = createCachedTexture(
+    `char_bomb_albedo_v2_${key}`,
+    512,
+    512,
+    (ctx, w, h) => {
+      const rng = makeTexRng(4201 + key.charCodeAt(0) * 97 + (key.charCodeAt(1) || 0) * 31);
+
+      // 1. Spherical gradient shading (rich top-to-bottom material depth)
+      const bg = ctx.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, pal.c1);
+      bg.addColorStop(0.5, pal.c1);
+      bg.addColorStop(1, pal.c2);
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      // Subtle brushed metallic / mineral grain
+      for (let i = 0; i < 420; i++) {
+        const gx = rng() * w;
+        const gy = rng() * h;
+        const len = 10 + rng() * 34;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.055)' : 'rgba(0,0,0,0.09)';
+        ctx.fillRect(gx, gy, len, 1.5);
+      }
+
+      // 2. Character-tailored hull plating & motif
+      if (key === 'bastion') {
+        // Dark obsidian plates with jagged magma veins and forged bronze belt
+        const hash = (ix: number, iy: number) => {
+          const n = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453;
+          return n - Math.floor(n);
+        };
+        const img = ctx.getImageData(0, 0, w, h);
+        const d = img.data;
+        for (let py = 0; py < h; py++) {
+          const v = py / h;
+          const eqDist = Math.abs(v - 0.5);
+          for (let px = 0; px < w; px++) {
+            const u = px / w;
+            const warpX = Math.sin(v * Math.PI * 4) * 0.25 + Math.cos(u * Math.PI * 6) * 0.15;
+            const warpY = Math.cos(u * Math.PI * 4) * 0.22;
+            const gx = (u * 6 + warpX);
+            const gy = (v * 5 + warpY);
+            const ix = Math.floor(gx);
+            const iy = Math.floor(gy);
+            let d1 = 99, d2 = 99;
+            for (let oy = -1; oy <= 1; oy++) {
+              for (let ox = -1; ox <= 1; ox++) {
+                const cx = ((ix + ox) % 6 + 6) % 6;
+                const cy = ((iy + oy) % 5 + 5) % 5;
+                const jx = ix + ox + 0.2 + hash(cx, cy) * 0.6;
+                const jy = iy + oy + 0.2 + hash(cy + 13, cx + 7) * 0.6;
+                const dist = Math.hypot(gx - jx, gy - jy);
+                if (dist < d1) { d2 = d1; d1 = dist; } else if (dist < d2) { d2 = dist; }
+              }
+            }
+            const crack = d2 - d1;
+            const seamHeat = Math.max(0, 1.0 - eqDist / 0.045);
+            const rockHeat = Math.max(0, 1.0 - crack / 0.13);
+            const heat = Math.min(1, Math.max(seamHeat * 0.95, rockHeat));
+            const idx = (py * w + px) * 4;
+            if (heat > 0.15) {
+              const t = (heat - 0.15) / 0.85;
+              d[idx] = Math.round(45 + t * 210);
+              d[idx + 1] = Math.round(18 + t * t * 185);
+              d[idx + 2] = Math.round(8 + t * t * t * 90);
+            } else {
+              const shade = 0.72 + (hash(px * 0.12, py * 0.12) - 0.5) * 0.25;
+              d[idx] = Math.round(44 * shade);
+              d[idx + 1] = Math.round(31 * shade);
+              d[idx + 2] = Math.round(28 * shade);
+            }
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+      } else if (key === 'vektor') {
+        // Aerodynamic carbon weave top/bottom + crisp white racing belt + cyan chevrons
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+        for (let y = 0; y < h; y += 16) {
+          for (let x = ((y / 16) % 2) * 8; x < w; x += 16) {
+            ctx.fillRect(x, y, 7, 7);
+          }
+        }
+        ctx.fillStyle = pal.band;
+        ctx.fillRect(0, h * 0.44, w, h * 0.12);
+        ctx.fillStyle = pal.accent;
+        ctx.fillRect(0, h * 0.47, w, h * 0.06);
+        for (let c = 0; c < 4; c++) {
+          const cx = ((c + 0.5) / 4) * w;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(cx - 26, h * 0.30);
+          ctx.lineTo(cx, h * 0.22);
+          ctx.lineTo(cx + 26, h * 0.30);
+          ctx.lineTo(cx + 14, h * 0.30);
+          ctx.lineTo(cx, h * 0.25);
+          ctx.lineTo(cx - 14, h * 0.30);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (key === 'sprout') {
+        // Botanical spore-pod armor with leaf rib arcs & glowing lime pores
+        ctx.strokeStyle = 'rgba(20, 83, 45, 0.65)';
+        ctx.lineWidth = 6;
+        for (let q = 0; q < 4; q++) {
+          const qx = ((q + 0.5) / 4) * w;
+          ctx.beginPath();
+          ctx.moveTo(qx, h * 0.14);
+          ctx.lineTo(qx, h * 0.86);
+          ctx.stroke();
+          for (let v = -2; v <= 2; v++) {
+            const vy = h * 0.5 + v * 52;
+            ctx.beginPath();
+            ctx.moveTo(qx, vy);
+            ctx.quadraticCurveTo(qx + 32, vy - 18, qx + 54, vy - 30);
+            ctx.moveTo(qx, vy);
+            ctx.quadraticCurveTo(qx - 32, vy - 18, qx - 54, vy - 30);
+            ctx.stroke();
+          }
+        }
+        ctx.fillStyle = pal.glow;
+        for (let i = 0; i < 28; i++) {
+          ctx.beginPath();
+          ctx.arc(rng() * w, h * 0.2 + rng() * h * 0.6, 4 + rng() * 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (key === 'prism') {
+        // Faceted amethyst crystal lattice & golden ribs
+        for (let r = 0; r < 6; r++) {
+          for (let c = 0; c < 8; c++) {
+            const x0 = (c / 8) * w;
+            const y0 = (r / 6) * h;
+            const fw = w / 8;
+            const fh = h / 6;
+            ctx.fillStyle = (r + c) % 2 === 0 ? 'rgba(232, 121, 249, 0.24)' : 'rgba(59, 7, 100, 0.35)';
+            ctx.beginPath();
+            ctx.moveTo(x0, y0 + fh * 0.5);
+            ctx.lineTo(x0 + fw * 0.5, y0);
+            ctx.lineTo(x0 + fw, y0 + fh * 0.5);
+            ctx.lineTo(x0 + fw * 0.5, y0 + fh);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          }
+        }
+        ctx.fillStyle = pal.band;
+        ctx.fillRect(0, h * 0.475, w, h * 0.05);
+      } else if (key === 'fuse') {
+        // Industrial charcoal demolition shell + hazard chevron belt + digital timer ticks
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, h * 0.42, w, h * 0.16);
+        ctx.fillStyle = pal.band;
+        for (let x = -32; x < w + 32; x += 40) {
+          ctx.beginPath();
+          ctx.moveTo(x, h * 0.42);
+          ctx.lineTo(x + 20, h * 0.42);
+          ctx.lineTo(x + 36, h * 0.58);
+          ctx.lineTo(x + 16, h * 0.58);
+          ctx.closePath();
+          ctx.fill();
+        }
+        // glowing capacitor ticks
+        ctx.fillStyle = pal.glow;
+        for (let i = 0; i < 16; i++) {
+          ctx.fillRect((i / 16) * w + 6, h * 0.31, 18, 10);
+        }
+      } else if (key === 'aegis') {
+        // White & teal paladin armor plates + gold filigree crest
+        ctx.fillStyle = '#0f766e';
+        ctx.fillRect(0, h * 0.38, w, h * 0.24);
+        ctx.fillStyle = pal.accent;
+        ctx.fillRect(0, h * 0.37, w, 6);
+        ctx.fillRect(0, h * 0.61, w, 6);
+        for (let q = 0; q < 4; q++) {
+          const cx = ((q + 0.5) / 4) * w;
+          ctx.fillStyle = '#2dd4bf';
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(cx, h * 0.32);
+          ctx.lineTo(cx + 28, h * 0.44);
+          ctx.lineTo(cx + 20, h * 0.64);
+          ctx.lineTo(cx, h * 0.72);
+          ctx.lineTo(cx - 20, h * 0.64);
+          ctx.lineTo(cx - 28, h * 0.44);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      } else if (key === 'hopper') {
+        // High-vis yellow kinetic honeycomb & dark spring band
+        ctx.strokeStyle = 'rgba(113, 63, 18, 0.35)';
+        ctx.lineWidth = 3;
+        for (let y = 32; y < h - 32; y += 36) {
+          for (let x = 16; x < w; x += 42) {
+            const ox = x + ((Math.round(y / 36) % 2) * 21);
+            ctx.beginPath();
+            for (let a = 0; a < 6; a++) {
+              const ang = (a * Math.PI) / 3;
+              const px = ox + Math.cos(ang) * 14;
+              const py = y + Math.sin(ang) * 14;
+              if (a === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.stroke();
+          }
+        }
+        ctx.fillStyle = pal.band;
+        ctx.fillRect(0, h * 0.45, w, h * 0.10);
+        ctx.fillStyle = pal.glow;
+        ctx.fillRect(0, h * 0.485, w, h * 0.03);
+      } else if (key === 'echo') {
+        // Acoustic radar concentric rings & glowing cyan soundwaves
+        ctx.fillStyle = '#075985';
+        ctx.fillRect(0, h * 0.44, w, h * 0.12);
+        for (let q = 0; q < 4; q++) {
+          const cx = ((q + 0.5) / 4) * w;
+          for (let r = 18; r <= 54; r += 16) {
+            ctx.strokeStyle = r === 18 ? '#e0f2fe' : '#00d2ff';
+            ctx.lineWidth = r === 18 ? 4 : 2.5;
+            ctx.beginPath();
+            ctx.arc(cx, h * 0.5, r, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+      } else if (key === 'clamp') {
+        // Steampunk riveted bronze boiler plates & welded dark iron straps
+        ctx.fillStyle = '#451a03';
+        ctx.fillRect(0, h * 0.44, w, h * 0.12);
+        ctx.strokeStyle = '#1c1917';
+        ctx.lineWidth = 5;
+        for (let q = 0; q < 4; q++) {
+          const x = (q / 4) * w;
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, h);
+          ctx.stroke();
+        }
+        drawBombSeamRivets(ctx, w, h, h * 0.41, 16, '#fef3c7', 4.5);
+        drawBombSeamRivets(ctx, w, h, h * 0.59, 16, '#fef3c7', 4.5);
+      } else if (key === 'nova') {
+        // Crimson & gold solar containment rings + blazing star cores
+        ctx.fillStyle = '#7f1d1d';
+        ctx.fillRect(0, h * 0.43, w, h * 0.14);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(0, h * 0.45, w, 6);
+        ctx.fillRect(0, h * 0.54, w, 6);
+        for (let q = 0; q < 4; q++) {
+          const cx = ((q + 0.5) / 4) * w;
+          const sg = ctx.createRadialGradient(cx, h * 0.5, 4, cx, h * 0.5, 44);
+          sg.addColorStop(0, '#ffffff');
+          sg.addColorStop(0.35, '#fde047');
+          sg.addColorStop(0.75, '#f97316');
+          sg.addColorStop(1, 'rgba(220,38,38,0)');
+          ctx.fillStyle = sg;
+          ctx.beginPath();
+          ctx.arc(cx, h * 0.5, 44, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        // Classic gunmetal cast-iron shell with machined equator seam & subtle rivets
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, h * 0.47, w, h * 0.06);
+        drawBombSeamRivets(ctx, w, h, h * 0.44, 16, '#94a3b8', 3.5);
+        drawBombSeamRivets(ctx, w, h, h * 0.56, 16, '#94a3b8', 3.5);
+      }
+
+      // 3. Universal machined panel seams + top specular sheen for spherical readability
+      if (key !== 'bastion') {
+        ctx.strokeStyle = 'rgba(5, 8, 18, 0.45)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.25); ctx.lineTo(w, h * 0.25);
+        ctx.moveTo(0, h * 0.75); ctx.lineTo(w, h * 0.75);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.25 + 3); ctx.lineTo(w, h * 0.25 + 3);
+        ctx.moveTo(0, h * 0.75 - 3); ctx.lineTo(w, h * 0.75 - 3);
+        ctx.stroke();
+      }
+    },
+    true
+  );
+
+  const normalMap = createCachedNormalTexture(
+    `char_bomb_norm_v2_${key}`,
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#a6a6a6';
+      ctx.fillRect(0, 0, w, h);
+
+      // Equator seam groove + raised collar belt
+      ctx.fillStyle = '#d8d8d8';
+      ctx.fillRect(0, h * 0.44, w, h * 0.12);
+      ctx.fillStyle = '#383838';
+      ctx.fillRect(0, h * 0.49, w, h * 0.02);
+
+      // Quarter panel seams
+      ctx.strokeStyle = '#363636';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.25); ctx.lineTo(w, h * 0.25);
+      ctx.moveTo(0, h * 0.75); ctx.lineTo(w, h * 0.75);
+      for (let q = 0; q < 4; q++) {
+        ctx.moveTo((q / 4) * w, 0); ctx.lineTo((q / 4) * w, h);
+      }
+      ctx.stroke();
+
+      if (key === 'bastion') {
+        // Rough Voronoi basalt fissures carved deep into heightmap
+        const rng = makeTexRng(9091);
+        for (let i = 0; i < 65; i++) {
+          ctx.fillStyle = i % 2 === 0 ? '#d2d2d2' : '#707070';
+          ctx.beginPath();
+          ctx.arc(rng() * w, rng() * h, 4 + rng() * 12, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.strokeStyle = '#181818';
+        ctx.lineWidth = 5;
+        for (let c = 0; c < 12; c++) {
+          const sx = rng() * w;
+          const sy = rng() * h;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + (rng() - 0.5) * 70, sy + (rng() - 0.5) * 70);
+          ctx.stroke();
+        }
+      } else if (key === 'prism') {
+        for (let r = 0; r < 6; r++) {
+          for (let c = 0; c < 8; c++) {
+            const x0 = (c / 8) * w;
+            const y0 = (r / 6) * h;
+            const fw = w / 8;
+            const fh = h / 6;
+            ctx.fillStyle = (r + c) % 2 === 0 ? '#e6e6e6' : '#808080';
+            ctx.beginPath();
+            ctx.moveTo(x0, y0 + fh * 0.5);
+            ctx.lineTo(x0 + fw * 0.5, y0);
+            ctx.lineTo(x0 + fw, y0 + fh * 0.5);
+            ctx.lineTo(x0 + fw * 0.5, y0 + fh);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+      } else {
+        // Raised rivets along seam belts
+        drawBombSeamRivets(ctx, w, h, h * 0.42, 16, '#f2f2f2', 3.5);
+        drawBombSeamRivets(ctx, w, h, h * 0.58, 16, '#f2f2f2', 3.5);
+      }
+    },
+    2.4,
+    true
+  );
+
+  const hasGlow =
+    key === 'bastion' ||
+    key === 'vektor' ||
+    key === 'sprout' ||
+    key === 'prism' ||
+    key === 'fuse' ||
+    key === 'echo' ||
+    key === 'nova';
+
+  const emissiveMap = hasGlow
+    ? createCachedTexture(
+        `char_bomb_emissive_v2_${key}`,
+        256,
+        256,
+        (ctx, w, h) => {
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(0, 0, w, h);
+          if (key === 'bastion') {
+            ctx.fillStyle = '#ff6a00';
+            ctx.fillRect(0, h * 0.47, w, h * 0.06);
+            ctx.fillStyle = '#fde047';
+            ctx.fillRect(0, h * 0.49, w, h * 0.02);
+          } else if (key === 'vektor') {
+            ctx.fillStyle = '#00f0ff';
+            ctx.fillRect(0, h * 0.48, w, h * 0.04);
+          } else if (key === 'sprout') {
+            const rng = makeTexRng(4201 + key.charCodeAt(0) * 97 + key.charCodeAt(1) * 31);
+            // Skip albedo grain RNG consumption by using consistent deterministic spore positions
+            ctx.fillStyle = '#4ade80';
+            for (let i = 0; i < 16; i++) {
+              ctx.beginPath();
+              ctx.arc(((i + 0.5) / 16) * w, h * (0.28 + (i % 3) * 0.22), 4, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            void rng;
+          } else if (key === 'prism') {
+            ctx.strokeStyle = '#67e8f9';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(0, h * 0.475, w, h * 0.05);
+          } else if (key === 'fuse') {
+            ctx.fillStyle = '#ff8c00';
+            for (let i = 0; i < 16; i++) {
+              ctx.fillRect((i / 16) * w + 3, h * 0.31, 9, 5);
+            }
+          } else if (key === 'echo') {
+            for (let q = 0; q < 4; q++) {
+              const cx = ((q + 0.5) / 4) * w;
+              ctx.strokeStyle = '#00d2ff';
+              ctx.lineWidth = 2.5;
+              ctx.beginPath();
+              ctx.arc(cx, h * 0.5, 14, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+          } else if (key === 'nova') {
+            for (let q = 0; q < 4; q++) {
+              const cx = ((q + 0.5) / 4) * w;
+              const sg = ctx.createRadialGradient(cx, h * 0.5, 2, cx, h * 0.5, 22);
+              sg.addColorStop(0, '#fffbeb');
+              sg.addColorStop(0.5, '#f97316');
+              sg.addColorStop(1, 'rgba(0,0,0,0)');
+              ctx.fillStyle = sg;
+              ctx.beginPath();
+              ctx.arc(cx, h * 0.5, 22, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        },
+        true
+      )
+    : undefined;
+
+  return { map, normalMap, emissiveMap };
+}
+
+/**
+ * Realistic Volcano Cone Slope Textures (Basalt rock ridges, ash strata & molten lava rivulets)
+ */
+export function getVolcanoBombTextures(): BombTextureBundle {
+  const size = 256;
+  const buildSlopeField = () => {
+    const hash = (ix: number, iy: number) => {
+      const n = Math.sin(ix * 127.1 + iy * 311.7 + 19.3) * 43758.5453;
+      return n - Math.floor(n);
+    };
+    const noise = (x: number, y: number, pxPeriod: number) => {
+      const ix = Math.floor(x);
+      const iy = Math.floor(y);
+      const fx = x - ix;
+      const fy = y - iy;
+      const ux = fx * fx * (3 - 2 * fx);
+      const uy = fy * fy * (3 - 2 * fy);
+      const wx0 = ((ix % pxPeriod) + pxPeriod) % pxPeriod;
+      const wx1 = (((ix + 1) % pxPeriod) + pxPeriod) % pxPeriod;
+      const a = hash(wx0, iy);
+      const b = hash(wx1, iy);
+      const c = hash(wx0, iy + 1);
+      const d = hash(wx1, iy + 1);
+      return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+    };
+    const lavaArr = new Float32Array(size * size);
+    const heightArr = new Float32Array(size * size);
+
+    // 7 main radial lava gullies meandering down from crater (v=0) to base (v=1)
+    for (let py = 0; py < size; py++) {
+      const v = py / size; // 0 = top crater rim, 1 = volcano foot
+      for (let px = 0; px < size; px++) {
+        const u = px / size;
+        const n1 = noise(u * 8, v * 6, 8);
+        const n2 = noise(u * 18, v * 14, 18);
+        const strata = Math.sin(v * Math.PI * 12 + n1 * 2.2) * 0.5 + 0.5;
+
+        // Fluted volcanic ridges (radial flutes around cone)
+        const ridgeWave = Math.sin((u * 7 + n1 * 0.45) * Math.PI * 2);
+        const gullyMask = Math.max(0, -ridgeWave); // troughs between ridges
+
+        // Lava spills from crater top (v < 0.25) and runs down gullies with branching cracks
+        const meander = u + (n1 - 0.5) * 0.075 + (n2 - 0.5) * 0.025;
+        const gullyWave = Math.abs(((meander * 5) % 1 + 1) % 1 - 0.5) * 2;
+        const channelWidth = 0.22 * (1.0 - v * 0.55);
+        const streamLava = Math.max(0, 1.0 - gullyWave / Math.max(0.06, channelWidth)) * (1.0 - v * 0.42);
+        const rimOverflow = Math.max(0, 1.0 - v / 0.22) * (0.55 + n2 * 0.45);
+        const fissureBranches =
+          gullyMask > 0.45 && n2 > 0.68 ? (n2 - 0.68) * 2.1 * (1.0 - v * 0.5) : 0;
+
+        const lava = Math.min(1.0, Math.max(streamLava, rimOverflow * 0.9, fissureBranches));
+        const rockHeight =
+          0.38 +
+          Math.max(0, ridgeWave) * 0.34 +
+          strata * 0.14 +
+          n2 * 0.18 -
+          lava * 0.32;
+
+        const idx = py * size + px;
+        lavaArr[idx] = lava;
+        heightArr[idx] = Math.max(0.02, Math.min(1.0, rockHeight));
+      }
+    }
+    return { lavaArr, heightArr };
+  };
+
+  const field = buildSlopeField();
+
+  const map = createCachedTexture(
+    'volcano_bomb_albedo_v2',
+    256,
+    256,
+    (ctx, w, h) => {
+      const img = ctx.createImageData(size, size);
+      const d = img.data;
+      for (let py = 0; py < size; py++) {
+        const v = py / size;
+        for (let px = 0; px < size; px++) {
+          const i = py * size + px;
+          const lava = field.lavaArr[i];
+          const hv = field.heightArr[i];
+          // Stratified volcanic basalt + warm mineral ash near base, scorched obsidian near crater
+          const ashMix = Math.max(0, v - 0.45) * 0.4;
+          const baseR = 32 + hv * 42 + ashMix * 26;
+          const baseG = 22 + hv * 26 + ashMix * 18;
+          const baseB = 19 + hv * 20 + ashMix * 14;
+
+          if (lava <= 0.08) {
+            d[i * 4] = Math.round(baseR);
+            d[i * 4 + 1] = Math.round(baseG);
+            d[i * 4 + 2] = Math.round(baseB);
+            d[i * 4 + 3] = 255;
+          } else {
+            const t = (lava - 0.08) / 0.92;
+            const mr = 140 + t * 115;
+            const mg = 24 + t * t * 195;
+            const mb = 6 + t * t * t * 120;
+            const mix = Math.min(1.0, t * 1.3);
+            d[i * 4] = Math.round(baseR * (1 - mix) + mr * mix);
+            d[i * 4 + 1] = Math.round(baseG * (1 - mix) + mg * mix);
+            d[i * 4 + 2] = Math.round(baseB * (1 - mix) + mb * mix);
+            d[i * 4 + 3] = 255;
+          }
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      if (w !== size || h !== size) ctx.drawImage(ctx.canvas, 0, 0, w, h);
+    },
+    true
+  );
+
+  const normalMap = createCachedNormalTexture(
+    'volcano_bomb_norm_v2',
+    256,
+    256,
+    (ctx) => {
+      const img = ctx.createImageData(size, size);
+      const d = img.data;
+      for (let i = 0; i < size * size; i++) {
+        const val = Math.round(field.heightArr[i] * 255);
+        d[i * 4] = val;
+        d[i * 4 + 1] = val;
+        d[i * 4 + 2] = val;
+        d[i * 4 + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+    },
+    3.6,
+    true
+  );
+
+  const emissiveMap = createCachedTexture(
+    'volcano_bomb_emissive_v2',
+    256,
+    256,
+    (ctx) => {
+      const img = ctx.createImageData(size, size);
+      const d = img.data;
+      for (let i = 0; i < size * size; i++) {
+        const lava = field.lavaArr[i];
+        if (lava <= 0.12) {
+          d[i * 4] = 0;
+          d[i * 4 + 1] = 0;
+          d[i * 4 + 2] = 0;
+          d[i * 4 + 3] = 255;
+        } else {
+          const t = (lava - 0.12) / 0.88;
+          d[i * 4] = Math.min(255, Math.round(Math.pow(t, 0.7) * 260));
+          d[i * 4 + 1] = Math.min(255, Math.round(Math.pow(t, 1.3) * 215));
+          d[i * 4 + 2] = Math.min(255, Math.round(Math.pow(t, 2.2) * 140));
+          d[i * 4 + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    },
+    true
+  );
+
+  return { map, normalMap, emissiveMap };
+}
+
+/**
+ * Fuse Shock Bomb High-Voltage Capacitor PBR Textures
+ */
+export function getShockBombTextures(): BombTextureBundle {
+  const map = createCachedTexture(
+    'shock_bomb_albedo_v2',
+    256,
+    256,
+    (ctx, w, h) => {
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, '#0ea5e9');
+      grad.addColorStop(0.5, '#0284c7');
+      grad.addColorStop(1, '#0c4a6e');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, h * 0.44, w, h * 0.12);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(0, h * 0.47, w, h * 0.06);
+
+      // Glowing arc zigzags around equator
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 16) {
+        const y = h * 0.5 + (x % 32 === 0 ? -9 : 9);
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      drawBombSeamRivets(ctx, w, h, h * 0.40, 12, '#7dd3fc', 3);
+      drawBombSeamRivets(ctx, w, h, h * 0.60, 12, '#7dd3fc', 3);
+    },
+    true
+  );
+
+  const normalMap = createCachedNormalTexture(
+    'shock_bomb_norm_v2',
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#a0a0a0';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#d0d0d0';
+      ctx.fillRect(0, h * 0.44, w, h * 0.12);
+      ctx.fillStyle = '#383838';
+      ctx.fillRect(0, h * 0.49, w, h * 0.02);
+      drawBombSeamRivets(ctx, w, h, h * 0.40, 12, '#f0f0f0', 3.2);
+      drawBombSeamRivets(ctx, w, h, h * 0.60, 12, '#f0f0f0', 3.2);
+    },
+    2.4,
+    true
+  );
+
+  const emissiveMap = createCachedTexture(
+    'shock_bomb_emissive_v2',
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fillRect(0, h * 0.47, w, h * 0.06);
+      ctx.strokeStyle = '#e0f2fe';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 16) {
+        const y = h * 0.5 + (x % 32 === 0 ? -9 : 9);
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    },
+    true
+  );
+
+  return { map, normalMap, emissiveMap };
+}
+
+/**
+ * Sprout Mine Soil Mound & Botanical Leaf Textures
+ */
+export function getSproutTurfTextures(): BombTextureBundle {
+  const map = createCachedTexture(
+    'sprout_turf_albedo_v2',
+    256,
+    256,
+    (ctx, w, h) => {
+      const rng = makeTexRng(3319);
+      ctx.fillStyle = '#3a2214';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 480; i++) {
+        const x = rng() * w;
+        const y = rng() * h;
+        const r = 1.5 + rng() * 4.5;
+        ctx.fillStyle = i % 5 === 0 ? '#166534' : i % 2 === 0 ? '#4e2f1d' : '#24140a';
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+    true
+  );
+
+  const normalMap = createCachedNormalTexture(
+    'sprout_turf_norm_v2',
+    256,
+    256,
+    (ctx, w, h) => {
+      const rng = makeTexRng(3320);
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 420; i++) {
+        ctx.fillStyle = i % 2 === 0 ? '#c8c8c8' : '#424242';
+        ctx.beginPath();
+        ctx.arc(rng() * w, rng() * h, 2 + rng() * 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+    2.6,
+    true
+  );
+
+  return { map, normalMap };
+}
+
+export function getSproutLeafTexture(): THREE.CanvasTexture {
+  return createCachedTexture('sprout_leaf_vein_v2', 128, 128, (ctx, w, h) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#86efac');
+    g.addColorStop(0.5, '#22c55e');
+    g.addColorStop(1, '#15803d');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = '#dcfce7';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(w / 2, 0);
+    ctx.lineTo(w / 2, h);
+    ctx.stroke();
+
+    ctx.lineWidth = 2;
+    for (let y = 18; y < h - 10; y += 22) {
+      ctx.beginPath();
+      ctx.moveTo(w / 2, y);
+      ctx.lineTo(14, y - 14);
+      ctx.moveTo(w / 2, y);
+      ctx.lineTo(w - 14, y - 14);
+      ctx.stroke();
+    }
+  });
+}
+
+export function getRubberBombNormalTexture(): THREE.CanvasTexture {
+  return createCachedNormalTexture(
+    'rubber_bomb_norm_v2',
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#909090';
+      ctx.fillRect(0, 0, w, h);
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = '#dcdcdc';
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.35);
+      ctx.quadraticCurveTo(w * 0.5, h * 0.42, w, h * 0.35);
+      ctx.moveTo(0, h * 0.65);
+      ctx.quadraticCurveTo(w * 0.5, h * 0.58, w, h * 0.65);
+      ctx.stroke();
+    },
+    2.0,
+    true
+  );
 }
 
 /**
@@ -341,92 +1183,163 @@ export function getPowerUpIconTexture(type: string): THREE.CanvasTexture {
 }
 
 /**
- * 8. REAL CARTOON FIRE TEXTURES (AUTHENTIC ANIME / COMIC STYLIZED EXPLOSIONS)
+ * 8. LUMINOUS VOLUMETRIC EXPLOSION & FLAME TEXTURES
  */
 export function getCartoonFlameTexture(): THREE.CanvasTexture {
-  return createCachedTexture('cartoon_fire_flame', 512, 512, (ctx, w, h) => {
+  return createCachedTexture('cartoon_fire_flame_v2', 512, 512, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
+    const rng = makeTexRng(5512);
 
-    // Layer 1: Outermost Crimson/Dark Ruby Fire Silhouette with Bold Comic Contour
-    ctx.save();
-    ctx.fillStyle = '#dc2626';
-    ctx.strokeStyle = '#7f1d1d';
-    ctx.lineWidth = 10;
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
+    // Soft radiant outer heat bloom
+    const outerBloom = ctx.createRadialGradient(w * 0.5, h * 0.60, 20, w * 0.5, h * 0.55, w * 0.46);
+    outerBloom.addColorStop(0, 'rgba(251, 146, 60, 0.62)');
+    outerBloom.addColorStop(0.55, 'rgba(220, 38, 38, 0.34)');
+    outerBloom.addColorStop(1, 'rgba(127, 29, 29, 0)');
+    ctx.fillStyle = outerBloom;
+    ctx.fillRect(0, 0, w, h);
 
+    // Outer deep ruby/scarlet plasma silhouette with soft gradient
+    const gOuter = ctx.createLinearGradient(0, h * 0.04, 0, h * 0.96);
+    gOuter.addColorStop(0, '#fb923c');
+    gOuter.addColorStop(0.45, '#ef4444');
+    gOuter.addColorStop(1, '#991b1b');
+    ctx.fillStyle = gOuter;
     ctx.beginPath();
-    ctx.moveTo(w * 0.5, h * 0.05); // Top center flame peak
-    // Right flame tongues
-    ctx.bezierCurveTo(w * 0.65, h * 0.12, w * 0.72, h * 0.22, w * 0.68, h * 0.32);
-    ctx.bezierCurveTo(w * 0.85, h * 0.35, w * 0.94, h * 0.52, w * 0.86, h * 0.68);
-    ctx.bezierCurveTo(w * 0.88, h * 0.82, w * 0.75, h * 0.94, w * 0.5, h * 0.96); // Bottom center
-    // Left flame tongues
-    ctx.bezierCurveTo(w * 0.25, h * 0.94, w * 0.12, h * 0.82, w * 0.14, h * 0.68);
-    ctx.bezierCurveTo(w * 0.06, h * 0.52, w * 0.15, h * 0.35, w * 0.32, h * 0.32);
-    ctx.bezierCurveTo(w * 0.28, h * 0.22, w * 0.35, h * 0.12, w * 0.5, h * 0.05);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Layer 2: Blazing Cadmium Orange Flame Body
-    ctx.fillStyle = '#f97316';
-    ctx.strokeStyle = '#c2410c';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(w * 0.5, h * 0.14);
-    ctx.bezierCurveTo(w * 0.62, h * 0.22, w * 0.68, h * 0.32, w * 0.64, h * 0.40);
-    ctx.bezierCurveTo(w * 0.78, h * 0.44, w * 0.84, h * 0.58, w * 0.78, h * 0.72);
-    ctx.bezierCurveTo(w * 0.75, h * 0.84, w * 0.65, h * 0.90, w * 0.5, h * 0.91);
-    ctx.bezierCurveTo(w * 0.35, h * 0.90, w * 0.25, h * 0.84, w * 0.22, h * 0.72);
-    ctx.bezierCurveTo(w * 0.16, h * 0.58, w * 0.22, h * 0.44, w * 0.36, h * 0.40);
-    ctx.bezierCurveTo(w * 0.32, h * 0.32, w * 0.38, h * 0.22, w * 0.5, h * 0.14);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Layer 3: Vibrant Radiant Yellow Heart & Swirling Tendrils
-    ctx.fillStyle = '#facc15';
-    ctx.beginPath();
-    ctx.moveTo(w * 0.5, h * 0.24);
-    ctx.bezierCurveTo(w * 0.58, h * 0.32, w * 0.62, h * 0.44, w * 0.58, h * 0.54);
-    ctx.bezierCurveTo(w * 0.70, h * 0.60, w * 0.70, h * 0.75, w * 0.5, h * 0.86);
-    ctx.bezierCurveTo(w * 0.30, h * 0.75, w * 0.30, h * 0.60, w * 0.42, h * 0.54);
-    ctx.bezierCurveTo(w * 0.38, h * 0.44, w * 0.42, h * 0.32, w * 0.5, h * 0.24);
+    ctx.moveTo(w * 0.5, h * 0.05);
+    ctx.bezierCurveTo(w * 0.64, h * 0.14, w * 0.72, h * 0.25, w * 0.66, h * 0.36);
+    ctx.bezierCurveTo(w * 0.85, h * 0.40, w * 0.92, h * 0.56, w * 0.84, h * 0.72);
+    ctx.bezierCurveTo(w * 0.82, h * 0.86, w * 0.70, h * 0.94, w * 0.5, h * 0.95);
+    ctx.bezierCurveTo(w * 0.30, h * 0.94, w * 0.18, h * 0.86, w * 0.16, h * 0.72);
+    ctx.bezierCurveTo(w * 0.08, h * 0.56, w * 0.15, h * 0.40, w * 0.34, h * 0.36);
+    ctx.bezierCurveTo(w * 0.28, h * 0.25, w * 0.36, h * 0.14, w * 0.5, h * 0.05);
     ctx.closePath();
     ctx.fill();
 
-    // Layer 4: Incandescent White-Hot Core Plasma
-    ctx.fillStyle = '#ffffff';
+    // Swirling molten amber/orange flame tongues
+    const gMid = ctx.createRadialGradient(w * 0.5, h * 0.64, 14, w * 0.5, h * 0.52, w * 0.36);
+    gMid.addColorStop(0, '#fef08a');
+    gMid.addColorStop(0.55, '#fb923c');
+    gMid.addColorStop(1, '#ea580c');
+    ctx.fillStyle = gMid;
     ctx.beginPath();
-    ctx.ellipse(w * 0.5, h * 0.65, w * 0.16, h * 0.18, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Extra white-hot tongue licking upward
-    ctx.beginPath();
-    ctx.moveTo(w * 0.5, h * 0.36);
-    ctx.lineTo(w * 0.55, h * 0.58);
-    ctx.lineTo(w * 0.45, h * 0.58);
+    ctx.moveTo(w * 0.5, h * 0.15);
+    ctx.bezierCurveTo(w * 0.61, h * 0.24, w * 0.66, h * 0.35, w * 0.62, h * 0.44);
+    ctx.bezierCurveTo(w * 0.76, h * 0.48, w * 0.80, h * 0.62, w * 0.72, h * 0.76);
+    ctx.bezierCurveTo(w * 0.66, h * 0.86, w * 0.58, h * 0.90, w * 0.5, h * 0.90);
+    ctx.bezierCurveTo(w * 0.42, h * 0.90, w * 0.34, h * 0.86, w * 0.28, h * 0.76);
+    ctx.bezierCurveTo(w * 0.20, h * 0.62, w * 0.24, h * 0.48, w * 0.38, h * 0.44);
+    ctx.bezierCurveTo(w * 0.34, h * 0.35, w * 0.39, h * 0.24, w * 0.5, h * 0.15);
     ctx.closePath();
     ctx.fill();
 
-    // Layer 5: Floating Sparks & Embers Orbiting the Flame
-    const emberDots = [
-      { x: w * 0.22, y: h * 0.25, r: 12, c: '#fde047' },
-      { x: w * 0.78, y: h * 0.22, r: 14, c: '#fde047' },
-      { x: w * 0.88, y: h * 0.42, r: 10, c: '#ea580c' },
-      { x: w * 0.12, y: h * 0.45, r: 11, c: '#ea580c' },
-      { x: w * 0.48, y: h * 0.02, r: 9, c: '#ffffff' },
-      { x: w * 0.62, y: h * 0.08, r: 8, c: '#fde047' },
-      { x: w * 0.36, y: h * 0.09, r: 8, c: '#fde047' },
-    ];
-    for (const em of emberDots) {
+    // Incandescent gold-white inner core plasma
+    const gCore = ctx.createRadialGradient(w * 0.5, h * 0.65, 8, w * 0.5, h * 0.60, w * 0.22);
+    gCore.addColorStop(0, '#ffffff');
+    gCore.addColorStop(0.45, '#fef9c3');
+    gCore.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    ctx.fillStyle = gCore;
+    ctx.beginPath();
+    ctx.ellipse(w * 0.5, h * 0.62, w * 0.22, h * 0.28, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Luminous rising plasma filaments & floating glowing sparks
+    for (let i = 0; i < 22; i++) {
+      const sx = w * (0.20 + rng() * 0.60);
+      const sy = h * (0.06 + rng() * 0.62);
+      const sr = 3 + rng() * 7;
+      const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr * 2.2);
+      sg.addColorStop(0, '#ffffff');
+      sg.addColorStop(0.4, '#fde047');
+      sg.addColorStop(1, 'rgba(249, 115, 22, 0)');
+      ctx.fillStyle = sg;
       ctx.beginPath();
-      ctx.arc(em.x, em.y, em.r, 0, Math.PI * 2);
-      ctx.fillStyle = em.c;
+      ctx.arc(sx, sy, sr * 2.2, 0, Math.PI * 2);
       ctx.fill();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#7f1d1d';
+    }
+  });
+}
+
+/**
+ * 9. Billowing Volumetric Fire Puff Texture
+ */
+export function getCartoonFirePuffTexture(): THREE.CanvasTexture {
+  return createCachedTexture('cartoon_fire_puff_v2', 512, 512, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const rng = makeTexRng(7712);
+
+    // Soft outer fiery smoke halo
+    const baseHalo = ctx.createRadialGradient(w * 0.5, h * 0.5, 24, w * 0.5, h * 0.5, w * 0.48);
+    baseHalo.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
+    baseHalo.addColorStop(0.35, 'rgba(249, 115, 22, 0.85)');
+    baseHalo.addColorStop(0.7, 'rgba(185, 28, 28, 0.55)');
+    baseHalo.addColorStop(1, 'rgba(69, 10, 10, 0)');
+    ctx.fillStyle = baseHalo;
+    ctx.fillRect(0, 0, w, h);
+
+    // Overlapping billowing volumetric plasma clouds
+    for (let i = 0; i < 18; i++) {
+      const ang = (i / 18) * Math.PI * 2 + rng() * 0.4;
+      const dist = (0.08 + rng() * 0.22) * w;
+      const px = w * 0.5 + Math.cos(ang) * dist;
+      const py = h * 0.5 + Math.sin(ang) * dist;
+      const pr = (0.14 + rng() * 0.14) * w;
+      const g = ctx.createRadialGradient(px, py, pr * 0.1, px, py, pr);
+      g.addColorStop(0, i % 3 === 0 ? 'rgba(254, 240, 138, 0.78)' : 'rgba(251, 146, 60, 0.72)');
+      g.addColorStop(0.6, 'rgba(220, 38, 38, 0.42)');
+      g.addColorStop(1, 'rgba(127, 29, 29, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Incandescent flash nucleus
+    const core = ctx.createRadialGradient(w * 0.5, h * 0.48, 4, w * 0.5, h * 0.48, w * 0.24);
+    core.addColorStop(0, '#ffffff');
+    core.addColorStop(0.45, 'rgba(254, 249, 195, 0.85)');
+    core.addColorStop(1, 'rgba(251, 146, 60, 0)');
+    ctx.fillStyle = core;
+    ctx.beginPath();
+    ctx.arc(w * 0.5, h * 0.48, w * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+/**
+ * 10. Expanding Luminous Blast Ground Shockwave Ring Texture
+ */
+export function getCartoonShockwaveRingTexture(): THREE.CanvasTexture {
+  return createCachedTexture('cartoon_shockwave_ring_v2', 512, 512, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+
+    // Multi-layered plasma shockwave ring with crisp hot corona
+    const rad = ctx.createRadialGradient(cx, cy, 24, cx, cy, 244);
+    rad.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+    rad.addColorStop(0.24, 'rgba(254, 240, 138, 0.82)');
+    rad.addColorStop(0.48, 'rgba(249, 115, 22, 0.65)');
+    rad.addColorStop(0.68, 'rgba(251, 191, 36, 0.88)');
+    rad.addColorStop(0.78, 'rgba(239, 68, 68, 0.72)');
+    rad.addColorStop(0.90, 'rgba(185, 28, 28, 0.25)');
+    rad.addColorStop(1, 'rgba(127, 29, 29, 0)');
+    ctx.fillStyle = rad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 244, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Radial supersonic plasma streaks
+    ctx.save();
+    ctx.translate(cx, cy);
+    for (let i = 0; i < 36; i++) {
+      const ang = (i * Math.PI * 2) / 36;
+      const rIn = 115 + (i % 3) * 14;
+      const rOut = 215 + (i % 2) * 28;
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(255, 251, 235, 0.75)' : 'rgba(251, 146, 60, 0.65)';
+      ctx.lineWidth = i % 2 === 0 ? 4 : 2.5;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ang) * rIn, Math.sin(ang) * rIn);
+      ctx.lineTo(Math.cos(ang) * rOut, Math.sin(ang) * rOut);
       ctx.stroke();
     }
     ctx.restore();
@@ -434,251 +1347,202 @@ export function getCartoonFlameTexture(): THREE.CanvasTexture {
 }
 
 /**
- * 9. Billowing Volumetric Cartoon Fire Puff Texture
+ * Neutral / Warm Luminance Plasma Turbulence Stream Texture for 3D Flame Meshes
+ * Tinted dynamically by each character/ability colorTheme in flameModels.ts.
  */
-export function getCartoonFirePuffTexture(): THREE.CanvasTexture {
-  return createCachedTexture('cartoon_fire_puff', 512, 512, (ctx, w, h) => {
+export function getFlamePlasmaStreamTexture(): THREE.CanvasTexture {
+  return createCachedTexture(
+    'flame_plasma_stream_v2',
+    256,
+    256,
+    (ctx, w, h) => {
+      const hash = (ix: number, iy: number) => {
+        const n = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453;
+        return n - Math.floor(n);
+      };
+      const noise = (x: number, y: number, period: number) => {
+        const ix = Math.floor(x);
+        const iy = Math.floor(y);
+        const fx = x - ix;
+        const fy = y - iy;
+        const ux = fx * fx * (3 - 2 * fx);
+        const uy = fy * fy * (3 - 2 * fy);
+        const wrap = (v: number) => ((v % period) + period) % period;
+        const a = hash(wrap(ix), wrap(iy));
+        const b = hash(wrap(ix + 1), wrap(iy));
+        const c = hash(wrap(ix), wrap(iy + 1));
+        const d = hash(wrap(ix + 1), wrap(iy + 1));
+        return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+      };
+
+      const img = ctx.createImageData(w, h);
+      const d = img.data;
+      for (let py = 0; py < h; py++) {
+        const v = py / h;
+        for (let px = 0; px < w; px++) {
+          const u = px / w;
+          const n =
+            noise(u * 6, v * 3, 6) * 0.52 +
+            noise(u * 12 + 0.3, v * 6, 12) * 0.30 +
+            noise(u * 24, v * 12, 24) * 0.18;
+          const streak = Math.pow(n, 0.82);
+          const lum = Math.min(255, 195 + Math.round(streak * 60));
+          const idx = (py * w + px) * 4;
+          d[idx] = lum;
+          d[idx + 1] = lum;
+          d[idx + 2] = lum;
+          d[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    },
+    true
+  );
+}
+
+/**
+ * Luminous Neutral Ground Shockwave Texture (Tinted by explosion colorTheme)
+ */
+export function getExplosionFloorShockwaveTexture(): THREE.CanvasTexture {
+  return createCachedTexture('explosion_floor_shockwave_v1', 256, 256, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const g = ctx.createRadialGradient(cx, cy, 8, cx, cy, 124);
+    g.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+    g.addColorStop(0.28, 'rgba(255, 255, 255, 0.72)');
+    g.addColorStop(0.56, 'rgba(255, 255, 255, 0.22)');
+    g.addColorStop(0.76, 'rgba(255, 255, 255, 0.75)');
+    g.addColorStop(0.88, 'rgba(255, 255, 255, 0.28)');
+    g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
 
-    // Billowing fire cloud cluster with bold outline
-    const center = { x: w * 0.5, y: h * 0.5 };
-    const lobes = [
-      { x: 0.5, y: 0.42, r: 0.38, c: '#ea580c' },
-      { x: 0.32, y: 0.55, r: 0.32, c: '#ea580c' },
-      { x: 0.68, y: 0.55, r: 0.32, c: '#ea580c' },
-      { x: 0.40, y: 0.68, r: 0.28, c: '#dc2626' },
-      { x: 0.60, y: 0.68, r: 0.28, c: '#dc2626' },
-      { x: 0.5, y: 0.28, r: 0.24, c: '#f97316' },
-    ];
-
-    // Dark red outline pass
-    ctx.lineWidth = 14;
-    ctx.strokeStyle = '#7f1d1d';
-    for (const l of lobes) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    for (let i = 0; i < 24; i++) {
+      const a = (i * Math.PI * 2) / 24;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.lineWidth = i % 2 === 0 ? 3 : 1.5;
       ctx.beginPath();
-      ctx.arc(l.x * w, l.y * h, l.r * w, 0, Math.PI * 2);
+      ctx.moveTo(Math.cos(a) * 52, Math.sin(a) * 52);
+      ctx.lineTo(Math.cos(a) * (102 + (i % 3) * 8), Math.sin(a) * (102 + (i % 3) * 8));
       ctx.stroke();
     }
-
-    // Outer flame fill
-    for (const l of lobes) {
-      ctx.beginPath();
-      ctx.arc(l.x * w, l.y * h, l.r * w, 0, Math.PI * 2);
-      ctx.fillStyle = l.c;
-      ctx.fill();
-    }
-
-    // Inner bright yellow flame burst
-    ctx.fillStyle = '#facc15';
-    ctx.beginPath();
-    ctx.arc(center.x, center.y - 10, w * 0.26, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Incandescent white core
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(center.x - 12, center.y - 20, w * 0.14, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Cartoon glossy highlights
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.beginPath();
-    ctx.ellipse(center.x + 30, center.y - 60, 45, 16, -0.4, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.restore();
   });
 }
 
 /**
- * 10. Expanding Cartoon Blast Ground Shockwave Ring Texture
+ * Neutral Billowing Flame Plume Billboard Texture (Additive glow tongues tinted per theme)
  */
-export function getCartoonShockwaveRingTexture(): THREE.CanvasTexture {
-  return createCachedTexture('cartoon_shockwave_ring', 512, 512, (ctx, w, h) => {
+export function getExplosionPlumeBillboardTexture(): THREE.CanvasTexture {
+  return createCachedTexture('explosion_plume_billboard_v2', 256, 256, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
-
-    const cx = w * 0.5;
-    const cy = h * 0.5;
-
-    // Glowing fiery radial gradient shockwave
-    const rad = ctx.createRadialGradient(cx, cy, 40, cx, cy, 230);
-    rad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-    rad.addColorStop(0.25, 'rgba(250, 204, 21, 0.9)');
-    rad.addColorStop(0.55, 'rgba(234, 88, 12, 0.8)');
-    rad.addColorStop(0.85, 'rgba(220, 38, 38, 0.4)');
-    rad.addColorStop(1, 'rgba(127, 29, 29, 0)');
-
-    ctx.fillStyle = rad;
+    const g = ctx.createRadialGradient(w * 0.5, h * 0.58, 8, w * 0.5, h * 0.52, w * 0.46);
+    g.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    g.addColorStop(0.32, 'rgba(255, 255, 255, 0.82)');
+    g.addColorStop(0.65, 'rgba(255, 255, 255, 0.35)');
+    g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(cx, cy, 230, 0, Math.PI * 2);
+    ctx.moveTo(w * 0.5, h * 0.06);
+    ctx.bezierCurveTo(w * 0.74, h * 0.24, w * 0.90, h * 0.56, w * 0.72, h * 0.84);
+    ctx.bezierCurveTo(w * 0.60, h * 0.96, w * 0.40, h * 0.96, w * 0.28, h * 0.84);
+    ctx.bezierCurveTo(w * 0.10, h * 0.56, w * 0.26, h * 0.24, w * 0.5, h * 0.06);
+    ctx.closePath();
     ctx.fill();
 
-    // Stylized cartoon flame teeth along perimeter ring
-    ctx.fillStyle = '#facc15';
-    ctx.strokeStyle = '#dc2626';
-    ctx.lineWidth = 4;
-    const teeth = 18;
-    for (let i = 0; i < teeth; i++) {
-      const a = (i * Math.PI * 2) / teeth;
-      const rOuter = 210 + (i % 2 === 0 ? 30 : 10);
-      const rInner = 175;
-      const x1 = cx + Math.cos(a) * rOuter;
-      const y1 = cy + Math.sin(a) * rOuter;
-      const x2 = cx + Math.cos(a + 0.15) * rInner;
-      const y2 = cy + Math.sin(a + 0.15) * rInner;
-      const x3 = cx + Math.cos(a - 0.15) * rInner;
-      const y3 = cy + Math.sin(a - 0.15) * rInner;
-
+    // Inner bright flame wisps
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    for (let i = 0; i < 6; i++) {
+      const ox = (i - 2.5) * 18;
       ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.lineTo(x3, y3);
-      ctx.closePath();
+      ctx.ellipse(w * 0.5 + ox, h * (0.48 + (i % 2) * 0.10), 14, 48, ox * 0.008, 0, Math.PI * 2);
       ctx.fill();
-      ctx.stroke();
     }
+  });
+}
+
+/**
+ * Soft Volumetric Smoke Puff & Death Flash Textures for ParticleSystem
+ */
+export function getSmokePuffSoftTexture(): THREE.CanvasTexture {
+  return createCachedTexture('particle_smoke_puff_soft_v1', 128, 128, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w * 0.42, h * 0.38, 6, w * 0.5, h * 0.5, w * 0.48);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.6, '#e2e8f0');
+    g.addColorStop(1, '#94a3b8');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  });
+}
+
+export function getDeathFlashStarTexture(): THREE.CanvasTexture {
+  return createCachedTexture('particle_death_flash_v1', 128, 128, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w * 0.5, h * 0.5, 4, w * 0.5, h * 0.5, w * 0.5);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.45, '#fef08a');
+    g.addColorStop(1, '#f97316');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
   });
 }
 
 /**
  * 10.5 SB2 Style Center Explosion Texture (Centro da explosão)
- * Connects to all points in the 2 axes forming a 4-way cross with explosive core.
  */
 export function getSB2CenterCrossTexture(): THREE.CanvasTexture {
-  return createCachedTexture('sb2_flame_center_cross_v2', 512, 512, (ctx, w, h) => {
+  return createCachedTexture('sb2_flame_center_cross_v3', 512, 512, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
     const cx = w / 2;
     const cy = h / 2;
-    const beamHalf = 92; // 184px thick conduit
+    const beamHalf = 92;
 
-    // 1. Horizontal conduit (Left to Right)
-    // Red outer glow
-    ctx.fillStyle = '#dc2626';
-    ctx.fillRect(0, cy - beamHalf, w, beamHalf * 2);
-    // Orange inner body
-    ctx.fillStyle = '#f97316';
-    ctx.fillRect(0, cy - beamHalf * 0.68, w, beamHalf * 1.36);
-    // Yellow hot stream
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(0, cy - beamHalf * 0.38, w, beamHalf * 0.76);
-    // White core filament
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, cy - beamHalf * 0.16, w, beamHalf * 0.32);
-
-    // 2. Vertical conduit (Top to Bottom)
-    // Red outer glow
-    ctx.fillStyle = '#dc2626';
-    ctx.fillRect(cx - beamHalf, 0, beamHalf * 2, h);
-    // Orange inner body
-    ctx.fillStyle = '#f97316';
-    ctx.fillRect(cx - beamHalf * 0.68, 0, beamHalf * 1.36, h);
-    // Yellow hot stream
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(cx - beamHalf * 0.38, 0, beamHalf * 0.76, h);
-    // White core filament
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(cx - beamHalf * 0.16, 0, beamHalf * 0.32, h);
-
-    // 3. Smooth diagonal gussets between perpendicular arms (eliminates harsh right angles)
-    const drawGusset = (signX: number, signY: number) => {
-      ctx.fillStyle = '#dc2626';
-      ctx.beginPath();
-      ctx.moveTo(cx + signX * beamHalf, cy + signY * beamHalf);
-      ctx.lineTo(cx + signX * (beamHalf + 48), cy + signY * beamHalf);
-      ctx.quadraticCurveTo(
-        cx + signX * (beamHalf * 0.8), cy + signY * (beamHalf * 0.8),
-        cx + signX * beamHalf, cy + signY * (beamHalf + 48)
-      );
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.fillStyle = '#f97316';
-      ctx.beginPath();
-      ctx.moveTo(cx + signX * (beamHalf * 0.68), cy + signY * (beamHalf * 0.68));
-      ctx.lineTo(cx + signX * (beamHalf + 24), cy + signY * (beamHalf * 0.68));
-      ctx.quadraticCurveTo(
-        cx + signX * (beamHalf * 0.6), cy + signY * (beamHalf * 0.6),
-        cx + signX * (beamHalf * 0.68), cy + signY * (beamHalf + 24)
-      );
-      ctx.closePath();
-      ctx.fill();
+    const paintConduit = (horiz: boolean) => {
+      const grad = horiz
+        ? ctx.createLinearGradient(0, cy - beamHalf, 0, cy + beamHalf)
+        : ctx.createLinearGradient(cx - beamHalf, 0, cx + beamHalf, 0);
+      grad.addColorStop(0, 'rgba(185, 28, 28, 0.92)');
+      grad.addColorStop(0.18, '#ef4444');
+      grad.addColorStop(0.32, '#f97316');
+      grad.addColorStop(0.44, '#fde047');
+      grad.addColorStop(0.5, '#ffffff');
+      grad.addColorStop(0.56, '#fde047');
+      grad.addColorStop(0.68, '#f97316');
+      grad.addColorStop(0.82, '#ef4444');
+      grad.addColorStop(1, 'rgba(185, 28, 28, 0.92)');
+      ctx.fillStyle = grad;
+      if (horiz) ctx.fillRect(0, cy - beamHalf, w, beamHalf * 2);
+      else ctx.fillRect(cx - beamHalf, 0, beamHalf * 2, h);
     };
 
-    drawGusset(1, 1);
-    drawGusset(-1, 1);
-    drawGusset(1, -1);
-    drawGusset(-1, -1);
+    paintConduit(true);
+    paintConduit(false);
 
-    // 4. Central Explosion Nexus (Star core + blazing circular blast)
-    // Red outer blast
-    ctx.fillStyle = '#dc2626';
+    // Central plasma nexus burst
+    const coreGrad = ctx.createRadialGradient(cx, cy, 12, cx, cy, 190);
+    coreGrad.addColorStop(0, '#ffffff');
+    coreGrad.addColorStop(0.28, '#fef08a');
+    coreGrad.addColorStop(0.56, '#f97316');
+    coreGrad.addColorStop(0.85, 'rgba(220, 38, 38, 0.85)');
+    coreGrad.addColorStop(1, 'rgba(127, 29, 29, 0)');
+    ctx.fillStyle = coreGrad;
     ctx.beginPath();
-    ctx.arc(cx, cy, 148, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 190, 0, Math.PI * 2);
     ctx.fill();
 
-    // 8-pointed explosive starburst in red
+    // 8 radiant flare spikes
+    ctx.fillStyle = 'rgba(255, 251, 235, 0.72)';
     for (let i = 0; i < 8; i++) {
       const a = (i * Math.PI) / 4;
-      const x1 = cx + Math.cos(a) * 175;
-      const y1 = cy + Math.sin(a) * 175;
-      const x2 = cx + Math.cos(a + 0.35) * 120;
-      const y2 = cy + Math.sin(a + 0.35) * 120;
-      const x3 = cx + Math.cos(a - 0.35) * 120;
-      const y3 = cy + Math.sin(a - 0.35) * 120;
       ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.lineTo(x3, y3);
+      ctx.moveTo(cx + Math.cos(a) * 165, cy + Math.sin(a) * 165);
+      ctx.lineTo(cx + Math.cos(a + 0.16) * 48, cy + Math.sin(a + 0.16) * 48);
+      ctx.lineTo(cx + Math.cos(a - 0.16) * 48, cy + Math.sin(a - 0.16) * 48);
       ctx.closePath();
       ctx.fill();
     }
-
-    // Orange mid blast
-    ctx.fillStyle = '#f97316';
-    ctx.beginPath();
-    ctx.arc(cx, cy, 114, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Yellow hot core
-    ctx.fillStyle = '#facc15';
-    ctx.beginPath();
-    ctx.arc(cx, cy, 76, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 4-pointed yellow diamond flash
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - 105);
-    ctx.lineTo(cx + 45, cy);
-    ctx.lineTo(cx, cy + 105);
-    ctx.lineTo(cx - 45, cy);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(cx - 105, cy);
-    ctx.lineTo(cx, cy + 45);
-    ctx.lineTo(cx + 105, cy);
-    ctx.lineTo(cx, cy - 45);
-    ctx.closePath();
-    ctx.fill();
-
-    // Blinding white center star
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(cx, cy, 42, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - 65);
-    ctx.lineTo(cx + 20, cy);
-    ctx.lineTo(cx, cy + 65);
-    ctx.lineTo(cx - 20, cy);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(cx - 65, cy);
-    ctx.lineTo(cx, cy + 20);
-    ctx.lineTo(cx + 65, cy);
-    ctx.lineTo(cx, cy - 20);
-    ctx.closePath();
-    ctx.fill();
   });
 }
 
@@ -692,183 +1556,78 @@ export function getSB2FlameTexture(isCenter: boolean = false): THREE.CanvasTextu
 
 /**
  * 10.6 SB2 Style Fire Trail Texture (Rastro de chama)
- * Seamless linear fiery conduit running from edge to edge with matching 184px profile.
  */
 export function getSB2TrailTexture(): THREE.CanvasTexture {
-  return createCachedTexture('sb2_fire_trail_v2', 512, 512, (ctx, w, h) => {
+  return createCachedTexture('sb2_fire_trail_v3', 512, 512, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
     const cy = h / 2;
-    const beamHalf = 92; // 184px thick conduit
+    const beamHalf = 92;
 
-    // 1. Red Outer Body & Glow with dynamic flame licking along borders
-    ctx.fillStyle = '#dc2626';
-    ctx.beginPath();
-    ctx.moveTo(0, cy - beamHalf);
-    // Top border wavy flame tongues
-    for (let x = 0; x <= w; x += 32) {
-      const wave = Math.sin((x / w) * Math.PI * 4) * 12 + Math.cos((x / w) * Math.PI * 8) * 6;
-      ctx.lineTo(x, cy - beamHalf - Math.abs(wave));
-    }
-    ctx.lineTo(w, cy + beamHalf);
-    // Bottom border wavy flame tongues
-    for (let x = w; x >= 0; x -= 32) {
-      const wave = Math.sin((x / w) * Math.PI * 4 + 1.5) * 12 + Math.cos((x / w) * Math.PI * 8) * 6;
-      ctx.lineTo(x, cy + beamHalf + Math.abs(wave));
-    }
-    ctx.closePath();
-    ctx.fill();
+    const grad = ctx.createLinearGradient(0, cy - beamHalf - 16, 0, cy + beamHalf + 16);
+    grad.addColorStop(0, 'rgba(220, 38, 38, 0)');
+    grad.addColorStop(0.14, '#dc2626');
+    grad.addColorStop(0.28, '#f97316');
+    grad.addColorStop(0.42, '#fde047');
+    grad.addColorStop(0.5, '#ffffff');
+    grad.addColorStop(0.58, '#fde047');
+    grad.addColorStop(0.72, '#f97316');
+    grad.addColorStop(0.86, '#dc2626');
+    grad.addColorStop(1, 'rgba(220, 38, 38, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, cy - beamHalf - 16, w, (beamHalf + 16) * 2);
 
-    // 2. Orange Inner Flaming Body
-    ctx.fillStyle = '#f97316';
-    ctx.beginPath();
-    ctx.moveTo(0, cy - beamHalf * 0.68);
-    for (let x = 0; x <= w; x += 32) {
-      const wave = Math.sin((x / w) * Math.PI * 6) * 8;
-      ctx.lineTo(x, cy - beamHalf * 0.68 - wave);
+    // Luminous turbulent filaments
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 5;
+    for (let f = -1; f <= 1; f++) {
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 24) {
+        const y = cy + f * 26 + Math.sin((x / w) * Math.PI * 6 + f * 1.4) * 10;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
     }
-    ctx.lineTo(w, cy + beamHalf * 0.68);
-    for (let x = w; x >= 0; x -= 32) {
-      const wave = Math.sin((x / w) * Math.PI * 6 + 2.0) * 8;
-      ctx.lineTo(x, cy + beamHalf * 0.68 + wave);
-    }
-    ctx.closePath();
-    ctx.fill();
-
-    // 3. Golden Yellow High-Energy Stream
-    ctx.fillStyle = '#facc15';
-    ctx.beginPath();
-    ctx.moveTo(0, cy - beamHalf * 0.38);
-    for (let x = 0; x <= w; x += 24) {
-      const wave = Math.sin((x / w) * Math.PI * 8) * 5;
-      ctx.lineTo(x, cy - beamHalf * 0.38 - wave);
-    }
-    ctx.lineTo(w, cy + beamHalf * 0.38);
-    for (let x = w; x >= 0; x -= 24) {
-      const wave = Math.sin((x / w) * Math.PI * 8 + 1.0) * 5;
-      ctx.lineTo(x, cy + beamHalf * 0.38 + wave);
-    }
-    ctx.closePath();
-    ctx.fill();
-
-    // 4. Pure White-Hot Laser Filament along center
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.moveTo(0, cy - beamHalf * 0.16);
-    for (let x = 0; x <= w; x += 24) {
-      const wave = Math.sin((x / w) * Math.PI * 10) * 3;
-      ctx.lineTo(x, cy - beamHalf * 0.16 - wave);
-    }
-    ctx.lineTo(w, cy + beamHalf * 0.16);
-    for (let x = w; x >= 0; x -= 24) {
-      const wave = Math.sin((x / w) * Math.PI * 10 + 2.0) * 3;
-      ctx.lineTo(x, cy + beamHalf * 0.16 + wave);
-    }
-    ctx.closePath();
-    ctx.fill();
-
-    // Enforce exact border cross-section at x=0 and x=w so adjacent tiles merge with 0 seam
-    ctx.fillStyle = '#dc2626';
-    ctx.fillRect(0, cy - beamHalf, 8, beamHalf * 2);
-    ctx.fillRect(w - 8, cy - beamHalf, 8, beamHalf * 2);
-    ctx.fillStyle = '#f97316';
-    ctx.fillRect(0, cy - beamHalf * 0.68, 8, beamHalf * 1.36);
-    ctx.fillRect(w - 8, cy - beamHalf * 0.68, 8, beamHalf * 1.36);
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(0, cy - beamHalf * 0.38, 8, beamHalf * 0.76);
-    ctx.fillRect(w - 8, cy - beamHalf * 0.38, 8, beamHalf * 0.76);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, cy - beamHalf * 0.16, 8, beamHalf * 0.32);
-    ctx.fillRect(w - 8, cy - beamHalf * 0.16, 8, beamHalf * 0.32);
   });
 }
 
 /**
  * 10.7 SB2 Style Tip Texture (Ponta de chama)
- * Defines the last block of reach. Base at x=0 matches trail profile, tapering into a rounded flame cap.
  */
 export function getSB2TipTexture(): THREE.CanvasTexture {
-  return createCachedTexture('sb2_fire_tip_v2', 512, 512, (ctx, w, h) => {
+  return createCachedTexture('sb2_fire_tip_v3', 512, 512, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
     const cy = h / 2;
     const beamHalf = 92;
 
-    // 1. Red Outer Shell: Starts at x=0 with beamHalf, flares up to 125, then curves into rounded tip at x=485
-    ctx.fillStyle = '#dc2626';
+    const grad = ctx.createRadialGradient(220, cy, 18, 250, cy, 250);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.32, '#fef08a');
+    grad.addColorStop(0.62, '#f97316');
+    grad.addColorStop(0.88, '#dc2626');
+    grad.addColorStop(1, 'rgba(127, 29, 29, 0)');
+    ctx.fillStyle = grad;
+
     ctx.beginPath();
     ctx.moveTo(0, cy - beamHalf);
-    ctx.bezierCurveTo(120, cy - 130, 260, cy - 120, 390, cy - 75);
-    ctx.bezierCurveTo(460, cy - 45, 495, cy - 25, 495, cy);
-    ctx.bezierCurveTo(495, cy + 25, 460, cy + 45, 390, cy + 75);
-    ctx.bezierCurveTo(260, cy + 120, 120, cy + 130, 0, cy + beamHalf);
+    ctx.bezierCurveTo(130, cy - 135, 280, cy - 115, 410, cy - 68);
+    ctx.bezierCurveTo(475, cy - 40, 498, cy - 18, 498, cy);
+    ctx.bezierCurveTo(498, cy + 18, 475, cy + 40, 410, cy + 68);
+    ctx.bezierCurveTo(280, cy + 115, 130, cy + 135, 0, cy + beamHalf);
     ctx.closePath();
     ctx.fill();
 
-    // Dynamic trailing flame teeth on the tip
-    for (let t = 0; t < 5; t++) {
-      const tx = 160 + t * 55;
-      const ty = cy - (90 - t * 14);
-      ctx.beginPath();
-      ctx.moveTo(tx, ty);
-      ctx.lineTo(tx - 35, ty - 18);
-      ctx.lineTo(tx - 15, ty + 12);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(tx, cy + (90 - t * 14));
-      ctx.lineTo(tx - 35, cy + (90 - t * 14) + 18);
-      ctx.lineTo(tx - 15, cy + (90 - t * 14) - 12);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // 2. Orange Inner Layer
-    ctx.fillStyle = '#f97316';
-    ctx.beginPath();
-    ctx.moveTo(0, cy - beamHalf * 0.68);
-    ctx.bezierCurveTo(110, cy - 88, 240, cy - 82, 360, cy - 50);
-    ctx.bezierCurveTo(420, cy - 30, 455, cy - 16, 455, cy);
-    ctx.bezierCurveTo(455, cy + 16, 420, cy + 30, 360, cy + 50);
-    ctx.bezierCurveTo(240, cy + 82, 110, cy + 88, 0, cy + beamHalf * 0.68);
-    ctx.closePath();
-    ctx.fill();
-
-    // 3. Golden Yellow Blazing Core
-    ctx.fillStyle = '#facc15';
-    ctx.beginPath();
-    ctx.moveTo(0, cy - beamHalf * 0.38);
-    ctx.bezierCurveTo(90, cy - 50, 200, cy - 46, 320, cy - 28);
-    ctx.bezierCurveTo(370, cy - 18, 400, cy - 10, 400, cy);
-    ctx.bezierCurveTo(400, cy + 10, 370, cy + 18, 320, cy + 28);
-    ctx.bezierCurveTo(200, cy + 46, 90, cy + 50, 0, cy + beamHalf * 0.38);
-    ctx.closePath();
-    ctx.fill();
-
-    // 4. White-Hot Filament & Tip Nucleus
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.moveTo(0, cy - beamHalf * 0.16);
-    ctx.bezierCurveTo(80, cy - 20, 180, cy - 18, 260, cy - 12);
-    ctx.bezierCurveTo(300, cy - 8, 330, cy, 330, cy);
-    ctx.bezierCurveTo(330, cy, 300, cy + 8, 260, cy + 12);
-    ctx.bezierCurveTo(180, cy + 18, 80, cy + 20, 0, cy + beamHalf * 0.16);
-    ctx.closePath();
-    ctx.fill();
-
-    // Glowing round nucleus glint inside tip head
-    ctx.beginPath();
-    ctx.arc(280, cy, 26, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Enforce exact border cross-section at x=0 so it merges seamlessly with trail or center
-    ctx.fillStyle = '#dc2626';
-    ctx.fillRect(0, cy - beamHalf, 8, beamHalf * 2);
-    ctx.fillStyle = '#f97316';
-    ctx.fillRect(0, cy - beamHalf * 0.68, 8, beamHalf * 1.36);
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(0, cy - beamHalf * 0.38, 8, beamHalf * 0.76);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, cy - beamHalf * 0.16, 8, beamHalf * 0.32);
+    // Seam-matched base profile at x=0
+    const seamGrad = ctx.createLinearGradient(0, cy - beamHalf, 0, cy + beamHalf);
+    seamGrad.addColorStop(0, '#dc2626');
+    seamGrad.addColorStop(0.25, '#f97316');
+    seamGrad.addColorStop(0.42, '#fde047');
+    seamGrad.addColorStop(0.5, '#ffffff');
+    seamGrad.addColorStop(0.58, '#fde047');
+    seamGrad.addColorStop(0.75, '#f97316');
+    seamGrad.addColorStop(1, '#dc2626');
+    ctx.fillStyle = seamGrad;
+    ctx.fillRect(0, cy - beamHalf, 12, beamHalf * 2);
   });
 }
 
@@ -932,22 +1691,31 @@ export function getRoboticEggTexture(): THREE.CanvasTexture {
     ctx.moveTo(w * 0.76, 0); ctx.lineTo(w * 0.76, h);
     ctx.stroke();
 
-    // 3. Glowing neon cyan energy conduits / circuit tracks
-    ctx.shadowColor = '#00f0ff';
-    ctx.shadowBlur = 12;
+    // 3. Glowing neon cyan energy conduits / circuit tracks (halo pass + crisp core, zero shadowBlur overhead)
+    const traceCyanCircuits = () => {
+      ctx.beginPath();
+      // Upper quadrant circuits
+      ctx.moveTo(w * 0.08, h * 0.15); ctx.lineTo(w * 0.18, h * 0.15); ctx.lineTo(w * 0.22, h * 0.35);
+      ctx.moveTo(w * 0.32, h * 0.10); ctx.lineTo(w * 0.42, h * 0.18); ctx.lineTo(w * 0.42, h * 0.42);
+      ctx.moveTo(w * 0.58, h * 0.42); ctx.lineTo(w * 0.58, h * 0.18); ctx.lineTo(w * 0.68, h * 0.10);
+      ctx.moveTo(w * 0.78, h * 0.35); ctx.lineTo(w * 0.82, h * 0.15); ctx.lineTo(w * 0.92, h * 0.15);
+      // Lower quadrant circuits
+      ctx.moveTo(w * 0.08, h * 0.85); ctx.lineTo(w * 0.20, h * 0.85); ctx.lineTo(w * 0.22, h * 0.60);
+      ctx.moveTo(w * 0.35, h * 0.58); ctx.lineTo(w * 0.35, h * 0.82); ctx.lineTo(w * 0.45, h * 0.90);
+      ctx.moveTo(w * 0.65, h * 0.58); ctx.lineTo(w * 0.65, h * 0.82); ctx.lineTo(w * 0.55, h * 0.90);
+      ctx.moveTo(w * 0.78, h * 0.60); ctx.lineTo(w * 0.80, h * 0.85); ctx.lineTo(w * 0.92, h * 0.85);
+    };
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = 'rgba(0, 240, 255, 0.28)';
+    traceCyanCircuits();
+    ctx.stroke();
+
     ctx.lineWidth = 4;
     ctx.strokeStyle = '#38bdf8';
-    ctx.beginPath();
-    // Upper quadrant circuits
-    ctx.moveTo(w * 0.08, h * 0.15); ctx.lineTo(w * 0.18, h * 0.15); ctx.lineTo(w * 0.22, h * 0.35);
-    ctx.moveTo(w * 0.32, h * 0.10); ctx.lineTo(w * 0.42, h * 0.18); ctx.lineTo(w * 0.42, h * 0.42);
-    ctx.moveTo(w * 0.58, h * 0.42); ctx.lineTo(w * 0.58, h * 0.18); ctx.lineTo(w * 0.68, h * 0.10);
-    ctx.moveTo(w * 0.78, h * 0.35); ctx.lineTo(w * 0.82, h * 0.15); ctx.lineTo(w * 0.92, h * 0.15);
-    // Lower quadrant circuits
-    ctx.moveTo(w * 0.08, h * 0.85); ctx.lineTo(w * 0.20, h * 0.85); ctx.lineTo(w * 0.22, h * 0.60);
-    ctx.moveTo(w * 0.35, h * 0.58); ctx.lineTo(w * 0.35, h * 0.82); ctx.lineTo(w * 0.45, h * 0.90);
-    ctx.moveTo(w * 0.65, h * 0.58); ctx.lineTo(w * 0.65, h * 0.82); ctx.lineTo(w * 0.55, h * 0.90);
-    ctx.moveTo(w * 0.78, h * 0.60); ctx.lineTo(w * 0.80, h * 0.85); ctx.lineTo(w * 0.92, h * 0.85);
+    traceCyanCircuits();
     ctx.stroke();
 
     // Circuit solder nodes / terminals (glowing cyan dots)
@@ -956,8 +1724,12 @@ export function getRoboticEggTexture(): THREE.CanvasTexture {
       [w * 0.58, h * 0.42], [w * 0.68, h * 0.10], [w * 0.92, h * 0.15], [w * 0.08, h * 0.85],
       [w * 0.22, h * 0.60], [w * 0.45, h * 0.90], [w * 0.55, h * 0.90], [w * 0.92, h * 0.85],
     ];
-    ctx.fillStyle = '#e0f2fe';
     for (const [nx, ny] of nodes) {
+      ctx.fillStyle = 'rgba(0, 240, 255, 0.32)';
+      ctx.beginPath();
+      ctx.arc(nx, ny, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#e0f2fe';
       ctx.beginPath();
       ctx.arc(nx, ny, 5, 0, Math.PI * 2);
       ctx.fill();
@@ -965,19 +1737,23 @@ export function getRoboticEggTexture(): THREE.CanvasTexture {
       ctx.beginPath();
       ctx.arc(nx, ny, 2.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#e0f2fe';
     }
 
     // Secondary Amber Power Cores
-    ctx.shadowColor = '#f59e0b';
-    ctx.shadowBlur = 10;
+    const traceAmberCores = () => {
+      ctx.beginPath();
+      ctx.moveTo(w * 0.28, h * 0.48); ctx.lineTo(w * 0.34, h * 0.48);
+      ctx.moveTo(w * 0.66, h * 0.48); ctx.lineTo(w * 0.72, h * 0.48);
+    };
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.35)';
+    ctx.lineWidth = 8;
+    traceAmberCores();
+    ctx.stroke();
     ctx.strokeStyle = '#fbbf24';
     ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(w * 0.28, h * 0.48); ctx.lineTo(w * 0.34, h * 0.48);
-    ctx.moveTo(w * 0.66, h * 0.48); ctx.lineTo(w * 0.72, h * 0.48);
+    traceAmberCores();
     ctx.stroke();
-    ctx.shadowBlur = 0;
+    ctx.restore();
 
     // 4. Industrial caution chevrons on equator band
     ctx.fillStyle = '#0f172a';

@@ -211,10 +211,10 @@ export class BotPathfinder {
       const target = queue[0];
       const dx = target.x - bot.x;
       const dy = target.y - bot.y;
-      const dist = Math.hypot(dx, dy);
+      const distSq = dx * dx + dy * dy;
       const arrivalThreshold = isEvading && queue.length === 1 ? 0.05 : 0.12;
 
-      if (dist < arrivalThreshold) {
+      if (distSq < arrivalThreshold * arrivalThreshold) {
         queue.shift();
         continue;
       }
@@ -278,10 +278,12 @@ export class BotPathfinder {
       }
     }
 
-    if (bestDir === 'none' && Math.hypot(bot.x - startX, bot.y - startY) > 0.1) {
+    if (bestDir === 'none') {
       const dx = startX - bot.x;
       const dy = startY - bot.y;
-      return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+      if (dx * dx + dy * dy > 0.01) {
+        return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+      }
     }
 
     return bestDir;
@@ -343,7 +345,7 @@ export class BotPathfinder {
     countClaimPenalty: ClaimPenaltyFn,
     startX: number,
     startY: number,
-    dirs: Array<{ dx: number; dy: number; dir: Direction }>,
+    dirs: ReadonlyArray<{ dx: number; dy: number; dir: Direction }>,
     cols: number,
     rows: number
   ): Array<{ x: number; y: number }> | null {
@@ -368,11 +370,19 @@ export class BotPathfinder {
       const cy = curIdx >> 6;
       const cell = state.grid[cy]?.[cx];
 
-      if (curDepth > 0 && cell && cell.type === 'empty' && cell.item && cell.item !== 'skull') {
+      if (
+        curDepth > 0 &&
+        cell &&
+        cell.type === 'empty' &&
+        cell.item &&
+        cell.item !== 'skull' &&
+        !(cell.item === 'egg' && bot.mount !== null)
+      ) {
         if (dangerGrid[curIdx] >= SAFE_TIME) {
           const itemKey = CLAIM_ITEM | curIdx;
           const penalty = countClaimPenalty(itemKey, 25);
-          const score = curDepth + penalty + Math.random() * 6.0;
+          const eggPriorityBonus = cell.item === 'egg' && bot.mount === null ? -3.0 : 0;
+          const score = curDepth + penalty + eggPriorityBonus + Math.random() * 6.0;
           if (score < bestScore) {
             bestScore = score;
             bestQueuePos = qHead;
@@ -419,7 +429,7 @@ export class BotPathfinder {
     countClaimPenalty: ClaimPenaltyFn,
     startX: number,
     startY: number,
-    dirs: Array<{ dx: number; dy: number; dir: Direction }>,
+    dirs: ReadonlyArray<{ dx: number; dy: number; dir: Direction }>,
     cols: number,
     rows: number
   ): Array<{ x: number; y: number }> | null {
@@ -500,7 +510,7 @@ export class BotPathfinder {
     countClaimPenalty: ClaimPenaltyFn,
     startX: number,
     startY: number,
-    dirs: Array<{ dx: number; dy: number; dir: Direction }>,
+    dirs: ReadonlyArray<{ dx: number; dy: number; dir: Direction }>,
     cols: number,
     rows: number
   ): Array<{ x: number; y: number }> | null {

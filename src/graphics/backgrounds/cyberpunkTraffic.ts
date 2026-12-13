@@ -1,4 +1,11 @@
 import * as THREE from 'three';
+import { mergeStaticGroupMeshes } from '../outlineUtils';
+import {
+  cleanupMergedVertexClones,
+  consolidateSolidMaterialsForBatching,
+  createStylizedMaterial,
+} from '../stylizedLighting';
+import { createTexture } from './backgroundTextureUtils';
 
 export interface NeoTokyoRoadMetrics {
   cols: number;
@@ -95,28 +102,13 @@ interface VehicleSlot {
   stuckTimer: number;
 }
 
-const trafficTexCache = new Map<string, THREE.CanvasTexture>();
-
 function getTrafficTex(
   w: number,
   h: number,
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   key: string
-): THREE.CanvasTexture {
-  const existing = trafficTexCache.get(key);
-  if (existing) return existing;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  draw(ctx, w, h);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  trafficTexCache.set(key, tex);
-  return tex;
+): THREE.Texture {
+  return createTexture(w, h, draw, `cyber_traffic_${key}`);
 }
 
 function makeRng(seed: number): () => number {
@@ -303,20 +295,20 @@ export function createNeoTokyoTrafficSystem(metrics: NeoTokyoRoadMetrics): NeoTo
   // ============================================================================
   // 2. SHARED MATERIALS + PER-INTERSECTION ADAPTIVE SIGNAL LENSES
   // ============================================================================
-  const poleSteelMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1e2636, roughness: 0.34, metalness: 0.78, envMapIntensity: 0.35 }));
-  const housingIronMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x0d111a, roughness: 0.38, metalness: 0.80, envMapIntensity: 0.25 }));
+  const poleSteelMat = trackMat(createStylizedMaterial('metal', { color: 0x1e2636, roughness: 0.34, metalness: 0.78 }));
+  const housingIronMat = trackMat(createStylizedMaterial('metal', { color: 0x0d111a, roughness: 0.38, metalness: 0.80 }));
   const cyanAccentMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x00e5ff }));
   const magentaAccentMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xff1493 }));
 
-  const stopSignMat = trackMat(new THREE.MeshStandardMaterial({ map: stopSignTex, emissiveMap: stopSignTex, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.35 }));
-  const speedSignMat = trackMat(new THREE.MeshStandardMaterial({ map: speedSignTex, emissiveMap: speedSignTex, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.35 }));
-  const turnSignMat = trackMat(new THREE.MeshStandardMaterial({ map: turnSignTex, emissiveMap: turnSignTex, emissive: 0xffffff, emissiveIntensity: 0.45, roughness: 0.35 }));
-  const cautionSignMat = trackMat(new THREE.MeshStandardMaterial({ map: cautionSignTex, emissiveMap: cautionSignTex, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.35 }));
-  const avenueSignMat = trackMat(new THREE.MeshStandardMaterial({ map: avenueSignTex, emissiveMap: avenueSignTex, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.32 }));
+  const stopSignMat = trackMat(createStylizedMaterial('painted_armor', { map: stopSignTex, emissiveMap: stopSignTex, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.35 }));
+  const speedSignMat = trackMat(createStylizedMaterial('painted_armor', { map: speedSignTex, emissiveMap: speedSignTex, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.35 }));
+  const turnSignMat = trackMat(createStylizedMaterial('painted_armor', { map: turnSignTex, emissiveMap: turnSignTex, emissive: 0xffffff, emissiveIntensity: 0.45, roughness: 0.35 }));
+  const cautionSignMat = trackMat(createStylizedMaterial('painted_armor', { map: cautionSignTex, emissiveMap: cautionSignTex, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.35 }));
+  const avenueSignMat = trackMat(createStylizedMaterial('painted_armor', { map: avenueSignTex, emissiveMap: avenueSignTex, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.32 }));
 
   const makeLensMat = (baseHex: number) =>
     trackMat(
-      new THREE.MeshStandardMaterial({
+      createStylizedMaterial('gloss_candy', {
         color: baseHex,
         emissive: baseHex,
         emissiveIntensity: 0.08,
@@ -354,9 +346,9 @@ export function createNeoTokyoTrafficSystem(metrics: NeoTokyoRoadMetrics): NeoTo
   };
 
   // Vehicle materials
-  const carGlassMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x050b14, roughness: 0.06, metalness: 0.92, envMapIntensity: 0.55 }));
-  const tireMat = trackMat(new THREE.MeshLambertMaterial({ color: 0x0b0e14 }));
-  const alloyMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.18, metalness: 0.90, envMapIntensity: 0.48 }));
+  const carGlassMat = trackMat(createStylizedMaterial('crystal', { color: 0x050b14, roughness: 0.06, metalness: 0.92 }));
+  const tireMat = trackMat(createStylizedMaterial('matte', { color: 0x0b0e14 }));
+  const alloyMat = trackMat(createStylizedMaterial('chrome_gold', { color: 0xdbeafe, roughness: 0.18, metalness: 0.90 }));
   const headlightMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
   const taillightMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xff1f4b }));
   const taxiAmberMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
@@ -365,12 +357,12 @@ export function createNeoTokyoTrafficSystem(metrics: NeoTokyoRoadMetrics): NeoTo
   const magentaPoolMat = trackMat(new THREE.MeshBasicMaterial({ map: glowPoolTex, color: 0xff1a8c, transparent: true, opacity: 0.36, blending: THREE.AdditiveBlending, depthWrite: false }));
   const amberPoolMat = trackMat(new THREE.MeshBasicMaterial({ map: glowPoolTex, color: 0xf59e0b, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false }));
 
-  const bodyTealMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x0e7490, roughness: 0.16, metalness: 0.80, envMapIntensity: 0.62 }));
-  const bodyCrimsonMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x9d174d, roughness: 0.14, metalness: 0.84, envMapIntensity: 0.64 }));
-  const bodyObsidianMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.24, metalness: 0.72, envMapIntensity: 0.50 }));
-  const bodyTaxiGoldMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.22, metalness: 0.68, envMapIntensity: 0.54 }));
-  const bodyVioletMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x4338ca, roughness: 0.16, metalness: 0.84, envMapIntensity: 0.62 }));
-  const bodyCobaltMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.26, metalness: 0.74, envMapIntensity: 0.52 }));
+  const bodyTealMat = trackMat(createStylizedMaterial('gloss_candy', { color: 0x0e7490, roughness: 0.16, metalness: 0.80 }));
+  const bodyCrimsonMat = trackMat(createStylizedMaterial('gloss_candy', { color: 0x9d174d, roughness: 0.14, metalness: 0.84 }));
+  const bodyObsidianMat = trackMat(createStylizedMaterial('painted_armor', { color: 0x18181b, roughness: 0.24, metalness: 0.72 }));
+  const bodyTaxiGoldMat = trackMat(createStylizedMaterial('gloss_candy', { color: 0xd97706, roughness: 0.22, metalness: 0.68 }));
+  const bodyVioletMat = trackMat(createStylizedMaterial('gloss_candy', { color: 0x4338ca, roughness: 0.16, metalness: 0.84 }));
+  const bodyCobaltMat = trackMat(createStylizedMaterial('painted_armor', { color: 0x1e3a8a, roughness: 0.26, metalness: 0.74 }));
 
   // ============================================================================
   // 3. TRAFFIC SIGNAL POLES (SINALEIRAS) & STREET SIGNS (PLACAS)
@@ -541,6 +533,9 @@ export function createNeoTokyoTrafficSystem(metrics: NeoTokyoRoadMetrics): NeoTo
   addStreetSign(-7.05, rows - 0.35, 0.45, stopSignMat);
   addStreetSign(cols + 6.05, rows - 0.35, -0.45, turnSignMat);
 
+  const infraClones = consolidateSolidMaterialsForBatching(staticInfraGroup);
+  mergeStaticGroupMeshes(staticInfraGroup, undefined, geometries);
+  cleanupMergedVertexClones(infraClones, geometries);
   staticInfraGroup.updateMatrixWorld(true);
   staticInfraGroup.traverse((obj) => {
     if (obj !== staticInfraGroup) obj.matrixAutoUpdate = false;
@@ -837,8 +832,17 @@ export function createNeoTokyoTrafficSystem(metrics: NeoTokyoRoadMetrics): NeoTo
     car.add(tl);
 
     group.add(car);
-    car.updateMatrixWorld(true);
     const hoverCore = hoverPods[0];
+    if (hoverCore instanceof THREE.Group) {
+      const hClones = consolidateSolidMaterialsForBatching(hoverCore);
+      mergeStaticGroupMeshes(hoverCore, undefined, geometries);
+      cleanupMergedVertexClones(hClones, geometries);
+    }
+    const carExcl = hoverPods.length > 0 ? new Set(hoverPods) : undefined;
+    const cClones = consolidateSolidMaterialsForBatching(car, carExcl);
+    mergeStaticGroupMeshes(car, carExcl, geometries);
+    cleanupMergedVertexClones(cClones, geometries);
+    car.updateMatrixWorld(true);
     car.traverse((obj) => {
       if (obj !== car && obj !== hoverCore) {
         obj.matrixAutoUpdate = false;

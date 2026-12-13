@@ -5,12 +5,23 @@
  */
 
 export { getOutlineMaterial, attachInvertedHullOutline } from './outlineUtils';
-export { createBombermanMesh, setRobotVisorExpression } from './characterRobotModels';
+export { createBombermanMesh, setRobotVisorExpression, updateFuseLightningArcs } from './characterRobotModels';
+export {
+  animateCharacterWalk,
+  animateCharacterIdleQuirks,
+  resetCharacterWalkPosture,
+  extractCharacterAnimParts,
+  type CharacterAnimParts,
+  type CharacterWalkOptions,
+  type CharacterWalkMotionResult,
+} from './characters/characterWalkAnimator';
 export {
   createMountMesh,
   animateMountMesh,
   getMountSeatConfig,
   type MountSeatConfig,
+  type MountAnimateOptions,
+  type MountWalkMotion,
 } from './mountModels';
 
 export {
@@ -19,12 +30,15 @@ export {
   createSproutMineMesh,
   createShockBombMesh,
   createRubberBombMesh,
+  createNovaMissileBombMesh,
 } from './models/bombModels';
 
 export {
   createLavaHazardMesh,
   createShockHazardMesh,
   createLaserHazardMesh,
+  createConnectedLaserTrailMesh,
+  getSharedLaserBeamMaterial,
   createMeteorMesh,
   createVolcanoLavaShotMesh,
 } from './models/hazardModels';
@@ -36,6 +50,7 @@ export {
   createBazookaBeamMesh,
   createUmbraBlackHoleMesh,
   createIceEncaseMesh,
+  createAegisBurstMesh,
 } from './models/mountVfxModels';
 
 export { type FlameState, createFlameMesh } from './models/flameModels';
@@ -52,3 +67,9 @@ export {
   createHardPillarMesh,
   createSoftBlockMesh,
 } from './models/blockModels';
+
+export {
+  createDefenseTowerMesh,
+  updateDefenseTowerVisuals,
+} from './models/defenseTowerModel';
+

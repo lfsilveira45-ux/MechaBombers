@@ -17,22 +17,92 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { RotateCw, ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
 import { ArenaTheme } from '../game/types';
 import { getArenaFloorMaps, getStadiumCurbMaps } from '../graphics/textureGenerator';
+import { cloneTextureWithRepeat } from '../graphics/textures/textureCache';
 import {
   getSharedPillarMaterials,
   getHighDefPillarGeometry,
   getHighDefPillarOutlineGeometry,
   getOutlineMaterial,
 } from '../graphics/models';
-import { createArenaBackground, ArenaBackgroundController } from '../graphics/arenaBackgrounds';
+import {
+  createArenaBackground,
+  createArenaBackgroundAsync,
+  isArenaBackgroundLoaded,
+  ArenaBackgroundController,
+} from '../graphics/arenaBackgrounds';
+import { appResourceManager } from '../graphics/appResourceManager';
 import { BlackHoleLensingPipeline } from '../graphics/blackHoleLensingPass';
+import {
+  getUiViewerDpr,
+  isRendererContextLost,
+  readViewerGraphicsPrefs,
+  resolveUiViewerTargetFps,
+  shouldUseUiViewerAntialias,
+  startViewerRenderLoop,
+  ViewerGraphicsPrefs,
+  ViewerRenderLoopHandle,
+} from '../graphics/uiViewerUtils';
 
 interface ArenaPreview3DProps {
   theme: ArenaTheme;
   arenaSize?: number;
+  cols?: number;
+  rows?: number;
+  showPillars?: boolean;
+  language?: 'pt' | 'en';
   className?: string;
   onClick?: () => void;
   interactive?: boolean;
   showOverlayControls?: boolean;
+}
+
+function warmObjectTextures(renderer: THREE.WebGLRenderer, root: THREE.Object3D): void {
+  if (isRendererContextLost(renderer)) return;
+  const seen = new Set<THREE.Texture>();
+  const uploadTex = (tex: unknown) => {
+    if (tex && (tex as THREE.Texture).isTexture && !seen.has(tex as THREE.Texture)) {
+      seen.add(tex as THREE.Texture);
+      try {
+        renderer.initTexture(tex as THREE.Texture);
+      } catch {}
+    }
+  };
+  root.traverse((obj) => {
+    const matOrList = (obj as THREE.Mesh).material;
+    if (!matOrList) return;
+    const mats = Array.isArray(matOrList) ? matOrList : [matOrList];
+    for (let i = 0; i < mats.length; i++) {
+      const m = mats[i] as THREE.MeshStandardMaterial & {
+        alphaMap?: THREE.Texture | null;
+        aoMap?: THREE.Texture | null;
+        bumpMap?: THREE.Texture | null;
+      };
+      if (!m) continue;
+      uploadTex(m.map);
+      uploadTex(m.normalMap);
+      uploadTex(m.roughnessMap);
+      uploadTex(m.emissiveMap);
+      uploadTex(m.alphaMap);
+      uploadTex(m.aoMap);
+      uploadTex(m.bumpMap);
+    }
+  });
+}
+
+function disposeClonedFloorTextures(mat: THREE.MeshStandardMaterial): void {
+  const slots: Array<'map' | 'normalMap' | 'roughnessMap' | 'emissiveMap'> = [
+    'map',
+    'normalMap',
+    'roughnessMap',
+    'emissiveMap',
+  ];
+  for (let i = 0; i < slots.length; i++) {
+    const tex = mat[slots[i]];
+    if (tex && !tex.userData?.isSharedCache) {
+      tex.dispose();
+    }
+    mat[slots[i]] = null;
+  }
 }
 
 const BG_COLOR_MAP: Record<ArenaTheme, number> = {
@@ -79,19 +149,6 @@ const THEME_LIGHTING: Record<
   haunted_graveyard: { sun: 0xcbe4ff, sky: 0x5c8ab8, ground: 0x0b1610, rim: 0x38bdf8, sunInt: 1.38 },
   test_room: { sun: 0xffffff, sky: 0xf8fafc, ground: 0xe2e8f0, rim: 0x93c5fd, sunInt: 1.35 },
 };
-
-function detectSoftwareGl(renderer: THREE.WebGLRenderer): boolean {
-  try {
-    const gl = renderer.getContext();
-    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-    const rStr = dbg
-      ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '')
-      : String(gl.getParameter(gl.RENDERER) || '');
-    return /swiftshader|llvmpipe|software|angle.*google/i.test(rStr);
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Calculates the exact match camera framing identical to sceneManager.ts ("overview" mode).
@@ -176,52 +233,506 @@ function calculateMatchCameraFraming(
   };
 }
 
+interface ArenaPreviewThreeContext {
+  scene: THREE.Scene;
+  renderer: THREE.WebGLRenderer;
+  camera: THREE.PerspectiveCamera;
+  arenaBoardGroup: THREE.Group;
+  groundMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
+  stadiumBorderMat: THREE.MeshStandardMaterial;
+  curbMeshes: THREE.Mesh[];
+  pylonShadowMeshes: THREE.Mesh[];
+  standardPylonGroups: THREE.Group[];
+  lavaCauldronGroups: THREE.Group[];
+  factoryCornerCapGroups: THREE.Group[];
+  desertBrazierCapGroups: THREE.Group[];
+  cyberCornerCapGroups: THREE.Group[];
+  graveyardCornerGroups: THREE.Group[];
+  toxicCornerGroups: THREE.Group[];
+  candyCornerGroups: THREE.Group[];
+  beaconMat: THREE.MeshBasicMaterial;
+  hardPillarsMesh: THREE.InstancedMesh;
+  hardPillarsOutlineMesh: THREE.InstancedMesh;
+  bgController: ArenaBackgroundController | null;
+  lensingPipeline: BlackHoleLensingPipeline | null;
+  bgContainerGroup: THREE.Group;
+  dirLight: THREE.DirectionalLight;
+  hemiLight: THREE.HemisphereLight;
+  rimLight: THREE.DirectionalLight;
+  ambientLight: THREE.AmbientLight;
+  arenaSpotLight: THREE.SpotLight;
+  arenaFillSpotLight: THREE.SpotLight;
+  envMapTexture: THREE.Texture | null;
+  cols: number;
+  rows: number;
+  showPillars: boolean;
+  centerX: number;
+  centerZ: number;
+  prefs: ViewerGraphicsPrefs;
+  requestedTheme: ArenaTheme;
+  preparedBoardTheme: ArenaTheme | null;
+  committedTheme: ArenaTheme | null;
+  disposed: boolean;
+}
+
+function isThemeShadowActive(theme: ArenaTheme, shadowsEnabled: boolean): boolean {
+  if (!shadowsEnabled) return false;
+  return (
+    theme === 'meadow' ||
+    theme === 'lava' ||
+    theme === 'factory' ||
+    theme === 'desert' ||
+    theme === 'haunted_graveyard' ||
+    theme === 'toxic_sewer' ||
+    theme === 'candy_park'
+  );
+}
+
+function applyBoardAndLightingToPreview(t: ArenaPreviewThreeContext, targetTheme: ArenaTheme): void {
+  const isCyber = targetTheme === 'cyberpunk';
+  const isMeadow = targetTheme === 'meadow';
+  const isLava = targetTheme === 'lava';
+  const isFactory = targetTheme === 'factory';
+  const isDesert = targetTheme === 'desert';
+  const isGraveyard = targetTheme === 'haunted_graveyard';
+  const isToxic = targetTheme === 'toxic_sewer';
+  const isCandy = targetTheme === 'candy_park';
+  const isSpace = targetTheme === 'space_station';
+  const isShadowTheme = isThemeShadowActive(targetTheme, t.prefs.shadowsEnabled);
+
+  // 1. Scene backdrop
+  t.scene.background = new THREE.Color(BG_COLOR_MAP[targetTheme] || 0x0f172a);
+
+  // 2. Floor PBR textures & material
+  const newFloorMaps = getArenaFloorMaps(targetTheme);
+  const newRepX = isMeadow || isLava || isFactory || isDesert || isCyber || isCandy ? t.cols / 2 : t.cols;
+  const newRepY = isMeadow || isLava || isFactory || isDesert || isCyber || isCandy ? t.rows / 2 : t.rows;
+  disposeClonedFloorTextures(t.groundMesh.material);
+  const nextFloorMap = cloneTextureWithRepeat(newFloorMaps.map, newRepX, newRepY);
+  const nextFloorNormal = cloneTextureWithRepeat(newFloorMaps.normalMap, newRepX, newRepY);
+  const nextFloorRoughness = cloneTextureWithRepeat(newFloorMaps.roughnessMap, newRepX, newRepY);
+  const nextFloorEmissive = newFloorMaps.emissiveMap
+    ? cloneTextureWithRepeat(newFloorMaps.emissiveMap, newRepX, newRepY)
+    : null;
+
+  t.groundMesh.material.map = nextFloorMap;
+  t.groundMesh.material.normalMap = nextFloorNormal;
+  t.groundMesh.material.normalScale.set(
+    isMeadow || isCandy ? 0.42 : isLava || isFactory || isCyber || isToxic ? 0.72 : isDesert ? 0.68 : isGraveyard ? 0.62 : 0.55,
+    isMeadow || isCandy ? 0.42 : isLava || isFactory || isCyber || isToxic ? 0.72 : isDesert ? 0.68 : isGraveyard ? 0.62 : 0.55
+  );
+  t.groundMesh.material.roughnessMap = nextFloorRoughness;
+  t.groundMesh.material.roughness = isMeadow
+    ? 0.72
+    : isCandy
+    ? 0.34
+    : isLava
+    ? 0.46
+    : isFactory
+    ? 0.42
+    : isToxic
+    ? 0.36
+    : isCyber
+    ? 0.34
+    : isDesert
+    ? 0.58
+    : isGraveyard
+    ? 0.66
+    : isSpace
+    ? 0.56
+    : 0.52;
+  t.groundMesh.material.metalness = isToxic
+    ? 0.54
+    : isLava
+    ? 0.36
+    : isFactory
+    ? 0.50
+    : isCyber
+    ? 0.46
+    : isSpace
+    ? 0.28
+    : isCandy
+    ? 0.06
+    : 0.08;
+  t.groundMesh.material.envMapIntensity = isMeadow
+    ? 0.18
+    : isCandy
+    ? 0.42
+    : isLava
+    ? 0.44
+    : isFactory
+    ? 0.48
+    : isToxic
+    ? 0.52
+    : isCyber
+    ? 0.56
+    : isDesert
+    ? 0.32
+    : isGraveyard
+    ? 0.28
+    : isSpace
+    ? 0.65
+    : 1.0;
+  t.groundMesh.material.emissiveMap = nextFloorEmissive;
+  t.groundMesh.material.emissive.setHex(isLava ? 0xff5a0a : isToxic ? 0x22c55e : 0x000000);
+  t.groundMesh.material.emissiveIntensity = isLava ? 0.78 : isToxic ? 0.72 : 0;
+  t.groundMesh.material.needsUpdate = true;
+  t.groundMesh.receiveShadow = isShadowTheme;
+  warmObjectTextures(t.renderer, t.groundMesh);
+
+  // 3. Stadium border curbs & corner pylons / caps
+  const newCurbMaps = getStadiumCurbMaps(targetTheme);
+  t.stadiumBorderMat.map = newCurbMaps.map;
+  t.stadiumBorderMat.normalMap = newCurbMaps.normalMap;
+  t.stadiumBorderMat.normalScale.set(
+    isDesert || isGraveyard || isToxic || isCandy ? 0.55 : 0.45,
+    isDesert || isGraveyard || isToxic || isCandy ? 0.55 : 0.45
+  );
+  t.stadiumBorderMat.roughnessMap = newCurbMaps.roughnessMap;
+  t.stadiumBorderMat.roughness = isMeadow
+    ? 0.68
+    : isCandy
+    ? 0.24
+    : isLava
+    ? 0.40
+    : isFactory || isCyber || isToxic
+    ? 0.32
+    : isDesert
+    ? 0.50
+    : isGraveyard
+    ? 0.54
+    : 0.45;
+  t.stadiumBorderMat.metalness =
+    isFactory || isCyber || isToxic
+      ? 0.66
+      : targetTheme === 'space_station'
+      ? 0.45
+      : isLava
+      ? 0.44
+      : isDesert
+      ? 0.16
+      : isGraveyard
+      ? 0.14
+      : isCandy
+      ? 0.14
+      : isMeadow
+      ? 0.08
+      : 0.18;
+  t.stadiumBorderMat.envMapIntensity = isMeadow
+    ? 0.22
+    : isCandy
+    ? 0.52
+    : isLava
+    ? 0.48
+    : isFactory || isCyber || isToxic
+    ? 0.54
+    : isDesert
+    ? 0.36
+    : isGraveyard
+    ? 0.32
+    : 1.0;
+  t.stadiumBorderMat.emissiveMap = newCurbMaps.emissiveMap || null;
+  t.stadiumBorderMat.emissive.setHex(
+    isLava
+      ? 0xff7a18
+      : isFactory || isCyber
+      ? 0x00e5ff
+      : isGraveyard
+      ? 0xffaa2b
+      : isToxic
+      ? 0x39ff5a
+      : isCandy
+      ? 0xfacc15
+      : 0x000000
+  );
+  t.stadiumBorderMat.emissiveIntensity = isLava
+    ? 2.15
+    : isFactory || isCyber
+    ? 2.30
+    : isToxic
+    ? 2.35
+    : isCandy
+    ? 1.95
+    : isGraveyard
+    ? 1.85
+    : 0;
+  t.stadiumBorderMat.needsUpdate = true;
+  for (const cm of t.curbMeshes) {
+    cm.castShadow = isShadowTheme;
+    cm.receiveShadow = isShadowTheme;
+  }
+  for (const pm of t.pylonShadowMeshes) {
+    pm.castShadow = isShadowTheme;
+    pm.receiveShadow = isShadowTheme;
+  }
+  for (const sg of t.standardPylonGroups) {
+    sg.visible = !isLava && !isFactory && !isDesert && !isCyber && !isGraveyard && !isToxic && !isCandy;
+  }
+  for (const lg of t.lavaCauldronGroups) {
+    lg.visible = isLava;
+  }
+  for (const fg of t.factoryCornerCapGroups) {
+    fg.visible = isFactory;
+  }
+  for (const dg of t.desertBrazierCapGroups) {
+    dg.visible = isDesert;
+  }
+  for (const cg of t.cyberCornerCapGroups) {
+    cg.visible = isCyber;
+  }
+  for (const gg of t.graveyardCornerGroups) {
+    gg.visible = isGraveyard;
+  }
+  for (const tg of t.toxicCornerGroups) {
+    tg.visible = isToxic;
+  }
+  for (const kag of t.candyCornerGroups) {
+    kag.visible = isCandy;
+  }
+  t.beaconMat.color.setHex(BEACON_COLOR_MAP[targetTheme] || 0xfacc15);
+  t.beaconMat.needsUpdate = true;
+
+  // 4. Indestructible pillars
+  const pillarMats = getSharedPillarMaterials(targetTheme);
+  t.hardPillarsMesh.material = pillarMats.mat;
+  t.hardPillarsMesh.visible = t.showPillars;
+  t.hardPillarsMesh.castShadow = t.showPillars && isShadowTheme;
+  t.hardPillarsMesh.receiveShadow = t.showPillars && isShadowTheme;
+  t.hardPillarsOutlineMesh.visible = t.showPillars && targetTheme !== 'ice_castle' && !isGraveyard && !isCandy;
+  if (t.curbMeshes[0]) warmObjectTextures(t.renderer, t.curbMeshes[0]);
+  if (t.showPillars) warmObjectTextures(t.renderer, t.hardPillarsMesh);
+
+  // 5. Thematic lighting, exposure & shadows
+  const tLight = THEME_LIGHTING[targetTheme] || THEME_LIGHTING.meadow;
+  t.renderer.toneMappingExposure = isMeadow
+    ? 0.96
+    : isCandy
+    ? 0.94
+    : isLava
+    ? 1.08
+    : isFactory
+    ? 1.04
+    : isToxic
+    ? 1.06
+    : isDesert
+    ? 1.02
+    : isGraveyard
+    ? 0.98
+    : isSpace
+    ? 1.12
+    : 1.18;
+  t.renderer.shadowMap.enabled = isShadowTheme;
+  t.renderer.shadowMap.autoUpdate = false;
+  t.renderer.shadowMap.needsUpdate = isShadowTheme;
+  if (!isShadowTheme && t.dirLight.shadow.map) {
+    t.dirLight.shadow.map.dispose();
+    t.dirLight.shadow.map = null;
+  }
+
+  if (isCyber) {
+    t.dirLight.intensity = 0;
+    t.dirLight.castShadow = false;
+    t.dirLight.visible = false;
+    t.hemiLight.color.setHex(0x38bdf8);
+    t.hemiLight.groundColor.setHex(0x4c0519);
+    t.hemiLight.intensity = 0.22;
+    t.hemiLight.visible = true;
+    t.rimLight.intensity = 0;
+    t.rimLight.visible = false;
+    t.ambientLight.intensity = 0;
+    t.ambientLight.visible = false;
+    t.arenaSpotLight.intensity = 15.5;
+    t.arenaSpotLight.visible = true;
+    t.arenaFillSpotLight.intensity = 6.5;
+    t.arenaFillSpotLight.visible = true;
+    t.scene.environment = t.envMapTexture;
+    t.scene.environmentIntensity = 0.24;
+  } else {
+    t.dirLight.color.setHex(tLight.sun);
+    t.dirLight.intensity = tLight.sunInt;
+    t.dirLight.position.set(
+      isMeadow || isDesert || isCandy ? t.centerX + 14 : t.centerX + 12,
+      isShadowTheme ? 34 : 42,
+      isMeadow || isCandy ? t.centerZ + 16 : isLava || isFactory || isDesert ? t.centerZ + 14 : t.centerZ + 22
+    );
+    const shadowBound = isDesert || isGraveyard || isCandy ? 35 : 26;
+    t.dirLight.shadow.camera.far = isDesert || isGraveyard || isCandy ? 115 : 95;
+    t.dirLight.shadow.camera.left = -shadowBound;
+    t.dirLight.shadow.camera.right = shadowBound;
+    t.dirLight.shadow.camera.top = shadowBound;
+    t.dirLight.shadow.camera.bottom = -shadowBound;
+    t.dirLight.shadow.camera.updateProjectionMatrix();
+    t.dirLight.castShadow = isShadowTheme;
+    t.dirLight.visible = true;
+
+    t.hemiLight.color.setHex(tLight.sky);
+    t.hemiLight.groundColor.setHex(tLight.ground);
+    t.hemiLight.intensity = isMeadow
+      ? 0.58
+      : isCandy
+      ? 0.56
+      : isLava
+      ? 0.52
+      : isFactory || isGraveyard
+      ? 0.56
+      : isToxic
+      ? 0.54
+      : isDesert
+      ? 0.58
+      : isSpace
+      ? 0.58
+      : 0.72;
+    t.hemiLight.visible = true;
+
+    t.rimLight.color.setHex(tLight.rim);
+    t.rimLight.intensity = isMeadow
+      ? 0.40
+      : isCandy
+      ? 0.58
+      : isLava
+      ? 1.35
+      : isFactory
+      ? 1.28
+      : isToxic
+      ? 1.18
+      : isDesert
+      ? 0.92
+      : isGraveyard
+      ? 0.72
+      : isSpace
+      ? 0.96
+      : 0.82;
+    t.rimLight.position.set(
+      isLava || isFactory || isDesert ? t.centerX - 18 : t.centerX - 16,
+      isLava || isFactory || isDesert ? 22 : 28,
+      isLava || isFactory || isDesert ? t.centerZ - 20 : t.centerZ - 16
+    );
+    t.rimLight.visible = true;
+
+    t.ambientLight.color.setHex(
+      isMeadow
+        ? 0x1b4d14
+        : isCandy
+        ? 0x591c42
+        : isLava
+        ? 0x1b1626
+        : isFactory
+        ? 0x0d1b2e
+        : isDesert
+        ? 0x5c3610
+        : isGraveyard
+        ? 0x0f1a24
+        : isToxic
+        ? 0x0a1c10
+        : isSpace
+        ? 0x1e1b4b
+        : 0xffffff
+    );
+    t.ambientLight.intensity = isMeadow
+      ? 0.14
+      : isCandy
+      ? 0.22
+      : isLava
+      ? 0.24
+      : isFactory
+      ? 0.26
+      : isDesert
+      ? 0.24
+      : isGraveyard
+      ? 0.28
+      : isToxic
+      ? 0.24
+      : isSpace
+      ? 0.36
+      : 0.45;
+    t.ambientLight.visible = true;
+
+    t.arenaSpotLight.intensity = 0;
+    t.arenaSpotLight.visible = false;
+    t.arenaFillSpotLight.intensity = 0;
+    t.arenaFillSpotLight.visible = false;
+
+    t.scene.environment = t.envMapTexture;
+    t.scene.environmentIntensity = isMeadow
+      ? 0.24
+      : isCandy
+      ? 0.38
+      : isLava
+      ? 0.38
+      : isFactory
+      ? 0.48
+      : isToxic
+      ? 0.44
+      : isDesert
+      ? 0.32
+      : isGraveyard
+      ? 0.30
+      : isSpace
+      ? 0.62
+      : 1.0;
+  }
+
+  t.preparedBoardTheme = targetTheme;
+}
+
+function commitThemePreviewSync(
+  t: ArenaPreviewThreeContext,
+  targetTheme: ArenaTheme,
+  nextBg: ArenaBackgroundController
+): void {
+  // Update arena board, curbs, pylons, pillars, lighting, exposure & sky atomically alongside nextBg
+  if (t.preparedBoardTheme !== targetTheme) {
+    applyBoardAndLightingToPreview(t, targetTheme);
+  } else {
+    t.scene.background = new THREE.Color(BG_COLOR_MAP[targetTheme] || 0x0f172a);
+  }
+
+  warmObjectTextures(t.renderer, nextBg.group);
+  if (t.bgController) {
+    t.bgContainerGroup.remove(t.bgController.group);
+    t.bgController.dispose();
+  }
+  while (t.bgContainerGroup.children.length > 0) {
+    t.bgContainerGroup.remove(t.bgContainerGroup.children[0]);
+  }
+  t.bgController = nextBg;
+  t.bgContainerGroup.add(nextBg.group);
+  t.bgContainerGroup.visible = true;
+  t.arenaBoardGroup.visible = true;
+  t.committedTheme = targetTheme;
+
+  if (targetTheme !== 'space_station' && t.lensingPipeline) {
+    t.lensingPipeline.dispose();
+    t.lensingPipeline = null;
+  }
+
+  appResourceManager.enforceCacheBudgets(targetTheme);
+
+  if (isThemeShadowActive(targetTheme, t.prefs.shadowsEnabled)) {
+    t.renderer.shadowMap.needsUpdate = true;
+  }
+}
+
 export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
   theme,
   arenaSize = 17,
+  cols: propCols,
+  rows: propRows,
+  showPillars = true,
+  language = 'pt',
   className = '',
   onClick,
   interactive = true,
   showOverlayControls = true,
 }) => {
+  const effectiveCols = propCols ?? arenaSize;
+  const effectiveRows = propRows ?? arenaSize;
   const containerRef = useRef<HTMLDivElement>(null);
+  const renderLoopRef = useRef<ViewerRenderLoopHandle | null>(null);
+  const bgRequestIdRef = useRef(0);
 
   // Persistent Three.js context refs
-  const threeRef = useRef<{
-    scene: THREE.Scene;
-    renderer: THREE.WebGLRenderer;
-    camera: THREE.PerspectiveCamera;
-    groundMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
-    stadiumBorderMat: THREE.MeshStandardMaterial;
-    curbMeshes: THREE.Mesh[];
-    pylonShadowMeshes: THREE.Mesh[];
-    standardPylonGroups: THREE.Group[];
-    lavaCauldronGroups: THREE.Group[];
-    factoryCornerCapGroups: THREE.Group[];
-    desertBrazierCapGroups: THREE.Group[];
-    cyberCornerCapGroups: THREE.Group[];
-    graveyardCornerGroups: THREE.Group[];
-    toxicCornerGroups: THREE.Group[];
-    candyCornerGroups: THREE.Group[];
-    beaconMat: THREE.MeshBasicMaterial;
-    hardPillarsMesh: THREE.InstancedMesh;
-    hardPillarsOutlineMesh: THREE.InstancedMesh;
-    bgController: ArenaBackgroundController | null;
-    lensingPipeline: BlackHoleLensingPipeline | null;
-    bgContainerGroup: THREE.Group;
-    dirLight: THREE.DirectionalLight;
-    hemiLight: THREE.HemisphereLight;
-    rimLight: THREE.DirectionalLight;
-    ambientLight: THREE.AmbientLight;
-    arenaSpotLight: THREE.SpotLight;
-    arenaFillSpotLight: THREE.SpotLight;
-    envMapTexture: THREE.Texture | null;
-    cols: number;
-    rows: number;
-    centerX: number;
-    centerZ: number;
-    disposed: boolean;
-  } | null>(null);
+  const threeRef = useRef<ArenaPreviewThreeContext | null>(null);
 
   const controlsRef = useRef<{
     targetDist: number;
@@ -252,6 +763,7 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
   });
 
   const [autoRotateState, setAutoRotateState] = useState(false);
+  const [isLoadingStage, setIsLoadingStage] = useState(() => !isArenaBackgroundLoaded(theme));
 
   // 1. INITIALIZE THREE.JS ONCE ON MOUNT
   useEffect(() => {
@@ -261,11 +773,18 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
     const width = Math.max(120, container.clientWidth || 800);
     const height = Math.max(120, container.clientHeight || 500);
 
+    const initialChunkCached = isArenaBackgroundLoaded(theme);
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(BG_COLOR_MAP[theme] || 0x0f172a);
+    scene.background = new THREE.Color(
+      initialChunkCached ? BG_COLOR_MAP[theme] || 0x0f172a : 0x0f172a
+    );
+    const arenaBoardGroup = new THREE.Group();
+    arenaBoardGroup.name = 'previewArenaBoard';
+    arenaBoardGroup.visible = initialChunkCached;
+    scene.add(arenaBoardGroup);
 
-    const cols = arenaSize;
-    const rows = arenaSize;
+    const cols = effectiveCols;
+    const rows = effectiveRows;
     const centerX = (cols - 1) / 2;
     const centerZ = (rows - 1) / 2;
 
@@ -283,13 +802,16 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
     camera.position.set(centerX, initialY, initialZ);
     camera.lookAt(centerX, 0.2, centerZ);
 
+    const prefs = readViewerGraphicsPrefs();
+
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: shouldUseUiViewerAntialias(prefs),
       alpha: false,
+      stencil: false,
       powerPreference: 'high-performance',
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.0));
+    renderer.setPixelRatio(getUiViewerDpr(prefs, 1.25));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     const isCyberInit = theme === 'cyberpunk';
@@ -301,7 +823,9 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
     const isToxicInit = theme === 'toxic_sewer';
     const isCandyInit = theme === 'candy_park';
     const isSpaceInit = theme === 'space_station';
-    const isShadowThemeInit = isMeadowInit || isLavaInit || isFactoryInit || isDesertInit || isGraveyardInit || isToxicInit || isCandyInit;
+    const isShadowThemeInit =
+      prefs.shadowsEnabled &&
+      (isMeadowInit || isLavaInit || isFactoryInit || isDesertInit || isGraveyardInit || isToxicInit || isCandyInit);
 
     renderer.toneMappingExposure = isMeadowInit
       ? 0.96
@@ -321,15 +845,21 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
       ? 1.12
       : 1.18;
 
-    const isSoftwareGl = detectSoftwareGl(renderer);
-    const shadowSize = isSoftwareGl ? 1024 : 2048;
+    const shadowSize = prefs.isSoftwareGl
+      ? 512
+      : prefs.isMobile || prefs.preset === 'balanced'
+      ? 1024
+      : 2048;
     renderer.shadowMap.enabled = isShadowThemeInit;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = isShadowThemeInit;
 
     // PMREM Environment map
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envMapTexture = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    const roomEnv = new RoomEnvironment();
+    const envMapTexture = pmremGenerator.fromScene(roomEnv, 0.04).texture;
+    roomEnv.dispose();
     scene.environment = envMapTexture;
     scene.environmentIntensity = isCyberInit
       ? 0.24
@@ -471,33 +1001,25 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
     const floorMaps = getArenaFloorMaps(theme);
     const repX = isMeadowInit || isLavaInit || isFactoryInit || isDesertInit || isCyberInit || isCandyInit ? cols / 2 : cols;
     const repY = isMeadowInit || isLavaInit || isFactoryInit || isDesertInit || isCyberInit || isCandyInit ? rows / 2 : rows;
-    floorMaps.map.wrapS = THREE.RepeatWrapping;
-    floorMaps.map.wrapT = THREE.RepeatWrapping;
-    floorMaps.map.repeat.set(repX, repY);
-    floorMaps.normalMap.wrapS = THREE.RepeatWrapping;
-    floorMaps.normalMap.wrapT = THREE.RepeatWrapping;
-    floorMaps.normalMap.repeat.set(repX, repY);
-    floorMaps.roughnessMap.wrapS = THREE.RepeatWrapping;
-    floorMaps.roughnessMap.wrapT = THREE.RepeatWrapping;
-    floorMaps.roughnessMap.repeat.set(repX, repY);
-    if (floorMaps.emissiveMap) {
-      floorMaps.emissiveMap.wrapS = THREE.RepeatWrapping;
-      floorMaps.emissiveMap.wrapT = THREE.RepeatWrapping;
-      floorMaps.emissiveMap.repeat.set(repX, repY);
-    }
+    const floorMap = cloneTextureWithRepeat(floorMaps.map, repX, repY);
+    const floorNormal = cloneTextureWithRepeat(floorMaps.normalMap, repX, repY);
+    const floorRoughness = cloneTextureWithRepeat(floorMaps.roughnessMap, repX, repY);
+    const floorEmissive = floorMaps.emissiveMap
+      ? cloneTextureWithRepeat(floorMaps.emissiveMap, repX, repY)
+      : null;
 
     const groundMat = new THREE.MeshStandardMaterial({
-      map: floorMaps.map,
-      normalMap: floorMaps.normalMap,
+      map: floorMap,
+      normalMap: floorNormal,
       normalScale: new THREE.Vector2(
         isMeadowInit || isCandyInit ? 0.42 : isLavaInit || isFactoryInit || isCyberInit || isToxicInit ? 0.72 : isDesertInit ? 0.68 : isGraveyardInit ? 0.62 : 0.55,
         isMeadowInit || isCandyInit ? 0.42 : isLavaInit || isFactoryInit || isCyberInit || isToxicInit ? 0.72 : isDesertInit ? 0.68 : isGraveyardInit ? 0.62 : 0.55
       ),
-      roughnessMap: floorMaps.roughnessMap,
+      roughnessMap: floorRoughness,
       roughness: isMeadowInit ? 0.72 : isCandyInit ? 0.34 : isLavaInit ? 0.46 : isFactoryInit ? 0.42 : isToxicInit ? 0.36 : isCyberInit ? 0.34 : isDesertInit ? 0.58 : isGraveyardInit ? 0.66 : isSpaceInit ? 0.56 : 0.52,
       metalness: isToxicInit ? 0.54 : isLavaInit ? 0.36 : isFactoryInit ? 0.50 : isCyberInit ? 0.46 : isSpaceInit ? 0.28 : isCandyInit ? 0.06 : 0.08,
       envMapIntensity: isMeadowInit ? 0.18 : isCandyInit ? 0.42 : isLavaInit ? 0.44 : isFactoryInit ? 0.48 : isToxicInit ? 0.52 : isCyberInit ? 0.56 : isDesertInit ? 0.32 : isGraveyardInit ? 0.28 : isSpaceInit ? 0.65 : 1.0,
-      emissiveMap: floorMaps.emissiveMap || null,
+      emissiveMap: floorEmissive,
       emissive: isLavaInit ? 0xff5a0a : isToxicInit ? 0x22c55e : 0x000000,
       emissiveIntensity: isLavaInit ? 0.78 : isToxicInit ? 0.72 : 0,
     });
@@ -505,7 +1027,7 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
     groundMesh.rotation.x = -Math.PI / 2;
     groundMesh.position.set(centerX, 0, centerZ);
     groundMesh.receiveShadow = isShadowThemeInit;
-    scene.add(groundMesh);
+    arenaBoardGroup.add(groundMesh);
 
     // 2. Perimeter stadium border curb walls (Textured Masonry Trim matching sceneManager.ts)
     const curbMaps = getStadiumCurbMaps(theme);
@@ -561,13 +1083,13 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
     stadiumNorth.position.set(centerX, 0.35, -1);
     stadiumNorth.castShadow = isShadowThemeInit;
     stadiumNorth.receiveShadow = isShadowThemeInit;
-    scene.add(stadiumNorth);
+    arenaBoardGroup.add(stadiumNorth);
 
     const stadiumSouth = new THREE.Mesh(stadiumCurbGeomH, stadiumBorderMat);
     stadiumSouth.position.set(centerX, 0.35, rows);
     stadiumSouth.castShadow = isShadowThemeInit;
     stadiumSouth.receiveShadow = isShadowThemeInit;
-    scene.add(stadiumSouth);
+    arenaBoardGroup.add(stadiumSouth);
 
     const stadiumCurbGeomV = new THREE.BoxGeometry(0.6, 0.7, rows + 2);
     tileCurbUVs(stadiumCurbGeomV, (rows + 2) / 4, true);
@@ -575,13 +1097,13 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
     stadiumWest.position.set(-1, 0.35, centerZ);
     stadiumWest.castShadow = isShadowThemeInit;
     stadiumWest.receiveShadow = isShadowThemeInit;
-    scene.add(stadiumWest);
+    arenaBoardGroup.add(stadiumWest);
 
     const stadiumEast = new THREE.Mesh(stadiumCurbGeomV, stadiumBorderMat);
     stadiumEast.position.set(cols, 0.35, centerZ);
     stadiumEast.castShadow = isShadowThemeInit;
     stadiumEast.receiveShadow = isShadowThemeInit;
-    scene.add(stadiumEast);
+    arenaBoardGroup.add(stadiumEast);
 
     const curbMeshes = [stadiumNorth, stadiumSouth, stadiumWest, stadiumEast];
 
@@ -917,17 +1439,19 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
       pylon.add(candyGroup);
       candyCornerGroups.push(candyGroup);
 
-      scene.add(pylon);
+      arenaBoardGroup.add(pylon);
     }
 
-    // 4. Indestructible Pillars
+    // 4. Indestructible Pillars (omitted on open Deathmatch / Defense stages)
     const pillarPositions: Array<{ x: number; y: number }> = [];
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) {
-        if (x === 0 || x === cols - 1 || y === 0 || y === rows - 1) {
-          pillarPositions.push({ x, y });
-        } else if (x % 2 === 0 && y % 2 === 0) {
-          pillarPositions.push({ x, y });
+    if (showPillars) {
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          if (x === 0 || x === cols - 1 || y === 0 || y === rows - 1) {
+            pillarPositions.push({ x, y });
+          } else if (x % 2 === 0 && y % 2 === 0) {
+            pillarPositions.push({ x, y });
+          }
         }
       }
     }
@@ -937,20 +1461,30 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
     const pillarOutlineGeom = getHighDefPillarOutlineGeometry();
     const outlineMat = getOutlineMaterial(0x05050b);
 
-    const hardPillarsOutlineMesh = new THREE.InstancedMesh(pillarOutlineGeom, outlineMat, pillarPositions.length);
-    hardPillarsOutlineMesh.visible = theme !== 'ice_castle' && !isGraveyardInit && !isCandyInit;
-    const hardPillarsMesh = new THREE.InstancedMesh(pillarGeom, pillarMats.mat, pillarPositions.length);
-    hardPillarsMesh.castShadow = isShadowThemeInit;
-    hardPillarsMesh.receiveShadow = isShadowThemeInit;
+    const instanceCount = Math.max(1, pillarPositions.length);
+    const hardPillarsOutlineMesh = new THREE.InstancedMesh(pillarOutlineGeom, outlineMat, instanceCount);
+    hardPillarsOutlineMesh.visible = showPillars && theme !== 'ice_castle' && !isGraveyardInit && !isCandyInit;
+    const hardPillarsMesh = new THREE.InstancedMesh(pillarGeom, pillarMats.mat, instanceCount);
+    hardPillarsMesh.visible = showPillars;
+    hardPillarsMesh.castShadow = showPillars && isShadowThemeInit;
+    hardPillarsMesh.receiveShadow = showPillars && isShadowThemeInit;
 
     const dummy = new THREE.Object3D();
-    for (let i = 0; i < pillarPositions.length; i++) {
-      const p = pillarPositions[i];
-      dummy.position.set(p.x, 0.47, p.y);
-      dummy.scale.set(1, 1, 1);
+    if (pillarPositions.length > 0) {
+      for (let i = 0; i < pillarPositions.length; i++) {
+        const p = pillarPositions[i];
+        dummy.position.set(p.x, 0.47, p.y);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        hardPillarsMesh.setMatrixAt(i, dummy.matrix);
+        hardPillarsOutlineMesh.setMatrixAt(i, dummy.matrix);
+      }
+    } else {
+      dummy.position.set(0, -100, 0);
+      dummy.scale.set(0.001, 0.001, 0.001);
       dummy.updateMatrix();
-      hardPillarsMesh.setMatrixAt(i, dummy.matrix);
-      hardPillarsOutlineMesh.setMatrixAt(i, dummy.matrix);
+      hardPillarsMesh.setMatrixAt(0, dummy.matrix);
+      hardPillarsOutlineMesh.setMatrixAt(0, dummy.matrix);
     }
     hardPillarsMesh.instanceMatrix.needsUpdate = true;
     hardPillarsOutlineMesh.instanceMatrix.needsUpdate = true;
@@ -968,25 +1502,23 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
     hardPillarsMesh.updateMatrix();
     hardPillarsOutlineMesh.matrixAutoUpdate = false;
     hardPillarsOutlineMesh.updateMatrix();
-    scene.add(hardPillarsOutlineMesh);
-    scene.add(hardPillarsMesh);
+    arenaBoardGroup.add(hardPillarsOutlineMesh);
+    arenaBoardGroup.add(hardPillarsMesh);
+    warmObjectTextures(renderer, groundMesh);
+    warmObjectTextures(renderer, stadiumNorth);
+    if (showPillars) warmObjectTextures(renderer, hardPillarsMesh);
 
-    // 5. Surrounding Thematic 3D Background Scenery Container
+    // 5. Surrounding Thematic 3D Background Scenery Container (Synchronized with arenaBoardGroup)
     const bgContainerGroup = new THREE.Group();
     bgContainerGroup.name = 'previewBgContainer';
+    bgContainerGroup.visible = initialChunkCached;
     scene.add(bgContainerGroup);
 
-    const initialBgController = createArenaBackground(theme, cols, rows);
-    bgContainerGroup.add(initialBgController.group);
-    if (isShadowThemeInit) {
-      renderer.shadowMap.needsUpdate = true;
-    }
-
-    // Save persistent references
-    threeRef.current = {
+    const ctx: ArenaPreviewThreeContext = {
       scene,
       renderer,
       camera,
+      arenaBoardGroup,
       groundMesh,
       stadiumBorderMat,
       curbMeshes,
@@ -1002,7 +1534,7 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
       beaconMat,
       hardPillarsMesh,
       hardPillarsOutlineMesh,
-      bgController: initialBgController,
+      bgController: null,
       lensingPipeline: null,
       bgContainerGroup,
       dirLight,
@@ -1014,10 +1546,55 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
       envMapTexture,
       cols,
       rows,
+      showPillars,
       centerX,
       centerZ,
+      prefs,
+      requestedTheme: theme,
+      preparedBoardTheme: theme,
+      committedTheme: null,
       disposed: false,
     };
+    threeRef.current = ctx;
+
+    const mountReqId = ++bgRequestIdRef.current;
+    let mountDisposed = false;
+
+    if (initialChunkCached) {
+      const initialBg = createArenaBackground(theme, cols, rows, {
+        graphicsPreset: prefs.preset,
+        shadowsEnabled: prefs.shadowsEnabled,
+        isMobile: prefs.isMobile,
+      });
+      commitThemePreviewSync(ctx, theme, initialBg);
+      setIsLoadingStage(false);
+    } else {
+      setIsLoadingStage(true);
+      createArenaBackgroundAsync(
+        theme,
+        cols,
+        rows,
+        {
+          graphicsPreset: prefs.preset,
+          shadowsEnabled: prefs.shadowsEnabled,
+          isMobile: prefs.isMobile,
+        },
+        () => mountDisposed || mountReqId !== bgRequestIdRef.current || ctx.disposed
+      )
+        .then((loadedBg) => {
+          if (mountDisposed || mountReqId !== bgRequestIdRef.current || ctx.disposed) {
+            loadedBg.dispose();
+            return;
+          }
+          commitThemePreviewSync(ctx, theme, loadedBg);
+          setIsLoadingStage(false);
+          renderLoopRef.current?.requestRender();
+        })
+        .catch((err) => {
+          console.warn('ArenaPreview3D initial background load failed:', err);
+          if (mountReqId === bgRequestIdRef.current) setIsLoadingStage(false);
+        });
+    }
 
     // Reframe helper exposed to controls
     const updateFraming = () => {
@@ -1033,6 +1610,7 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
       camera.fov = framing.fov;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(getUiViewerDpr(prefs, 1.25));
       renderer.setSize(w, h);
     };
     controlsRef.current.reframe = updateFraming;
@@ -1046,23 +1624,14 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
     const handleContextRestored = () => {
       console.info('MechaBombers: WebGL context restored in ArenaPreview3D.');
       updateFraming();
+      renderLoopRef.current?.requestRender();
     };
     canvas.addEventListener('webglcontextlost', handleContextLost, false);
     canvas.addEventListener('webglcontextrestored', handleContextRestored, false);
 
-    // 6. Animation loop
-    let animId: number;
-    const clock = new THREE.Clock();
-
-    const animate = () => {
+    // 6. Throttled & visibility-aware Animation loop
+    const renderFrame = (delta: number, time: number) => {
       if (!threeRef.current || threeRef.current.disposed) return;
-      const delta = Math.min(0.1, clock.getDelta());
-      const time = clock.getElapsedTime();
-
-      // Update background scenery animations
-      if (threeRef.current.bgController) {
-        threeRef.current.bgController.update(delta, time, null, threeRef.current.camera);
-      }
 
       const ctrl = controlsRef.current;
 
@@ -1084,8 +1653,18 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
 
       camera.position.set(camX, camY, camZ);
       camera.lookAt(centerX, 0.2, centerZ);
+      camera.updateMatrixWorld();
 
-      const bhLensing = threeRef.current.bgController?.blackHoleLensing;
+      // Update background scenery animations using up-to-date camera matrices
+      const sceneSynced =
+        threeRef.current.bgContainerGroup.visible && threeRef.current.arenaBoardGroup.visible;
+      if (sceneSynced && threeRef.current.bgController) {
+        threeRef.current.bgController.update(delta, time, null, threeRef.current.camera);
+      }
+
+      if (isRendererContextLost(renderer)) return;
+
+      const bhLensing = sceneSynced ? threeRef.current.bgController?.blackHoleLensing : undefined;
       if (bhLensing) {
         if (!threeRef.current.lensingPipeline) {
           threeRef.current.lensingPipeline = new BlackHoleLensingPipeline(
@@ -1097,13 +1676,29 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
             renderer.getPixelRatio()
           );
         }
-        threeRef.current.lensingPipeline.render(renderer, scene, camera, bhLensing, time);
+        try {
+          threeRef.current.lensingPipeline.render(renderer, scene, camera, bhLensing, time);
+        } catch {}
       } else {
-        renderer.render(scene, camera);
+        if (threeRef.current.lensingPipeline) {
+          threeRef.current.lensingPipeline.dispose();
+          threeRef.current.lensingPipeline = null;
+        }
+        try {
+          renderer.render(scene, camera);
+        } catch {}
       }
-      animId = requestAnimationFrame(animate);
     };
-    animate();
+
+    const renderLoop = startViewerRenderLoop({
+      element: container,
+      targetFps: resolveUiViewerTargetFps(30, prefs),
+      mode: interactive ? 'continuous' : 'on-demand',
+      screenGroup: interactive ? ['arena_select', 'dm_arena_select'] : undefined,
+      pauseOnModal: interactive,
+      onFrame: renderFrame,
+    });
+    renderLoopRef.current = renderLoop;
 
     // ResizeObserver
     const resizeObserver = new ResizeObserver(() => {
@@ -1118,14 +1713,19 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
       }
       camera.fov = framing.fov;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(getUiViewerDpr(prefs, 1.25));
       renderer.setSize(w, h);
       threeRef.current.lensingPipeline?.resize(w, h, renderer.getPixelRatio());
+      renderLoop.requestRender();
     });
     resizeObserver.observe(container);
 
     // Cleanup on component unmount
     return () => {
-      cancelAnimationFrame(animId);
+      mountDisposed = true;
+      bgRequestIdRef.current++;
+      renderLoop.stop();
+      renderLoopRef.current = null;
       if (threeRef.current) threeRef.current.disposed = true;
       resizeObserver.disconnect();
       canvas.removeEventListener('webglcontextlost', handleContextLost);
@@ -1138,6 +1738,7 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
       if (threeRef.current?.bgController) {
         threeRef.current.bgController.dispose();
       }
+      disposeClonedFloorTextures(groundMat);
       renderer.dispose();
       try {
         renderer.forceContextLoss();
@@ -1214,215 +1815,80 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
       }
       threeRef.current = null;
     };
-  }, [arenaSize]);
+  }, [effectiveCols, effectiveRows, showPillars]);
 
-  // 2. SMOOTH IN-PLACE THEME SWITCH (WITHOUT DESTROYING WEBGL RENDERER)
+  // 2. SYNCHRONIZED ATOMIC THEME SWITCH (ARENA BOARD + LIGHTING + 3D SCENERY TOGETHER)
   useEffect(() => {
     const t = threeRef.current;
     if (!t || t.disposed) return;
 
-    // 1. Update scene background
-    t.scene.background = new THREE.Color(BG_COLOR_MAP[theme] || 0x0f172a);
-
-    const isCyber = theme === 'cyberpunk';
-    const isMeadow = theme === 'meadow';
-    const isLava = theme === 'lava';
-    const isFactory = theme === 'factory';
-    const isDesert = theme === 'desert';
-    const isGraveyard = theme === 'haunted_graveyard';
-    const isToxic = theme === 'toxic_sewer';
-    const isCandy = theme === 'candy_park';
-    const isSpace = theme === 'space_station';
-    const isShadowTheme = isMeadow || isLava || isFactory || isDesert || isGraveyard || isToxic || isCandy;
-
-    // 2. Update floor texture & PBR maps
-    const newFloorMaps = getArenaFloorMaps(theme);
-    const newRepX = isMeadow || isLava || isFactory || isDesert || isCyber || isCandy ? t.cols / 2 : t.cols;
-    const newRepY = isMeadow || isLava || isFactory || isDesert || isCyber || isCandy ? t.rows / 2 : t.rows;
-    newFloorMaps.map.wrapS = THREE.RepeatWrapping;
-    newFloorMaps.map.wrapT = THREE.RepeatWrapping;
-    newFloorMaps.map.repeat.set(newRepX, newRepY);
-    newFloorMaps.normalMap.wrapS = THREE.RepeatWrapping;
-    newFloorMaps.normalMap.wrapT = THREE.RepeatWrapping;
-    newFloorMaps.normalMap.repeat.set(newRepX, newRepY);
-    newFloorMaps.roughnessMap.wrapS = THREE.RepeatWrapping;
-    newFloorMaps.roughnessMap.wrapT = THREE.RepeatWrapping;
-    newFloorMaps.roughnessMap.repeat.set(newRepX, newRepY);
-    if (newFloorMaps.emissiveMap) {
-      newFloorMaps.emissiveMap.wrapS = THREE.RepeatWrapping;
-      newFloorMaps.emissiveMap.wrapT = THREE.RepeatWrapping;
-      newFloorMaps.emissiveMap.repeat.set(newRepX, newRepY);
-    }
-    t.groundMesh.material.map = newFloorMaps.map;
-    t.groundMesh.material.normalMap = newFloorMaps.normalMap;
-    t.groundMesh.material.normalScale.set(
-      isMeadow || isCandy ? 0.42 : isLava || isFactory || isCyber || isToxic ? 0.72 : isDesert ? 0.68 : isGraveyard ? 0.62 : 0.55,
-      isMeadow || isCandy ? 0.42 : isLava || isFactory || isCyber || isToxic ? 0.72 : isDesert ? 0.68 : isGraveyard ? 0.62 : 0.55
-    );
-    t.groundMesh.material.roughnessMap = newFloorMaps.roughnessMap;
-    t.groundMesh.material.roughness = isMeadow ? 0.72 : isCandy ? 0.34 : isLava ? 0.46 : isFactory ? 0.42 : isToxic ? 0.36 : isCyber ? 0.34 : isDesert ? 0.58 : isGraveyard ? 0.66 : isSpace ? 0.56 : 0.52;
-    t.groundMesh.material.metalness = isToxic ? 0.54 : isLava ? 0.36 : isFactory ? 0.50 : isCyber ? 0.46 : isSpace ? 0.28 : isCandy ? 0.06 : 0.08;
-    t.groundMesh.material.envMapIntensity = isMeadow ? 0.18 : isCandy ? 0.42 : isLava ? 0.44 : isFactory ? 0.48 : isToxic ? 0.52 : isCyber ? 0.56 : isDesert ? 0.32 : isGraveyard ? 0.28 : isSpace ? 0.65 : 1.0;
-    t.groundMesh.material.emissiveMap = newFloorMaps.emissiveMap || null;
-    t.groundMesh.material.emissive.setHex(isLava ? 0xff5a0a : isToxic ? 0x22c55e : 0x000000);
-    t.groundMesh.material.emissiveIntensity = isLava ? 0.78 : isToxic ? 0.72 : 0;
-    t.groundMesh.material.needsUpdate = true;
-    t.groundMesh.receiveShadow = isShadowTheme;
-
-    // 3. Update stadium border & beacons / lava cauldrons / factory, desert, cyber, graveyard, toxic & candy corner caps
-    const newCurbMaps = getStadiumCurbMaps(theme);
-    t.stadiumBorderMat.map = newCurbMaps.map;
-    t.stadiumBorderMat.normalMap = newCurbMaps.normalMap;
-    t.stadiumBorderMat.normalScale.set(isDesert || isGraveyard || isToxic || isCandy ? 0.55 : 0.45, isDesert || isGraveyard || isToxic || isCandy ? 0.55 : 0.45);
-    t.stadiumBorderMat.roughnessMap = newCurbMaps.roughnessMap;
-    t.stadiumBorderMat.roughness = isMeadow ? 0.68 : isCandy ? 0.24 : isLava ? 0.40 : isFactory || isCyber || isToxic ? 0.32 : isDesert ? 0.50 : isGraveyard ? 0.54 : 0.45;
-    t.stadiumBorderMat.metalness =
-      isFactory || isCyber || isToxic
-        ? 0.66
-        : theme === 'space_station'
-        ? 0.45
-        : isLava
-        ? 0.44
-        : isDesert
-        ? 0.16
-        : isGraveyard
-        ? 0.14
-        : isCandy
-        ? 0.14
-        : isMeadow
-        ? 0.08
-        : 0.18;
-    t.stadiumBorderMat.envMapIntensity = isMeadow ? 0.22 : isCandy ? 0.52 : isLava ? 0.48 : isFactory || isCyber || isToxic ? 0.54 : isDesert ? 0.36 : isGraveyard ? 0.32 : 1.0;
-    t.stadiumBorderMat.emissiveMap = newCurbMaps.emissiveMap || null;
-    t.stadiumBorderMat.emissive.setHex(isLava ? 0xff7a18 : isFactory || isCyber ? 0x00e5ff : isGraveyard ? 0xffaa2b : isToxic ? 0x39ff5a : isCandy ? 0xfacc15 : 0x000000);
-    t.stadiumBorderMat.emissiveIntensity = isLava ? 2.15 : isFactory || isCyber ? 2.30 : isToxic ? 2.35 : isCandy ? 1.95 : isGraveyard ? 1.85 : 0;
-    t.stadiumBorderMat.needsUpdate = true;
-    for (const cm of t.curbMeshes) {
-      cm.castShadow = isShadowTheme;
-      cm.receiveShadow = isShadowTheme;
-    }
-    for (const pm of t.pylonShadowMeshes) {
-      pm.castShadow = isShadowTheme;
-      pm.receiveShadow = isShadowTheme;
-    }
-    for (const sg of t.standardPylonGroups) {
-      sg.visible = !isLava && !isFactory && !isDesert && !isCyber && !isGraveyard && !isToxic && !isCandy;
-    }
-    for (const lg of t.lavaCauldronGroups) {
-      lg.visible = isLava;
-    }
-    for (const fg of t.factoryCornerCapGroups) {
-      fg.visible = isFactory;
-    }
-    for (const dg of t.desertBrazierCapGroups) {
-      dg.visible = isDesert;
-    }
-    for (const cg of t.cyberCornerCapGroups) {
-      cg.visible = isCyber;
-    }
-    for (const gg of t.graveyardCornerGroups) {
-      gg.visible = isGraveyard;
-    }
-    for (const tg of t.toxicCornerGroups) {
-      tg.visible = isToxic;
-    }
-    for (const kag of t.candyCornerGroups) {
-      kag.visible = isCandy;
-    }
-    t.beaconMat.color.setHex(BEACON_COLOR_MAP[theme] || 0xfacc15);
-    t.beaconMat.needsUpdate = true;
-
-    // 4. Update hard pillars material & shadows
-    const pillarMats = getSharedPillarMaterials(theme);
-    t.hardPillarsMesh.material = pillarMats.mat;
-    t.hardPillarsMesh.castShadow = isShadowTheme;
-    t.hardPillarsMesh.receiveShadow = isShadowTheme;
-    t.hardPillarsOutlineMesh.visible = theme !== 'ice_castle' && !isGraveyard && !isCandy;
-
-    // 5. Update thematic lighting, exposure, and shadows
-    const tLight = THEME_LIGHTING[theme] || THEME_LIGHTING.meadow;
-    t.renderer.toneMappingExposure = isMeadow ? 0.96 : isCandy ? 0.94 : isLava ? 1.08 : isFactory ? 1.04 : isToxic ? 1.06 : isDesert ? 1.02 : isGraveyard ? 0.98 : isSpace ? 1.12 : 1.18;
-    t.renderer.shadowMap.enabled = isShadowTheme;
-
-    if (isCyber) {
-      t.dirLight.intensity = 0;
-      t.dirLight.castShadow = false;
-      t.dirLight.visible = false;
-      t.hemiLight.color.setHex(0x38bdf8);
-      t.hemiLight.groundColor.setHex(0x4c0519);
-      t.hemiLight.intensity = 0.22;
-      t.hemiLight.visible = true;
-      t.rimLight.intensity = 0;
-      t.rimLight.visible = false;
-      t.ambientLight.intensity = 0;
-      t.ambientLight.visible = false;
-      t.arenaSpotLight.intensity = 15.5;
-      t.arenaSpotLight.visible = true;
-      t.arenaFillSpotLight.intensity = 6.5;
-      t.arenaFillSpotLight.visible = true;
-      t.scene.environment = t.envMapTexture;
-      t.scene.environmentIntensity = 0.24;
-    } else {
-      t.dirLight.color.setHex(tLight.sun);
-      t.dirLight.intensity = tLight.sunInt;
-      t.dirLight.position.set(
-        isMeadow || isDesert || isCandy ? t.centerX + 14 : t.centerX + 12,
-        isShadowTheme ? 34 : 42,
-        isMeadow || isCandy ? t.centerZ + 16 : isLava || isFactory || isDesert ? t.centerZ + 14 : t.centerZ + 22
-      );
-      const shadowBound = isDesert || isGraveyard || isCandy ? 35 : 26;
-      t.dirLight.shadow.camera.far = isDesert || isGraveyard || isCandy ? 115 : 95;
-      t.dirLight.shadow.camera.left = -shadowBound;
-      t.dirLight.shadow.camera.right = shadowBound;
-      t.dirLight.shadow.camera.top = shadowBound;
-      t.dirLight.shadow.camera.bottom = -shadowBound;
-      t.dirLight.shadow.camera.updateProjectionMatrix();
-      t.dirLight.castShadow = isShadowTheme;
-      t.dirLight.visible = true;
-
-      t.hemiLight.color.setHex(tLight.sky);
-      t.hemiLight.groundColor.setHex(tLight.ground);
-      t.hemiLight.intensity = isMeadow ? 0.58 : isCandy ? 0.56 : isLava ? 0.52 : isFactory || isGraveyard ? 0.56 : isToxic ? 0.54 : isDesert ? 0.58 : isSpace ? 0.58 : 0.72;
-      t.hemiLight.visible = true;
-
-      t.rimLight.color.setHex(tLight.rim);
-      t.rimLight.intensity = isMeadow ? 0.40 : isCandy ? 0.58 : isLava ? 1.35 : isFactory ? 1.28 : isToxic ? 1.18 : isDesert ? 0.92 : isGraveyard ? 0.72 : isSpace ? 0.96 : 0.82;
-      t.rimLight.position.set(
-        isLava || isFactory || isDesert ? t.centerX - 18 : t.centerX - 16,
-        isLava || isFactory || isDesert ? 22 : 28,
-        isLava || isFactory || isDesert ? t.centerZ - 20 : t.centerZ - 16
-      );
-      t.rimLight.visible = true;
-
-      t.ambientLight.color.setHex(
-        isMeadow ? 0x1b4d14 : isCandy ? 0x591c42 : isLava ? 0x1b1626 : isFactory ? 0x0d1b2e : isDesert ? 0x5c3610 : isGraveyard ? 0x0f1a24 : isToxic ? 0x0a1c10 : isSpace ? 0x1e1b4b : 0xffffff
-      );
-      t.ambientLight.intensity = isMeadow ? 0.14 : isCandy ? 0.22 : isLava ? 0.24 : isFactory ? 0.26 : isDesert ? 0.24 : isGraveyard ? 0.28 : isToxic ? 0.24 : isSpace ? 0.36 : 0.45;
-      t.ambientLight.visible = true;
-
-      t.arenaSpotLight.intensity = 0;
-      t.arenaSpotLight.visible = false;
-      t.arenaFillSpotLight.intensity = 0;
-      t.arenaFillSpotLight.visible = false;
-
-      t.scene.environment = t.envMapTexture;
-      t.scene.environmentIntensity = isMeadow ? 0.24 : isCandy ? 0.38 : isLava ? 0.38 : isFactory ? 0.48 : isToxic ? 0.44 : isDesert ? 0.32 : isGraveyard ? 0.30 : isSpace ? 0.62 : 1.0;
+    // Skip redundant initial post-mount execution (mount effect already owns initial theme request)
+    if (t.requestedTheme === theme && (t.committedTheme === theme || t.committedTheme === null)) {
+      return;
     }
 
-    // 6. Swap surrounding 3D background scenery
-    if (t.bgController) {
-      t.bgContainerGroup.remove(t.bgController.group);
-      t.bgController.dispose();
-    }
-    const nextBg = createArenaBackground(theme, t.cols, t.rows);
-    t.bgController = nextBg;
-    t.bgContainerGroup.add(nextBg.group);
-    if (isShadowTheme) {
-      t.renderer.shadowMap.needsUpdate = true;
+    t.requestedTheme = theme;
+    const switchReqId = ++bgRequestIdRef.current;
+
+    // Fast path: user switched away before async finished and came straight back to already-committed theme
+    if (
+      t.committedTheme === theme &&
+      t.bgController &&
+      t.arenaBoardGroup.visible &&
+      t.bgContainerGroup.visible
+    ) {
+      setIsLoadingStage(false);
+      controlsRef.current.reframe();
+      renderLoopRef.current?.requestRender();
+      return;
     }
 
-    // 7. Reframe camera
-    controlsRef.current.reframe();
+    // Synchronous atomic path when chunk is already cached (zero loading flash or mixed frames)
+    if (isArenaBackgroundLoaded(theme)) {
+      const nextBg = createArenaBackground(theme, t.cols, t.rows, {
+        graphicsPreset: t.prefs.preset,
+        shadowsEnabled: t.prefs.shadowsEnabled,
+        isMobile: t.prefs.isMobile,
+      });
+      commitThemePreviewSync(t, theme, nextBg);
+      setIsLoadingStage(false);
+      controlsRef.current.reframe();
+      renderLoopRef.current?.requestRender();
+      return;
+    }
+
+    // Asynchronous atomic path: keep currently committed arena + scenery 100% intact until new chunk resolves
+    setIsLoadingStage(true);
+    let switchCancelled = false;
+    createArenaBackgroundAsync(
+      theme,
+      t.cols,
+      t.rows,
+      {
+        graphicsPreset: t.prefs.preset,
+        shadowsEnabled: t.prefs.shadowsEnabled,
+        isMobile: t.prefs.isMobile,
+      },
+      () => switchCancelled || switchReqId !== bgRequestIdRef.current || t.disposed
+    )
+      .then((nextBg) => {
+        if (switchCancelled || switchReqId !== bgRequestIdRef.current || t.disposed) {
+          nextBg.dispose();
+          return;
+        }
+        commitThemePreviewSync(t, theme, nextBg);
+        setIsLoadingStage(false);
+        controlsRef.current.reframe();
+        renderLoopRef.current?.requestRender();
+      })
+      .catch((err) => {
+        console.warn('ArenaPreview3D background switch failed:', err);
+        if (switchReqId === bgRequestIdRef.current) setIsLoadingStage(false);
+      });
+
+    return () => {
+      switchCancelled = true;
+    };
   }, [theme]);
 
   // Pointer / Touch drag controls to inspect scenario in 3D
@@ -1504,11 +1970,14 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
     >
       {/* Interactive Controls Overlay in Top-Left */}
       {interactive && showOverlayControls && (
-        <div className="absolute top-3 left-3 sm:top-4 sm:left-4 z-20 flex items-center gap-1.5 p-1.5 rounded-2xl bg-white/95 border-2 border-[#0F2B5B] shadow-[0_4px_12px_rgba(10,29,59,0.25)]">
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="absolute top-3 left-3 sm:top-4 sm:left-4 z-20 flex items-center gap-1.5 p-1.5 rounded-2xl bg-white/95 border-2 border-[#0F2B5B] shadow-[0_4px_12px_rgba(10,29,59,0.25)]"
+        >
           <button
             type="button"
             onClick={handleResetFraming}
-            title="Ajustar cenário inteiro na tela (Resetar visão)"
+            title={language === 'pt' ? 'Ajustar cenário inteiro na tela (Resetar visão)' : 'Fit whole arena (Reset view)'}
             className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-b from-[#F4F8FF] to-[#E1ECFF] hover:from-[#FEF08A] hover:to-[#FACC15] text-[#0A1D3B] border border-[#93C5FD] flex items-center justify-center transition-all cursor-pointer"
           >
             <Maximize2 className="w-4 h-4 stroke-[2.4]" />
@@ -1517,7 +1986,7 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
           <button
             type="button"
             onClick={(e) => handleZoom(0.82, e)}
-            title="Aproximar (Zoom In)"
+            title={language === 'pt' ? 'Aproximar (Zoom In)' : 'Zoom In'}
             className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-b from-[#F4F8FF] to-[#E1ECFF] hover:from-[#FEF08A] hover:to-[#FACC15] text-[#0A1D3B] border border-[#93C5FD] flex items-center justify-center transition-all cursor-pointer"
           >
             <ZoomIn className="w-4 h-4 stroke-[2.4]" />
@@ -1526,7 +1995,7 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
           <button
             type="button"
             onClick={(e) => handleZoom(1.22, e)}
-            title="Afastar (Zoom Out)"
+            title={language === 'pt' ? 'Afastar (Zoom Out)' : 'Zoom Out'}
             className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-b from-[#F4F8FF] to-[#E1ECFF] hover:from-[#FEF08A] hover:to-[#FACC15] text-[#0A1D3B] border border-[#93C5FD] flex items-center justify-center transition-all cursor-pointer"
           >
             <ZoomOut className="w-4 h-4 stroke-[2.4]" />
@@ -1535,7 +2004,7 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
           <button
             type="button"
             onClick={toggleAutoRotate}
-            title="Girar 360° cenário"
+            title={language === 'pt' ? 'Girar 360° cenário' : 'Toggle 360° orbit'}
             className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition-all cursor-pointer ${
               autoRotateState
                 ? 'bg-gradient-to-b from-[#FFEC5C] to-[#F59E0B] text-[#0A1D3B] border-[#0F2B5B]'
@@ -1544,6 +2013,13 @@ export const ArenaPreview3D: React.FC<ArenaPreview3DProps> = ({
           >
             <RotateCw className={`w-4 h-4 stroke-[2.4] ${autoRotateState ? 'animate-spin' : ''}`} />
           </button>
+        </div>
+      )}
+
+      {interactive && isLoadingStage && (
+        <div className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-20 px-3 py-1.5 rounded-xl bg-[#07132c]/90 border border-[#38bdf8]/75 text-[#e0f2fe] font-ui font-bold text-[11px] flex items-center gap-2 pointer-events-none shadow-[0_4px_12px_rgba(2,6,23,0.45)]">
+          <RotateCw className="w-3.5 h-3.5 text-[#38bdf8] animate-spin shrink-0" />
+          <span>{language === 'pt' ? 'Carregando cenário...' : 'Loading stage...'}</span>
         </div>
       )}
     </div>

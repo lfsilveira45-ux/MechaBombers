@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { ArenaBackgroundController } from './types';
+import type { ArenaBackgroundController, BackgroundBuildOptions } from './types';
 import type { OccluderBox } from '../occlusionCuller';
 import { mergeStaticGroupMeshes } from '../outlineUtils';
+import { createTexture, createLinearDataTexture } from './backgroundTextureUtils';
 
-const glacialTexCache = new Map<string, THREE.CanvasTexture>();
 let cachedConiferGeoms: {
   trunk: THREE.BufferGeometry;
   mound: THREE.BufferGeometry;
@@ -14,8 +14,8 @@ let cachedConiferGeoms: {
 
 function getCachedConiferGeoms() {
   if (!cachedConiferGeoms) {
-    const trunk = new THREE.CylinderGeometry(0.16, 0.36, 1.5, 9);
-    const mound = new THREE.SphereGeometry(0.65, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.48);
+    const trunk = new THREE.CylinderGeometry(0.16, 0.36, 1.5, 7);
+    const mound = new THREE.SphereGeometry(0.65, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.48);
     mound.scale(1.0, 0.38, 1.0);
     const tiersFoliage = [
       buildFlutedConiferTierGeom(1.56, 1.80, 10, false),
@@ -88,21 +88,11 @@ function getCachedTex(
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   key: string,
   srgb = true
-): THREE.CanvasTexture {
-  const existing = glacialTexCache.get(key);
-  if (existing) return existing;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  draw(ctx, w, h);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.needsUpdate = true;
-  glacialTexCache.set(key, tex);
-  return tex;
+): THREE.Texture {
+  const scopedKey = `glacial_${key}`;
+  return srgb
+    ? createTexture(w, h, draw, scopedKey)
+    : createLinearDataTexture(w, h, draw, scopedKey);
 }
 
 function drawSnowflakeCrest(
@@ -169,8 +159,8 @@ function buildFlutedConiferTierGeom(
   lobes = 10,
   isSnowBlanket = false
 ): THREE.BufferGeometry {
-  const radialSegs = lobes * 3;
-  const heightSegs = 6;
+  const radialSegs = lobes * 2;
+  const heightSegs = 3;
   const raw = new THREE.ConeGeometry(bottomRadius, height, radialSegs, heightSegs, isSnowBlanket);
   const pos = raw.attributes.position as THREE.BufferAttribute;
   const halfH = height * 0.5;
@@ -263,12 +253,13 @@ function createRiverRibbonGeom(
 function buildRealisticAlpineRangeGeom(
   centerX: number,
   northEdge: number,
-  centerZ: number
+  centerZ: number,
+  isLowQuality = false
 ): THREE.BufferGeometry {
   const spanX = 230;
   const spanZ = 62;
-  const segX = 180;
-  const segZ = 48;
+  const segX = isLowQuality ? 112 : 148;
+  const segZ = isLowQuality ? 30 : 40;
   const geom = new THREE.PlaneGeometry(spanX, spanZ, segX, segZ);
   geom.rotateX(-Math.PI / 2);
 
@@ -361,12 +352,16 @@ export function createGlacialBackground(
   cols: number,
   rows: number,
   centerX: number,
-  centerZ: number
+  centerZ: number,
+  options?: BackgroundBuildOptions
 ): ArenaBackgroundController {
+  const shadowsEnabled = options?.shadowsEnabled ?? true;
+  const isLowQuality = options?.graphicsPreset === 'performance' || Boolean(options?.isMobile);
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
   const occluders: OccluderBox[] = [];
   const animatedExclude = new Set<THREE.Object3D>();
+  const glacialBanners: Array<{ mesh: THREE.Mesh; phase: number }> = [];
 
   const westEdge = -1.35;
   const eastEdge = cols + 0.35;
@@ -826,7 +821,8 @@ export function createGlacialBackground(
   // ============================================================================
   const groundW = cols + 100;
   const groundH = rows + 100;
-  const terrainGeom = new THREE.PlaneGeometry(groundW, groundH, 144, 144);
+  const terrainSegs = isLowQuality ? 96 : 120;
+  const terrainGeom = new THREE.PlaneGeometry(groundW, groundH, terrainSegs, terrainSegs);
   terrainGeom.rotateX(-Math.PI / 2);
   geometries.push(terrainGeom);
 
@@ -1069,9 +1065,12 @@ export function createGlacialBackground(
     }
 
     const bGeom = new THREE.PlaneGeometry(1.55, 3.15);
+    bGeom.translate(0, -1.575, 0);
     geometries.push(bGeom);
     const banner = new THREE.Mesh(bGeom, bannerMat);
-    banner.position.set(px, 5.32, -2.25);
+    banner.position.set(px, 6.895, -2.25);
+    animatedExclude.add(banner);
+    glacialBanners.push({ mesh: banner, phase: px * 0.45 });
     citadelGroup.add(banner);
   }
 
@@ -1387,9 +1386,12 @@ export function createGlacialBackground(
       }
 
       const banG = new THREE.PlaneGeometry(0.88, 1.82);
+      banG.translate(0, -0.91, 0);
       geometries.push(banG);
       const ban = new THREE.Mesh(banG, bannerMat);
-      ban.position.set(side * 1.58, 2.10, 0.74);
+      ban.position.set(side * 1.58, 3.01, 0.74);
+      animatedExclude.add(ban);
+      glacialBanners.push({ mesh: ban, phase: side * 1.1 + ax * 0.25 + az * 0.17 });
       archGroup.add(ban);
     }
 
@@ -1752,7 +1754,7 @@ export function createGlacialBackground(
     const pineGeoms = getCachedConiferGeoms();
     const shadowTrees: Array<{ x: number; z: number; scale: number; rotY: number }> = [];
     const farTrees: Array<{ x: number; z: number; scale: number; rotY: number }> = [];
-    const shadowFrustumMargin = 37.5; // DirLight shadowBound is 34 for ice_castle
+    const shadowFrustumMargin = Math.max(12.5, Math.max(cols, rows) * 0.5 + 5.5);
     for (let i = 0; i < treeCount; i++) {
       const tp = treePositions[i];
       if (Math.abs(tp.x - centerX) <= shadowFrustumMargin && Math.abs(tp.z - centerZ) <= shadowFrustumMargin) {
@@ -1817,8 +1819,8 @@ export function createGlacialBackground(
       }
 
       for (const inst of [trunkInst, moundInst, f1Inst, s1Inst, f2Inst, s2Inst, f3Inst, s3Inst, f4Inst, s4Inst]) {
-        inst.castShadow = castShadow;
-        inst.receiveShadow = true;
+        inst.castShadow = castShadow && shadowsEnabled;
+        inst.receiveShadow = shadowsEnabled;
         inst.instanceMatrix.needsUpdate = true;
         inst.matrixAutoUpdate = false;
         inst.updateMatrix();
@@ -1827,7 +1829,7 @@ export function createGlacialBackground(
       }
     };
 
-    populateConiferBatch(shadowTrees, true);
+    populateConiferBatch(shadowTrees, shadowsEnabled);
     populateConiferBatch(farTrees, false);
   }
 
@@ -1852,8 +1854,8 @@ export function createGlacialBackground(
     shrubSnowInst.setMatrixAt(i, sDummy.matrix);
   }
   for (const inst of [shrubInst, shrubSnowInst]) {
-    inst.castShadow = true;
-    inst.receiveShadow = true;
+    inst.castShadow = shadowsEnabled;
+    inst.receiveShadow = shadowsEnabled;
     inst.instanceMatrix.needsUpdate = true;
     inst.matrixAutoUpdate = false;
     inst.updateMatrix();
@@ -1864,7 +1866,7 @@ export function createGlacialBackground(
   // ============================================================================
   // 10. REALISTIC SCULPTED ALPINE MOUNTAIN RANGE & AURORA TWILIGHT SKY
   // ============================================================================
-  const mountainGeom = buildRealisticAlpineRangeGeom(centerX, northEdge, centerZ);
+  const mountainGeom = buildRealisticAlpineRangeGeom(centerX, northEdge, centerZ, isLowQuality);
   geometries.push(mountainGeom);
 
   const mountainMat = new THREE.MeshStandardMaterial({
@@ -1931,9 +1933,9 @@ export function createGlacialBackground(
   // ============================================================================
   // 11. GENTLE ANIMATED SNOWFALL PARTICLES
   // ============================================================================
-  const flakeCount = 220;
+  const flakeCount = isLowQuality ? 145 : 220;
   const flakePositions = new Float32Array(flakeCount * 3);
-  const flakeSpeeds = new Float32Array(flakeCount);
+  const flakeDataAttr = new Float32Array(flakeCount * 2);
   const flakeSeed = makeRng(9931);
   const spanX = cols + 26;
   const spanZ = rows + 24;
@@ -1942,12 +1944,13 @@ export function createGlacialBackground(
     flakePositions[i * 3] = centerX + (flakeSeed() - 0.5) * spanX;
     flakePositions[i * 3 + 1] = 0.5 + flakeSeed() * 14.5;
     flakePositions[i * 3 + 2] = centerZ + (flakeSeed() - 0.5) * spanZ;
-    flakeSpeeds[i] = 1.15 + flakeSeed() * 1.1;
+    flakeDataAttr[i * 2] = 1.15 + flakeSeed() * 1.1;
+    flakeDataAttr[i * 2 + 1] = i;
   }
 
   const snowPartGeom = new THREE.BufferGeometry();
-  const snowPartAttr = new THREE.BufferAttribute(flakePositions, 3);
-  snowPartGeom.setAttribute('position', snowPartAttr);
+  snowPartGeom.setAttribute('position', new THREE.BufferAttribute(flakePositions, 3));
+  snowPartGeom.setAttribute('aFlakeData', new THREE.BufferAttribute(flakeDataAttr, 2));
   geometries.push(snowPartGeom);
 
   const snowFlakeDotTex = getCachedTex(64, 64, (ctx, w, h) => {
@@ -1959,21 +1962,55 @@ export function createGlacialBackground(
     ctx.fillRect(0, 0, w, h);
   }, 'glacial_snow_particle_dot_v4');
 
+  const glacialTimeUniform = { value: 0 };
   const snowPartMat = new THREE.PointsMaterial({
     map: snowFlakeDotTex,
-    size: 0.24,
+    size: isLowQuality ? 0.27 : 0.24,
     transparent: true,
     opacity: 0.82,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
+  snowPartMat.customProgramCacheKey = () => 'glacial_snow_pts_v1';
+  snowPartMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = glacialTimeUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        attribute vec2 aFlakeData;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        transformed.y = 0.2 + mod(position.y - 0.2 - uTime * aFlakeData.x, 14.3);
+        transformed.x += (-cos(uTime * 0.7 + aFlakeData.y) + cos(aFlakeData.y)) * 0.5;`
+      );
+  };
   materials.push(snowPartMat);
 
   const snowPoints = new THREE.Points(snowPartGeom, snowPartMat);
   snowPoints.frustumCulled = false;
   group.add(snowPoints);
 
+  if (!shadowsEnabled) {
+    group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh || (obj as THREE.InstancedMesh).isInstancedMesh) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      }
+    });
+  }
+
   mergeStaticGroupMeshes(group, animatedExclude, geometries);
+  group.updateMatrixWorld(true);
+  group.traverse((obj) => {
+    if (obj !== group && !animatedExclude.has(obj)) {
+      obj.matrixAutoUpdate = false;
+      obj.updateMatrix();
+    }
+  });
 
   return {
     group,
@@ -1993,19 +2030,20 @@ export function createGlacialBackground(
         }
       }
 
-      for (let i = 0; i < flakeCount; i++) {
-        const idx = i * 3;
-        flakePositions[idx] += Math.sin(time * 0.7 + i) * dt * 0.35;
-        flakePositions[idx + 1] -= flakeSpeeds[i] * dt;
-        if (flakePositions[idx + 1] < 0.2) {
-          flakePositions[idx + 1] = 14.5;
-        }
+      for (let i = 0; i < glacialBanners.length; i++) {
+        const gb = glacialBanners[i];
+        gb.mesh.rotation.x = 0.04 + Math.sin(time * 2.1 + gb.phase) * 0.065;
+        gb.mesh.rotation.z = Math.cos(time * 1.45 + gb.phase) * 0.03;
       }
-      snowPartAttr.needsUpdate = true;
+
+      glacialTimeUniform.value = time;
     },
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
+      for (let i = 0; i < braziers.length; i++) {
+        braziers[i].light?.dispose();
+      }
     },
   };
 }

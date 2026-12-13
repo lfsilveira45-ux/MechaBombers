@@ -5,12 +5,20 @@
 
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CharacterId } from '../game/types';
 import { CHARACTERS } from '../game/constants';
 import { createBombermanMesh, setRobotVisorExpression } from '../graphics/models';
 import { disposeObjectSafely } from '../graphics/outlineUtils';
 import { VisorExpression } from '../graphics/textureGenerator';
+import { createStylizedMaterial, updateStylizedLightingContext } from '../graphics/stylizedLighting';
+import {
+  getUiViewerDpr,
+  isRendererContextLost,
+  readViewerGraphicsPrefs,
+  resolveUiViewerTargetFps,
+  shouldUseUiViewerAntialias,
+  startViewerRenderLoop,
+} from '../graphics/uiViewerUtils';
 
 interface Character3DViewProps {
   characterId: CharacterId;
@@ -30,6 +38,8 @@ export const Character3DView: React.FC<Character3DViewProps> = ({
   expression,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const expressionRef = useRef<VisorExpression | undefined>(expression);
+  expressionRef.current = expression;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -37,6 +47,7 @@ export const Character3DView: React.FC<Character3DViewProps> = ({
 
     const width = container.clientWidth || 240;
     const height = container.clientHeight || 240;
+    const prefs = readViewerGraphicsPrefs();
 
     // 1. Scene
     const scene = new THREE.Scene();
@@ -49,22 +60,19 @@ export const Character3DView: React.FC<Character3DViewProps> = ({
     // 3. High-Definition Renderer with ACESFilmic Tone Mapping and SRGB Color Space
     const renderer = new THREE.WebGLRenderer({
       alpha: true,
-      antialias: true,
+      stencil: false,
+      antialias: shouldUseUiViewerAntialias(prefs),
       powerPreference: 'high-performance',
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.0));
+    renderer.setPixelRatio(getUiViewerDpr(prefs, 1.25));
     renderer.shadowMap.enabled = false;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.35;
 
-    // Environment reflections
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
-    pmremGenerator.dispose();
+    scene.environment = null;
 
     container.appendChild(renderer.domElement);
 
@@ -88,11 +96,9 @@ export const Character3DView: React.FC<Character3DViewProps> = ({
     fillLight.position.set(0, 1.4, 4.2);
     scene.add(fillLight);
 
-    // Reflective ground disc pedestal
-    const pedestalMat = new THREE.MeshStandardMaterial({
+    // Ground disc pedestal
+    const pedestalMat = createStylizedMaterial('metal', {
       color: 0x0f172a,
-      metalness: 0.85,
-      roughness: 0.18,
     });
     const pedestal = new THREE.Mesh(
       new THREE.CylinderGeometry(0.88, 0.98, 0.08, 36),
@@ -163,13 +169,9 @@ export const Character3DView: React.FC<Character3DViewProps> = ({
     const cachedLeftLeg = characterMesh.getObjectByName('leftLeg');
     const cachedRightLeg = characterMesh.getObjectByName('rightLeg');
 
+    const viewTarget = new THREE.Vector3(0, 0.65, 0);
     // 7. Render Loop
-    let animId: number;
-    let clock = new THREE.Clock();
-
-    const animate = () => {
-      const elapsed = clock.getElapsedTime();
-
+    const renderFrame = (_dt: number, elapsed: number) => {
       // Characters must NOT rotate, they must strictly face front towards the player
       characterMesh.rotation.y = 0;
 
@@ -203,30 +205,21 @@ export const Character3DView: React.FC<Character3DViewProps> = ({
       if (cachedRightLeg) cachedRightLeg.rotation.x = 0;
 
       // 6. Dynamic facial expression with natural periodic blinking in idle
-      const targetExpr: VisorExpression = expression
-        ? expression
+      const curExpr = expressionRef.current;
+      const targetExpr: VisorExpression = curExpr
+        ? curExpr
         : (elapsed % 3.8 < 0.16)
         ? 'blink'
         : 'idle';
       setRobotVisorExpression(characterMesh, targetExpr);
 
-      try {
-        const gl = renderer.getContext();
-        if (gl && !gl.isContextLost()) {
+      if (!isRendererContextLost(renderer)) {
+        try {
+          updateStylizedLightingContext('studio', camera, keyLight.position, viewTarget);
           renderer.render(scene, camera);
-        }
-      } catch {
-        // Safe catch on WebGL busy or lost
+        } catch {}
       }
-      animId = requestAnimationFrame(animate);
     };
-
-    const handleContextLost = (e: Event) => {
-      e.preventDefault();
-    };
-
-    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
-    animate();
 
     // Resize observer
     const handleResize = () => {
@@ -235,25 +228,46 @@ export const Character3DView: React.FC<Character3DViewProps> = ({
       const h = Math.max(container.clientHeight || 240, 60);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(getUiViewerDpr(prefs, 1.25));
       renderer.setSize(w, h);
     };
+
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+    };
+    const handleContextRestored = () => {
+      handleResize();
+    };
+
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored, false);
 
     const resizeObserver = new ResizeObserver(handleResize);
     resizeObserver.observe(container);
 
+    const renderLoop = startViewerRenderLoop({
+      element: container,
+      targetFps: resolveUiViewerTargetFps(interactive ? 45 : 30, prefs),
+      pauseOnModal: true,
+      onFrame: renderFrame,
+    });
+
     // Cleanup
     return () => {
-      cancelAnimationFrame(animId);
+      renderLoop.stop();
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
       if (interactive) {
         container.removeEventListener('pointerdown', handlePointerDown);
         window.removeEventListener('pointermove', handlePointerMove);
         window.removeEventListener('pointerup', handlePointerUp);
       }
       disposeObjectSafely(scene);
-      envTex.dispose();
       renderer.dispose();
+      try {
+        renderer.forceContextLoss();
+      } catch {}
       if (container.contains(renderer.domElement)) {
         container.removeChild(renderer.domElement);
       }

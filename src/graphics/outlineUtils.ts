@@ -42,9 +42,13 @@ export function attachInvertedHullOutline(
 
   object.traverse((child) => {
     if (child instanceof THREE.Mesh && !child.userData.isOutline) {
+      if (child.userData?.noOutline) {
+        return;
+      }
       const name = (child.name || '').toLowerCase();
       // Skip screen textures, visor OLEDs, glowing auras, energy rays, and billboards
       if (
+        name.includes('nooutline') ||
         name.includes('screen') ||
         name.includes('visor') ||
         name.includes('aura') ||
@@ -201,20 +205,26 @@ export function mergeStaticGroupMeshes(
       return;
     }
 
-    // Check if any geometry in this chunk uses UV or vertex Color attributes so all match cleanly
+    // Check if any geometry in this chunk uses UV or vertex Color attributes, or is indexed
     let needUv = false;
     let needColor = false;
+    let anyIndexed = false;
     for (let i = 0; i < items.length; i++) {
-      if (items[i].mesh.geometry.attributes.uv) needUv = true;
-      if (items[i].mesh.geometry.attributes.color) needColor = true;
-      if (needUv && needColor) break;
+      const sg = items[i].mesh.geometry;
+      if (!sg.attributes.position) continue;
+      if (sg.attributes.uv) needUv = true;
+      if (sg.attributes.color) needColor = true;
+      if (sg.index) anyIndexed = true;
     }
 
     const prepped: THREE.BufferGeometry[] = [];
     for (let i = 0; i < items.length; i++) {
       const { mesh, relMatrix } = items[i];
       const src = mesh.geometry;
-      const g = src.index ? src.toNonIndexed() : src.clone();
+      if (!src.attributes.position) continue;
+
+      const g = src.clone();
+      g.clearGroups();
 
       // Strip extraneous attributes so BufferGeometryUtils.mergeGeometries never mismatches
       for (const attrName of Object.keys(g.attributes)) {
@@ -237,24 +247,48 @@ export function mergeStaticGroupMeshes(
         g.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
       }
 
+      // If this chunk uses indexed geometry, assign sequential indices to any non-indexed piece
+      // instead of calling toNonIndexed() on indexed pieces (preserves 3x-5x vertex/index savings).
+      if (anyIndexed && !g.index) {
+        const count = g.attributes.position.count;
+        const seq = count <= 65535 ? new Uint16Array(count) : new Uint32Array(count);
+        for (let v = 0; v < count; v++) {
+          seq[v] = v;
+        }
+        g.setIndex(new THREE.BufferAttribute(seq, 1));
+      }
+
       g.applyMatrix4(relMatrix);
 
       // Preserve triangle winding if transform had negative determinant (mirrored scale)
       if (relMatrix.determinant() < 0) {
-        const posAttr = g.attributes.position as THREE.BufferAttribute;
-        const normAttr = g.attributes.normal as THREE.BufferAttribute | undefined;
-        const uvAttr = g.attributes.uv as THREE.BufferAttribute | undefined;
-        const colorAttr = g.attributes.color as THREE.BufferAttribute | undefined;
-        for (let v = 0; v + 2 < posAttr.count; v += 3) {
-          swapTriangleVertex(posAttr, v + 1, v + 2);
-          if (normAttr) swapTriangleVertex(normAttr, v + 1, v + 2);
-          if (uvAttr) swapTriangleVertex(uvAttr, v + 1, v + 2);
-          if (colorAttr) swapTriangleVertex(colorAttr, v + 1, v + 2);
+        const idxAttr = g.index;
+        if (idxAttr) {
+          for (let v = 0; v + 2 < idxAttr.count; v += 3) {
+            const b = idxAttr.getX(v + 1);
+            const c = idxAttr.getX(v + 2);
+            idxAttr.setX(v + 1, c);
+            idxAttr.setX(v + 2, b);
+          }
+          idxAttr.needsUpdate = true;
+        } else {
+          const posAttr = g.attributes.position as THREE.BufferAttribute;
+          const normAttr = g.attributes.normal as THREE.BufferAttribute | undefined;
+          const uvAttr = g.attributes.uv as THREE.BufferAttribute | undefined;
+          const colorAttr = g.attributes.color as THREE.BufferAttribute | undefined;
+          for (let v = 0; v + 2 < posAttr.count; v += 3) {
+            swapTriangleVertex(posAttr, v + 1, v + 2);
+            if (normAttr) swapTriangleVertex(normAttr, v + 1, v + 2);
+            if (uvAttr) swapTriangleVertex(uvAttr, v + 1, v + 2);
+            if (colorAttr) swapTriangleVertex(colorAttr, v + 1, v + 2);
+          }
         }
       }
 
       prepped.push(g);
     }
+
+    if (prepped.length === 0) return;
 
     const merged = BufferGeometryUtils.mergeGeometries(prepped, false);
     for (let i = 0; i < prepped.length; i++) {

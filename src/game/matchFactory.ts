@@ -1,5 +1,5 @@
 import { CharacterId, GameSettings, InputDevice, PlayerStats } from './types';
-import { GameState, initializeGrid, initializeTestRoomGrid, initializePlayers } from './logic';
+import { GameState, initializeGrid, initializeTestRoomGrid, initializePlayers, rebuildItemRegistry } from './logic';
 
 export interface PlayerSlotConfig {
   id: number;
@@ -116,7 +116,7 @@ export function createMatchState(
     });
   }
 
-  return {
+  const matchState: GameState = {
     grid,
     players,
     bombs: [],
@@ -140,6 +140,8 @@ export function createMatchState(
     winnerPlayerId: null,
     settings,
   };
+  rebuildItemRegistry(matchState);
+  return matchState;
 }
 
 export const MAX_TEST_BOTS = 9;
@@ -241,7 +243,7 @@ export function createTestRoomState(
   const firstBot = createTestRoomBotPlayer(2, 0, 'bastion', false);
   const players = [p1, firstBot];
 
-  return {
+  const testState: GameState = {
     grid,
     players,
     bombs: [],
@@ -266,6 +268,8 @@ export function createTestRoomState(
     settings: testSettings,
     isTestRoom: true,
   };
+  rebuildItemRegistry(testState);
+  return testState;
 }
 
 

@@ -3,7 +3,7 @@
  * Smooth transition fades between screens and matches.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 
 interface ScreenFadeProps {
   active: boolean;
@@ -18,29 +18,24 @@ export const ScreenFade: React.FC<ScreenFadeProps> = ({
   onFadeOutComplete,
   onFadeInComplete,
 }) => {
-  const [opacity, setOpacity] = useState(0);
-
   useEffect(() => {
     if (active) {
-      setOpacity(1);
-      const timer = setTimeout(() => {
-        if (onFadeOutComplete) onFadeOutComplete();
-      }, durationMs);
-      return () => clearTimeout(timer);
+      if (!onFadeOutComplete) return;
+      const timer = window.setTimeout(onFadeOutComplete, durationMs);
+      return () => window.clearTimeout(timer);
     } else {
-      setOpacity(0);
-      const timer = setTimeout(() => {
-        if (onFadeInComplete) onFadeInComplete();
-      }, durationMs);
-      return () => clearTimeout(timer);
+      if (!onFadeInComplete) return;
+      const timer = window.setTimeout(onFadeInComplete, durationMs);
+      return () => window.clearTimeout(timer);
     }
   }, [active, durationMs, onFadeOutComplete, onFadeInComplete]);
 
   return (
     <div
-      className="fixed inset-0 bg-[#0B0E14] pointer-events-none z-50 transition-opacity ease-in-out"
+      className="fixed inset-0 bg-black z-[70] transition-opacity ease-in-out"
       style={{
-        opacity,
+        opacity: active ? 1 : 0,
+        pointerEvents: active ? 'auto' : 'none',
         transitionDuration: `${durationMs}ms`,
       }}
     />

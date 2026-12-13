@@ -70,7 +70,7 @@ export class OcclusionCuller {
     for (let i = 0; i < 16; i++) {
       const val = e[i];
       this.projElements[i] = val;
-      if (matrixMatch && Math.abs(val - this.cachedViewProj[i]) > 1e-6) {
+      if (matrixMatch && Math.abs(val - this.cachedViewProj[i]) > 1e-4) {
         matrixMatch = false;
       }
     }

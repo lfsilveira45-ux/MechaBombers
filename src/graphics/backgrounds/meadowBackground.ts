@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { attachInvertedHullOutline, mergeStaticGroupMeshes } from '../outlineUtils';
-import type { ArenaBackgroundController } from './types';
+import {
+  createStylizedMaterial,
+  consolidateSolidMaterialsForBatching,
+  cleanupMergedVertexClones,
+} from '../stylizedLighting';
+import type { ArenaBackgroundController, BackgroundBuildOptions } from './types';
 import { makeRng, createTexture, createNormalMapTexture } from './backgroundTextureUtils';
 
 export function createMeadowBackground(
@@ -9,11 +14,15 @@ export function createMeadowBackground(
   cols: number,
   rows: number,
   centerX: number,
-  centerZ: number
+  centerZ: number,
+  options?: BackgroundBuildOptions
 ): ArenaBackgroundController {
+  const shadowsEnabled = options?.shadowsEnabled ?? true;
+  const isLowQuality = options?.graphicsPreset === 'performance' || Boolean(options?.isMobile);
   // Opaque woody/stone/fossil meshes receive cartoon silhouette outlines;
   // double-sided alpha-cutout leaf fronds/canopies sit in foliageGroup so undersides render cleanly.
   const outlineGroup = new THREE.Group();
+  const farTrunkGroup = new THREE.Group();
   const foliageGroup = new THREE.Group();
   const mergedGeoms: THREE.BufferGeometry[] = [];
   const customGeoms: THREE.BufferGeometry[] = [];
@@ -577,14 +586,13 @@ export function createMeadowBackground(
   // 2. TERRAIN & BACKDROP (NO SOUTH PATH/TRAIL)
   // -------------------------------------------------------------------------
   const terrainGeom = new THREE.PlaneGeometry(cols + 92, rows + 92, 2, 2);
-  const terrainMat = new THREE.MeshStandardMaterial({
+  const terrainMat = createStylizedMaterial('matte', {
     map: forestFloorTex,
     normalMap: forestFloorNorm,
     normalScale: new THREE.Vector2(0.75, 0.75),
     color: 0xffffff,
     roughness: 0.90,
     metalness: 0.0,
-    envMapIntensity: 0.14,
   });
   const terrain = new THREE.Mesh(terrainGeom, terrainMat);
   terrain.rotation.x = -Math.PI / 2;
@@ -602,37 +610,29 @@ export function createMeadowBackground(
   // -------------------------------------------------------------------------
   // 3. SHARED SCENERY MATERIALS
   // -------------------------------------------------------------------------
-  const coniferBoughMats = [0xffffff, 0xe8f7c4, 0xc8ee8c].map((tint) => {
-    const m = new THREE.MeshStandardMaterial({
-      map: coniferBoughTex,
-      normalMap: coniferBoughNorm,
-      normalScale: new THREE.Vector2(0.7, 0.7),
-      color: tint,
-      vertexColors: true,
-      roughness: 0.78,
-      metalness: 0.0,
-      envMapIntensity: 0.18,
-    });
-    disposableMaterials.push(m);
-    return m;
+  const coniferBoughMat = createStylizedMaterial('foliage', {
+    map: coniferBoughTex,
+    normalMap: coniferBoughNorm,
+    normalScale: new THREE.Vector2(0.7, 0.7),
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.78,
+    metalness: 0.0,
   });
+  disposableMaterials.push(coniferBoughMat);
 
-  const broadleafMats = [0xffffff, 0xe8f7c4, 0xc4ea86].map((tint) => {
-    const m = new THREE.MeshStandardMaterial({
-      map: broadleafCanopyTex,
-      normalMap: broadleafCanopyNorm,
-      normalScale: new THREE.Vector2(0.75, 0.75),
-      color: tint,
-      vertexColors: true,
-      roughness: 0.76,
-      metalness: 0.0,
-      envMapIntensity: 0.18,
-    });
-    disposableMaterials.push(m);
-    return m;
+  const broadleafMat = createStylizedMaterial('foliage', {
+    map: broadleafCanopyTex,
+    normalMap: broadleafCanopyNorm,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.76,
+    metalness: 0.0,
   });
+  disposableMaterials.push(broadleafMat);
 
-  const leafSprigMat = new THREE.MeshStandardMaterial({
+  const leafSprigMat = createStylizedMaterial('foliage', {
     map: leafSprigTex,
     color: 0xffffff,
     vertexColors: true,
@@ -640,81 +640,98 @@ export function createMeadowBackground(
     side: THREE.DoubleSide,
     roughness: 0.66,
     metalness: 0.0,
-    envMapIntensity: 0.18,
   });
   disposableMaterials.push(leafSprigMat);
 
-  const frondMats = [0xffffff, 0xe8f7c4, 0xc8ee8c].map((tint) => {
-    const m = new THREE.MeshStandardMaterial({
-      map: palmFrondTex,
-      color: tint,
-      alphaTest: 0.40,
-      side: THREE.DoubleSide,
-      roughness: 0.64,
-      metalness: 0.0,
-      envMapIntensity: 0.18,
-    });
-    disposableMaterials.push(m);
-    return m;
+  const frondMat = createStylizedMaterial('foliage', {
+    map: palmFrondTex,
+    color: 0xffffff,
+    vertexColors: true,
+    alphaTest: 0.40,
+    side: THREE.DoubleSide,
+    roughness: 0.64,
+    metalness: 0.0,
   });
+  disposableMaterials.push(frondMat);
 
-  const trunkMat = new THREE.MeshStandardMaterial({
+  const foliageTintHexes = [0xffffff, 0xe8f7c4, 0xc8ee8c];
+  const tintedGeomCache = new Map<string, THREE.BufferGeometry>();
+  const getTintedFoliageGeom = (src: THREE.BufferGeometry, tintIdx: number): THREE.BufferGeometry => {
+    const idx = ((tintIdx % foliageTintHexes.length) + foliageTintHexes.length) % foliageTintHexes.length;
+    const key = `${src.uuid}_${idx}`;
+    const existing = tintedGeomCache.get(key);
+    if (existing) return existing;
+    const g = src.clone();
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    const tint = new THREE.Color(foliageTintHexes[idx]);
+    const existingCol = g.attributes.color as THREE.BufferAttribute | undefined;
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      if (existingCol) {
+        colors[i * 3] = existingCol.getX(i) * tint.r;
+        colors[i * 3 + 1] = existingCol.getY(i) * tint.g;
+        colors[i * 3 + 2] = existingCol.getZ(i) * tint.b;
+      } else {
+        colors[i * 3] = tint.r;
+        colors[i * 3 + 1] = tint.g;
+        colors[i * 3 + 2] = tint.b;
+      }
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    customGeoms.push(g);
+    tintedGeomCache.set(key, g);
+    return g;
+  };
+
+  const trunkMat = createStylizedMaterial('matte', {
     map: giantBarkTex,
     normalMap: giantBarkNorm,
     normalScale: new THREE.Vector2(0.95, 0.95),
     roughness: 0.88,
     metalness: 0.0,
-    envMapIntensity: 0.16,
   });
-  const cycadTrunkMat = new THREE.MeshStandardMaterial({
+  const cycadTrunkMat = createStylizedMaterial('matte', {
     map: cycadBarkTex,
     normalMap: giantBarkNorm,
     normalScale: new THREE.Vector2(0.65, 0.65),
     roughness: 0.86,
     metalness: 0.0,
-    envMapIntensity: 0.16,
   });
-  const treeFernTrunkMat = new THREE.MeshStandardMaterial({
+  const treeFernTrunkMat = createStylizedMaterial('matte', {
     map: treeFernTrunkTex,
     roughness: 0.88,
     metalness: 0.0,
-    envMapIntensity: 0.16,
   });
-  const cycadConeMat = new THREE.MeshStandardMaterial({
+  const cycadConeMat = createStylizedMaterial('matte', {
     color: 0xd97706,
     roughness: 0.56,
     metalness: 0.05,
-    envMapIntensity: 0.22,
   });
-  const boulderMat = new THREE.MeshStandardMaterial({
+  const boulderMat = createStylizedMaterial('matte', {
     map: mossyRockTex,
     normalMap: mossyRockNorm,
     normalScale: new THREE.Vector2(1.05, 1.05),
     roughness: 0.86,
     metalness: 0.04,
-    envMapIntensity: 0.20,
   });
-  const fossilMat = new THREE.MeshStandardMaterial({
+  const fossilMat = createStylizedMaterial('matte', {
     map: fossilBoneTex,
     color: 0xf4ecd8,
     roughness: 0.56,
     metalness: 0.02,
-    envMapIntensity: 0.22,
   });
-  const slabMat = new THREE.MeshStandardMaterial({
+  const slabMat = createStylizedMaterial('matte', {
     map: sandstoneSlabTex,
     normalMap: mossyRockNorm,
     normalScale: new THREE.Vector2(0.75, 0.75),
     roughness: 0.90,
     metalness: 0.0,
-    envMapIntensity: 0.14,
   });
-  const ammoniteMat = new THREE.MeshStandardMaterial({
+  const ammoniteMat = createStylizedMaterial('matte', {
     map: fossilBoneTex,
     color: 0xd4ba8a,
     roughness: 0.56,
     metalness: 0.05,
-    envMapIntensity: 0.22,
   });
   disposableMaterials.push(
     trunkMat,
@@ -774,7 +791,7 @@ export function createMeadowBackground(
 
   // Sculpted organic rounded canopy cluster with baked height ambient occlusion
   const createBoughPadGeom = (radius: number, thickness: number, seed: number) => {
-    const raw = new THREE.IcosahedronGeometry(radius, 2);
+    const raw = new THREE.IcosahedronGeometry(radius, 1);
     const geom = raw.index ? raw.toNonIndexed() : raw;
     if (geom !== raw) raw.dispose();
     const pos = geom.attributes.position as THREE.BufferAttribute;
@@ -879,6 +896,32 @@ export function createMeadowBackground(
   const sharedSprigCrownMedium = createLeafSprigCrownGeom(1.12, 10, 1.4);
   const sharedSprigCrownLarge = createLeafSprigCrownGeom(1.45, 12, 2.9);
 
+  const sharedAraucariaRootGeom = new THREE.ConeGeometry(0.18, 0.85, 6);
+  const sharedAraucariaLimbUnitGeom = new THREE.CylinderGeometry(0.055, 0.085, 1, 6);
+  const sharedCycadSeedConeGeom = new THREE.SphereGeometry(0.18, 8, 6);
+  const sharedFernCollarGeom = new THREE.ConeGeometry(0.32, 0.45, 7);
+  const sharedFernStemGeom = new THREE.CylinderGeometry(0.03, 0.045, 0.36, 5);
+  const sharedFernCurlGeom = new THREE.TorusGeometry(0.065, 0.024, 5, 10, Math.PI * 1.45);
+  const sharedButtressGeom = new THREE.ConeGeometry(0.22, 1.05, 6);
+  const sharedCalamitesUnitGeom = new THREE.CylinderGeometry(0.06, 0.10, 1, 6);
+  customGeoms.push(
+    sharedAraucariaRootGeom,
+    sharedAraucariaLimbUnitGeom,
+    sharedCycadSeedConeGeom,
+    sharedFernCollarGeom,
+    sharedFernStemGeom,
+    sharedFernCurlGeom,
+    sharedButtressGeom,
+    sharedCalamitesUnitGeom
+  );
+
+  const outlineCullHalfX = cols * 0.5 + 8.5;
+  const outlineCullHalfZ = rows * 0.5 + 8.5;
+  const pickTrunkParent = (x: number, z: number) =>
+    Math.abs(x - centerX) <= outlineCullHalfX && Math.abs(z - centerZ) <= outlineCullHalfZ
+      ? outlineGroup
+      : farTrunkGroup;
+
   // Type 1: Prehistoric Araucaria (Flared buttress roots, curved trunk, lush tiered boughs + crisp leaf sprigs)
   const buildPrehistoricAraucaria = (x: number, z: number, height: number, tintIdx: number, rotY = 0) => {
     const trunkGroup = new THREE.Group();
@@ -897,7 +940,7 @@ export function createMeadowBackground(
       new THREE.Vector2(0.10, height * 0.94),
       new THREE.Vector2(0.02, height),
     ];
-    const trunkGeom = new THREE.LatheGeometry(lathePts, 9);
+    const trunkGeom = new THREE.LatheGeometry(lathePts, 8);
     customGeoms.push(trunkGeom);
     const trunkMesh = new THREE.Mesh(trunkGeom, trunkMat);
     trunkMesh.castShadow = true;
@@ -906,7 +949,7 @@ export function createMeadowBackground(
 
     for (let r = 0; r < 4; r++) {
       const ra = (r * Math.PI) / 2 + 0.4;
-      const rootMesh = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.85, 6), trunkMat);
+      const rootMesh = new THREE.Mesh(sharedAraucariaRootGeom, trunkMat);
       rootMesh.position.set(Math.cos(ra) * 0.34, 0.22, Math.sin(ra) * 0.34);
       rootMesh.rotation.z = -Math.cos(ra) * 0.68;
       rootMesh.rotation.x = Math.sin(ra) * 0.68;
@@ -914,7 +957,6 @@ export function createMeadowBackground(
       trunkGroup.add(rootMesh);
     }
 
-    const bMat = coniferBoughMats[tintIdx % coniferBoughMats.length];
     const tiers = 4;
     for (let t = 0; t < tiers; t++) {
       const ty = height * (0.44 + t * 0.145);
@@ -925,7 +967,8 @@ export function createMeadowBackground(
         const dx = Math.cos(ang);
         const dz = Math.sin(ang);
 
-        const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.085, armLen, 6), trunkMat);
+        const limb = new THREE.Mesh(sharedAraucariaLimbUnitGeom, trunkMat);
+        limb.scale.set(1, armLen, 1);
         limb.position.set(dx * armLen * 0.45, ty + 0.10, dz * armLen * 0.45);
         limb.rotation.z = -dx * 1.15;
         limb.rotation.x = dz * 1.15;
@@ -933,7 +976,8 @@ export function createMeadowBackground(
         trunkGroup.add(limb);
 
         const padScale = (1.05 - t * 0.16) * (height / 5.5);
-        const pad = new THREE.Mesh(sharedAraucariaPads[t % sharedAraucariaPads.length], bMat);
+        const padGeom = getTintedFoliageGeom(sharedAraucariaPads[t % sharedAraucariaPads.length], tintIdx);
+        const pad = new THREE.Mesh(padGeom, coniferBoughMat);
         pad.position.set(dx * armLen * 0.88, ty + 0.22, dz * armLen * 0.88);
         pad.scale.setScalar(padScale);
         pad.rotation.y = ang;
@@ -951,7 +995,7 @@ export function createMeadowBackground(
       }
     }
 
-    const crown = new THREE.Mesh(sharedAraucariaPads[0], bMat);
+    const crown = new THREE.Mesh(getTintedFoliageGeom(sharedAraucariaPads[0], tintIdx), coniferBoughMat);
     crown.position.set(0, height * 0.99, 0);
     crown.scale.setScalar(0.92 * (height / 5.5));
     crown.castShadow = true;
@@ -963,7 +1007,7 @@ export function createMeadowBackground(
     crownSprigs.scale.setScalar(0.88 * (height / 5.5));
     leavesGroup.add(crownSprigs);
 
-    outlineGroup.add(trunkGroup);
+    pickTrunkParent(x, z).add(trunkGroup);
     foliageGroup.add(leavesGroup);
   };
 
@@ -985,36 +1029,37 @@ export function createMeadowBackground(
       new THREE.Vector2(0.32, h * 0.82),
       new THREE.Vector2(0.25, h),
     ];
-    const trunkGeom = new THREE.LatheGeometry(cycadPts, 10);
+    const trunkGeom = new THREE.LatheGeometry(cycadPts, 8);
     customGeoms.push(trunkGeom);
     const trunkMesh = new THREE.Mesh(trunkGeom, cycadTrunkMat);
     trunkMesh.castShadow = true;
     trunkMesh.receiveShadow = true;
     trunkGroup.add(trunkMesh);
 
-    const seedCone = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), cycadConeMat);
+    const seedCone = new THREE.Mesh(sharedCycadSeedConeGeom, cycadConeMat);
     seedCone.scale.set(0.85, 1.25, 0.85);
     seedCone.position.set(0, h + 0.12, 0);
     trunkGroup.add(seedCone);
 
-    const fMat = frondMats[tintIdx % frondMats.length];
+    const frondLargeGeom = getTintedFoliageGeom(sharedFrondLarge, tintIdx);
+    const frondMediumGeom = getTintedFoliageGeom(sharedFrondMedium, tintIdx);
     // Dense lower ring of 10 wide spreading fronds + upper whorl of 8 fuller fronds + central leaf crown
     for (let i = 0; i < 10; i++) {
       const ang = (i * Math.PI * 2) / 10;
-      const frond = new THREE.Mesh(sharedFrondLarge, fMat);
+      const frond = new THREE.Mesh(frondLargeGeom, frondMat);
       frond.position.set(0, h - 0.04, 0);
       frond.rotation.y = ang;
       frond.rotation.x = 0.10;
-      frond.castShadow = true;
+      frond.castShadow = false;
       leavesGroup.add(frond);
     }
     for (let i = 0; i < 8; i++) {
       const ang = (i * Math.PI * 2) / 8 + 0.28;
-      const frond = new THREE.Mesh(sharedFrondMedium, fMat);
+      const frond = new THREE.Mesh(frondMediumGeom, frondMat);
       frond.position.set(0, h + 0.06, 0);
       frond.rotation.y = ang;
       frond.rotation.x = -0.28;
-      frond.castShadow = true;
+      frond.castShadow = false;
       leavesGroup.add(frond);
     }
     const crownRosette = new THREE.Mesh(sharedSprigCrownMedium, leafSprigMat);
@@ -1022,7 +1067,7 @@ export function createMeadowBackground(
     crownRosette.scale.setScalar(0.88);
     leavesGroup.add(crownRosette);
 
-    outlineGroup.add(trunkGroup);
+    pickTrunkParent(x, z).add(trunkGroup);
     foliageGroup.add(leavesGroup);
   };
 
@@ -1050,36 +1095,36 @@ export function createMeadowBackground(
     trunkMesh.receiveShadow = true;
     trunkGroup.add(trunkMesh);
 
-    const collar = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.45, 7), treeFernTrunkMat);
+    const collar = new THREE.Mesh(sharedFernCollarGeom, treeFernTrunkMat);
     collar.position.y = 0.22;
     collar.castShadow = true;
     trunkGroup.add(collar);
 
     for (let f = 0; f < 3; f++) {
       const fa = (f * Math.PI * 2) / 3;
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.36, 6), cycadConeMat);
+      const stem = new THREE.Mesh(sharedFernStemGeom, cycadConeMat);
       stem.position.set(0.05 + Math.cos(fa) * 0.08, h + 0.14, 0.02 + Math.sin(fa) * 0.08);
       stem.rotation.z = -Math.cos(fa) * 0.22;
       trunkGroup.add(stem);
 
-      const curl = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.024, 6, 12, Math.PI * 1.45), cycadConeMat);
+      const curl = new THREE.Mesh(sharedFernCurlGeom, cycadConeMat);
       curl.position.set(0.05 + Math.cos(fa) * 0.12, h + 0.30, 0.02 + Math.sin(fa) * 0.12);
       curl.rotation.y = fa;
       trunkGroup.add(curl);
     }
 
-    const fMat = frondMats[(tintIdx + 1) % frondMats.length];
+    const frondMedGeom = getTintedFoliageGeom(sharedFrondMedium, tintIdx + 1);
     for (let i = 0; i < 12; i++) {
       const ang = (i * Math.PI * 2) / 12;
-      const frond = new THREE.Mesh(sharedFrondMedium, fMat);
+      const frond = new THREE.Mesh(frondMedGeom, frondMat);
       frond.position.set(0.05, h - 0.02, 0.02);
       frond.rotation.y = ang;
       frond.rotation.x = i % 2 === 0 ? 0.10 : -0.18;
-      frond.castShadow = true;
+      frond.castShadow = false;
       leavesGroup.add(frond);
     }
 
-    outlineGroup.add(trunkGroup);
+    pickTrunkParent(x, z).add(trunkGroup);
     foliageGroup.add(leavesGroup);
   };
 
@@ -1106,7 +1151,7 @@ export function createMeadowBackground(
       new THREE.Vector2(0.29, trunkH * 0.58),
       new THREE.Vector2(0.24, trunkH),
     ];
-    const mainTrunkGeom = new THREE.LatheGeometry(pts, 9);
+    const mainTrunkGeom = new THREE.LatheGeometry(pts, 8);
     customGeoms.push(mainTrunkGeom);
     const trunkMesh = new THREE.Mesh(mainTrunkGeom, trunkMat);
     trunkMesh.castShadow = true;
@@ -1115,7 +1160,7 @@ export function createMeadowBackground(
 
     for (let r = 0; r < 5; r++) {
       const ra = (r * Math.PI * 2) / 5;
-      const buttress = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.05, 6), trunkMat);
+      const buttress = new THREE.Mesh(sharedButtressGeom, trunkMat);
       buttress.position.set(Math.cos(ra) * 0.42, 0.30, Math.sin(ra) * 0.42);
       buttress.rotation.z = -Math.cos(ra) * 0.74;
       buttress.rotation.x = Math.sin(ra) * 0.74;
@@ -1123,7 +1168,6 @@ export function createMeadowBackground(
       trunkGroup.add(buttress);
     }
 
-    const lMat = broadleafMats[tintIdx % broadleafMats.length];
     const scaleFactor = height / 5.4;
     for (let b = 0; b < 4; b++) {
       const ba = (b * Math.PI) / 2 + 0.35;
@@ -1136,14 +1180,17 @@ export function createMeadowBackground(
         new THREE.Vector3(bx * 0.5, trunkH + 0.55 * scaleFactor, bz * 0.5),
         new THREE.Vector3(bx, by, bz),
       ]);
-      const branchGeom = new THREE.TubeGeometry(branchCurve, 6, 0.11, 6, false);
+      const branchGeom = new THREE.TubeGeometry(branchCurve, 5, 0.11, 5, false);
       customGeoms.push(branchGeom);
       const bMesh = new THREE.Mesh(branchGeom, trunkMat);
       bMesh.castShadow = true;
       trunkGroup.add(bMesh);
 
       const cScale = scaleFactor * (0.98 + (b % 2) * 0.16);
-      const cushion = new THREE.Mesh(sharedLeafCushions[b % sharedLeafCushions.length], lMat);
+      const cushion = new THREE.Mesh(
+        getTintedFoliageGeom(sharedLeafCushions[b % sharedLeafCushions.length], tintIdx),
+        broadleafMat
+      );
       cushion.position.set(bx * 1.08, by + 0.15, bz * 1.08);
       cushion.scale.setScalar(cScale);
       cushion.rotation.y = ba;
@@ -1158,14 +1205,14 @@ export function createMeadowBackground(
       leavesGroup.add(sprigs);
     }
 
-    const crownMain = new THREE.Mesh(sharedLeafCushions[0], lMat);
+    const crownMain = new THREE.Mesh(getTintedFoliageGeom(sharedLeafCushions[0], tintIdx), broadleafMat);
     crownMain.position.set(0, trunkH + 1.55 * scaleFactor, 0);
     crownMain.scale.setScalar(scaleFactor * 1.22);
     crownMain.castShadow = true;
     crownMain.receiveShadow = true;
     leavesGroup.add(crownMain);
 
-    const crownPeak = new THREE.Mesh(sharedLeafCushions[1], broadleafMats[(tintIdx + 1) % broadleafMats.length]);
+    const crownPeak = new THREE.Mesh(getTintedFoliageGeom(sharedLeafCushions[1], tintIdx + 1), broadleafMat);
     crownPeak.position.set(0.18 * scaleFactor, trunkH + 2.05 * scaleFactor, -0.15 * scaleFactor);
     crownPeak.scale.setScalar(scaleFactor * 0.92);
     crownPeak.castShadow = true;
@@ -1177,7 +1224,7 @@ export function createMeadowBackground(
     crownSprigs.scale.setScalar(scaleFactor * 1.18);
     leavesGroup.add(crownSprigs);
 
-    outlineGroup.add(trunkGroup);
+    pickTrunkParent(x, z).add(trunkGroup);
     foliageGroup.add(leavesGroup);
   };
 
@@ -1301,20 +1348,21 @@ export function createMeadowBackground(
     leavesGroup.position.set(x, 0, z);
     leavesGroup.rotation.y = rotY;
 
-    const lMat = coniferBoughMats[tintIdx % coniferBoughMats.length];
     const culmOffsets = [
       { ox: 0, oz: 0, h: height, r: 0.09 },
       { ox: 0.32, oz: 0.18, h: height * 0.82, r: 0.075 },
       { ox: -0.28, oz: 0.24, h: height * 0.74, r: 0.07 },
     ];
     for (const c of culmOffsets) {
-      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(c.r * 0.55, c.r, c.h, 6), treeFernTrunkMat);
+      const stalk = new THREE.Mesh(sharedCalamitesUnitGeom, treeFernTrunkMat);
+      stalk.scale.set(c.r / 0.1, c.h, c.r / 0.1);
       stalk.position.set(c.ox, c.h * 0.5, c.oz);
       trunkGroup.add(stalk);
 
       for (let tier = 0; tier < 4; tier++) {
         const ty = c.h * (0.45 + tier * 0.16);
-        const pad = new THREE.Mesh(sharedAraucariaPads[(tier + 1) % sharedAraucariaPads.length], lMat);
+        const padGeom = getTintedFoliageGeom(sharedAraucariaPads[(tier + 1) % sharedAraucariaPads.length], tintIdx);
+        const pad = new THREE.Mesh(padGeom, coniferBoughMat);
         pad.position.set(c.ox, ty, c.oz);
         pad.scale.setScalar((0.52 - tier * 0.08) * (c.h / 3.2));
         pad.rotation.y = tier * 0.9;
@@ -1322,7 +1370,7 @@ export function createMeadowBackground(
       }
     }
 
-    outlineGroup.add(trunkGroup);
+    pickTrunkParent(x, z).add(trunkGroup);
     foliageGroup.add(leavesGroup);
   };
 
@@ -1565,7 +1613,9 @@ export function createMeadowBackground(
     outerLog.rotation.z = Math.PI / 2;
     lg.add(outerLog);
 
-    const mossCap = new THREE.Mesh(new THREE.BoxGeometry(length * 0.72, 0.14, 0.36), coniferBoughMats[1]);
+    const mossGeom = new THREE.BoxGeometry(length * 0.72, 0.14, 0.36);
+    customGeoms.push(mossGeom);
+    const mossCap = new THREE.Mesh(getTintedFoliageGeom(mossGeom, 1), coniferBoughMat);
     mossCap.position.set(0, 0.30, 0);
     lg.add(mossCap);
 
@@ -2239,7 +2289,7 @@ export function createMeadowBackground(
   // 6.1 Dense 3D Ground Fern Rosettes (280+ ferns via 1 InstancedMesh)
   const fernRosetteGeom = createFernRosetteGeom();
   customGeoms.push(fernRosetteGeom);
-  const instFernMat = new THREE.MeshStandardMaterial({
+  const instFernMat = createStylizedMaterial('foliage', {
     map: palmFrondTex,
     color: 0xffffff,
     alphaTest: 0.42,
@@ -2309,7 +2359,7 @@ export function createMeadowBackground(
   // 6.2 Lush Leafy Prehistoric Bushes / Shrubs (210+ shrubs via 1 InstancedMesh)
   const bushGeom = createLeafyBushGeom();
   customGeoms.push(bushGeom);
-  const instBushMat = new THREE.MeshStandardMaterial({
+  const instBushMat = createStylizedMaterial('foliage', {
     map: broadleafCanopyTex,
     normalMap: broadleafCanopyNorm,
     normalScale: new THREE.Vector2(0.72, 0.72),
@@ -2317,7 +2367,6 @@ export function createMeadowBackground(
     vertexColors: true,
     roughness: 0.76,
     metalness: 0.0,
-    envMapIntensity: 0.16,
   });
   disposableMaterials.push(instBushMat);
 
@@ -2341,8 +2390,8 @@ export function createMeadowBackground(
 
   const bushInst = new THREE.InstancedMesh(bushGeom, instBushMat, bushSpots.length);
   bushInst.name = 'meadow_3d_leafy_bushes';
-  bushInst.castShadow = true;
-  bushInst.receiveShadow = true;
+  bushInst.castShadow = false;
+  bushInst.receiveShadow = shadowsEnabled;
   const bushPalette = [0xffffff, 0xcbe896, 0x9de046, 0x72cc42, 0xb2e466];
   for (let i = 0; i < bushSpots.length; i++) {
     const bp = bushSpots[i];
@@ -2362,7 +2411,7 @@ export function createMeadowBackground(
   // 6.3 Prehistoric Horsetail / Calamites Reed Clumps (180+ reed clumps via 1 InstancedMesh)
   const horsetailGeom = createHorsetailClumpGeom();
   customGeoms.push(horsetailGeom);
-  const instHorsetailMat = new THREE.MeshStandardMaterial({
+  const instHorsetailMat = createStylizedMaterial('foliage', {
     color: 0xffffff,
     roughness: 0.62,
   });
@@ -2401,8 +2450,8 @@ export function createMeadowBackground(
   const wfStemGeom = createWildflowerStemGeom();
   const wfPetalGeom = createWildflowerBlossomGeom();
   customGeoms.push(wfStemGeom, wfPetalGeom);
-  const wfStemMat = new THREE.MeshStandardMaterial({ color: 0x4d9426, roughness: 0.65 });
-  const wfPetalMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45 });
+  const wfStemMat = createStylizedMaterial('foliage', { color: 0x4d9426, roughness: 0.65 });
+  const wfPetalMat = createStylizedMaterial('matte', { color: 0xffffff, roughness: 0.45 });
   disposableMaterials.push(wfStemMat, wfPetalMat);
 
   const flowerSpots: Array<{ x: number; z: number; s: number; r: number }> = [];
@@ -2461,22 +2510,23 @@ export function createMeadowBackground(
 
   const grassTuftGeom = create3DTuftGeometry();
   customGeoms.push(grassTuftGeom);
-  const grassTuftMat = new THREE.MeshStandardMaterial({
+  const grassTuftMat = createStylizedMaterial('foliage', {
     color: 0xffffff,
     roughness: 0.74,
     metalness: 0.0,
-    envMapIntensity: 0.14,
   });
   disposableMaterials.push(grassTuftMat);
 
   const tuftPositions: Array<{ x: number; z: number; sx: number; sy: number; r: number }> = [];
   const tuftRng = makeRng(1177);
-  for (let i = 0; i < 1850; i++) {
+  const tuftCount = isLowQuality ? 1320 : 1850;
+  const tuftScaleBoost = isLowQuality ? 1.12 : 1.0;
+  for (let i = 0; i < tuftCount; i++) {
     const gx = -22 + tuftRng() * (cols + 44);
     const gz = -18 + tuftRng() * (rows + 32);
     // Strict clearance outside arena floor + stadium perimeter walls & corner pylons
     if (!isOutsideArena(gx, gz, 0.42) || !isClearOfFossils(gx, gz, -0.25)) continue;
-    const sc = 0.68 + tuftRng() * 0.92;
+    const sc = (0.68 + tuftRng() * 0.92) * tuftScaleBoost;
     tuftPositions.push({
       x: gx,
       z: gz,
@@ -2532,23 +2582,24 @@ export function createMeadowBackground(
   };
 
   // North Perimeter Forest (4 dense lush staggered rows stretching to horizon)
+  const northSpan = Math.max(28, cols * 0.5 + 16);
   let tIdx = 0;
-  for (let x = centerX - 28; x <= centerX + 28; x += 2.15) {
+  for (let x = centerX - northSpan; x <= centerX + northSpan; x += 2.15) {
     const zDepth = -3.8 - Math.abs(Math.sin(x * 0.85)) * 2.8;
     const h = 4.4 + treeRng() * 2.8;
     spawnPrehistoricTree(x + (treeRng() - 0.5) * 0.65, zDepth, h, tIdx++, Math.floor(treeRng() * 3));
   }
-  for (let x = centerX - 28; x <= centerX + 28; x += 2.35) {
+  for (let x = centerX - northSpan; x <= centerX + northSpan; x += 2.35) {
     const zDepth = -7.6 - Math.abs(Math.cos(x * 0.72)) * 3.4;
     const h = 5.2 + treeRng() * 3.0;
     spawnPrehistoricTree(x + (treeRng() - 0.5) * 0.75, zDepth, h, (tIdx++) + 1, Math.floor(treeRng() * 3));
   }
-  for (let x = centerX - 28; x <= centerX + 28; x += 2.65) {
+  for (let x = centerX - northSpan; x <= centerX + northSpan; x += 2.65) {
     const zDepth = -12.4 - Math.abs(Math.sin(x * 0.55)) * 3.8;
     const h = 5.8 + treeRng() * 3.2;
     spawnPrehistoricTree(x + (treeRng() - 0.5) * 0.85, zDepth, h, (tIdx++) + 2, Math.floor(treeRng() * 3));
   }
-  for (let x = centerX - 26; x <= centerX + 26; x += 3.2) {
+  for (let x = centerX - (northSpan - 2); x <= centerX + (northSpan - 2); x += 3.2) {
     const zDepth = -17.8 - Math.abs(Math.cos(x * 0.45)) * 3.2;
     const h = 6.4 + treeRng() * 3.0;
     spawnPrehistoricTree(x + (treeRng() - 0.5) * 0.9, zDepth, h, (tIdx++) + 3, Math.floor(treeRng() * 3));
@@ -2647,16 +2698,63 @@ export function createMeadowBackground(
   // 8. ATTACH TOON OUTLINES TO TRUNKS/ROCKS/FOSSILS & MERGE STATIC BATCHES
   // -------------------------------------------------------------------------
   attachInvertedHullOutline(outlineGroup, 1.038, 0x05050b);
-  outlineGroup.traverse((child) => {
-    if ((child as THREE.Mesh).isMesh && !child.userData.isOutline) {
-      child.castShadow = true;
-      child.receiveShadow = true;
+  outlineGroup.updateMatrixWorld(true);
+  foliageGroup.updateMatrixWorld(true);
+  const shadowCheckPos = new THREE.Vector3();
+  const shadowCullHalfX = cols * 0.5 + 5.5;
+  const shadowCullHalfZ = rows * 0.5 + 5.5;
+  const applyTightShadow = (root: THREE.Object3D) => {
+    root.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        if (child.userData.isOutline || !shadowsEnabled) {
+          child.castShadow = false;
+          child.receiveShadow = !child.userData.isOutline && shadowsEnabled;
+          return;
+        }
+        child.getWorldPosition(shadowCheckPos);
+        const inShadowZone =
+          Math.abs(shadowCheckPos.x - centerX) <= shadowCullHalfX &&
+          Math.abs(shadowCheckPos.z - centerZ) <= shadowCullHalfZ;
+        child.castShadow = child.castShadow && inShadowZone;
+        child.receiveShadow = shadowsEnabled;
+      }
+    });
+  };
+  applyTightShadow(outlineGroup);
+  applyTightShadow(foliageGroup);
+  farTrunkGroup.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) {
+      child.castShadow = false;
+      child.receiveShadow = shadowsEnabled;
     }
   });
+  if (!shadowsEnabled) {
+    group.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh || (child as THREE.InstancedMesh).isInstancedMesh) {
+        child.castShadow = false;
+        child.receiveShadow = false;
+      }
+    });
+  }
   group.add(outlineGroup);
+  group.add(farTrunkGroup);
   group.add(foliageGroup);
+  const outlineClones = consolidateSolidMaterialsForBatching(outlineGroup);
+  const farTrunkClones = consolidateSolidMaterialsForBatching(farTrunkGroup);
+  const foliageClones = consolidateSolidMaterialsForBatching(foliageGroup);
   mergeStaticGroupMeshes(outlineGroup, undefined, mergedGeoms);
+  mergeStaticGroupMeshes(farTrunkGroup, undefined, mergedGeoms);
   mergeStaticGroupMeshes(foliageGroup, undefined, mergedGeoms);
+  cleanupMergedVertexClones(outlineClones, mergedGeoms);
+  cleanupMergedVertexClones(farTrunkClones, mergedGeoms);
+  cleanupMergedVertexClones(foliageClones, mergedGeoms);
+  group.updateMatrixWorld(true);
+  group.traverse((obj) => {
+    if (obj !== group) {
+      obj.matrixAutoUpdate = false;
+      obj.updateMatrix();
+    }
+  });
 
   return {
     group,

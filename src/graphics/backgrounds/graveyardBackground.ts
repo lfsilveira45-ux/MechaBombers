@@ -1,11 +1,17 @@
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { ArenaBackgroundController } from './types';
+import type { ArenaBackgroundController, BackgroundBuildOptions } from './types';
 import type { OccluderBox } from '../occlusionCuller';
 import { mergeStaticGroupMeshes } from '../outlineUtils';
+import {
+  createStylizedMaterial,
+  consolidateSolidMaterialsForBatching,
+  bakeFakeLightsIntoGroup,
+  cleanupMergedVertexClones,
+  type FakeColoredLight,
+} from '../stylizedLighting';
 import { createRoamingGraveyardZombies } from './graveyardZombies';
-
-const graveyardTexCache = new Map<string, THREE.CanvasTexture>();
+import { createTexture, createLinearDataTexture } from './backgroundTextureUtils';
 
 function makeRng(seed: number): () => number {
   let s = seed >>> 0;
@@ -21,22 +27,11 @@ function getCachedTex(
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
   key: string,
   srgb = true
-): THREE.CanvasTexture {
-  const existing = graveyardTexCache.get(key);
-  if (existing) return existing;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  draw(ctx, w, h);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.needsUpdate = true;
-  tex.userData.isSharedCache = true;
-  graveyardTexCache.set(key, tex);
-  return tex;
+): THREE.Texture {
+  const scopedKey = `grave_${key}`;
+  return srgb
+    ? createTexture(w, h, draw, scopedKey)
+    : createLinearDataTexture(w, h, draw, scopedKey);
 }
 
 export function createGraveyardBackground(
@@ -44,10 +39,14 @@ export function createGraveyardBackground(
   cols: number,
   rows: number,
   centerX: number,
-  centerZ: number
+  centerZ: number,
+  options?: BackgroundBuildOptions
 ): ArenaBackgroundController {
+  const shadowsEnabled = options?.shadowsEnabled ?? true;
+  const isLowQuality = options?.graphicsPreset === 'performance' || Boolean(options?.isMobile);
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
+  const graveyardFakeLights: FakeColoredLight[] = [];
   const occluders: OccluderBox[] = [];
   const animatedExclude = new Set<THREE.Object3D>();
 
@@ -55,6 +54,8 @@ export function createGraveyardBackground(
   const eastEdge = cols + 0.35;
   const northEdge = -1.35;
   const southEdge = rows + 0.35;
+  const shadowCullX = cols * 0.5 + 5.5;
+  const shadowCullZ = rows * 0.5 + 5.5;
 
   // ============================================================================
   // 1. PROCEDURAL TEXTURES (REALISTIC DARK MOSS, ASH-STONE, BARK, IRON, SKY)
@@ -522,81 +523,74 @@ export function createGraveyardBackground(
   // ============================================================================
   // 2. MATERIALS PALETTE
   // ============================================================================
-  const terrainMat = new THREE.MeshStandardMaterial({
+  const terrainMat = createStylizedMaterial('matte', {
     map: groundGrassTex,
     normalMap: groundNormTex,
     normalScale: new THREE.Vector2(0.55, 0.55),
     vertexColors: true,
     roughness: 0.88,
     metalness: 0.04,
-    envMapIntensity: 0.24,
   });
-  const cobbleMat = new THREE.MeshStandardMaterial({
+  const cobbleMat = createStylizedMaterial('matte', {
     map: tombGraniteTex,
     normalMap: tombNormTex,
     normalScale: new THREE.Vector2(0.45, 0.45),
     color: 0xffffff,
     roughness: 0.80,
     metalness: 0.08,
-    envMapIntensity: 0.30,
   });
-  const ashlarMat = new THREE.MeshStandardMaterial({
+  const ashlarMat = createStylizedMaterial('matte', {
     map: ashlarStoneTex,
     normalMap: ashlarNormTex,
     normalScale: new THREE.Vector2(0.65, 0.65),
     roughness: 0.80,
     metalness: 0.10,
-    envMapIntensity: 0.32,
   });
-  const tombStoneMat = new THREE.MeshStandardMaterial({
+  const tombStoneMat = createStylizedMaterial('matte', {
     map: tombGraniteTex,
     normalMap: tombNormTex,
     normalScale: new THREE.Vector2(0.55, 0.55),
     color: 0x8e98a6,
     roughness: 0.82,
     metalness: 0.06,
-    envMapIntensity: 0.30,
   });
-  const darkStoneMat = new THREE.MeshStandardMaterial({
+  const darkStoneMat = createStylizedMaterial('matte', {
     map: tombGraniteTex,
     normalMap: tombNormTex,
     normalScale: new THREE.Vector2(0.50, 0.50),
     color: 0x525d6b,
     roughness: 0.84,
     metalness: 0.08,
-    envMapIntensity: 0.28,
   });
-  const slateRoofMat = new THREE.MeshStandardMaterial({
+  const slateRoofMat = createStylizedMaterial('matte', {
     map: slateRoofTex,
     normalMap: slateNormTex,
     normalScale: new THREE.Vector2(0.60, 0.60),
     roughness: 0.72,
     metalness: 0.12,
-    envMapIntensity: 0.30,
   });
-  const mossVineMat = new THREE.MeshStandardMaterial({
+  const mossVineMat = createStylizedMaterial('foliage', {
     color: 0x356129,
     roughness: 0.88,
     metalness: 0.02,
   });
-  const darkBushMat = new THREE.MeshStandardMaterial({
+  const darkBushMat = createStylizedMaterial('foliage', {
     color: 0x224220,
     roughness: 0.86,
     metalness: 0.02,
   });
-  const ironMat = new THREE.MeshStandardMaterial({
+  const ironMat = createStylizedMaterial('metal', {
     map: wroughtIronTex,
     color: 0x202731,
     roughness: 0.48,
     metalness: 0.72,
-    envMapIntensity: 0.45,
   });
-  const brassTrimMat = new THREE.MeshStandardMaterial({
+  const brassTrimMat = createStylizedMaterial('chrome_gold', {
     color: 0xb07c38,
     roughness: 0.38,
     metalness: 0.74,
   });
-  const deadBarkMat = new THREE.MeshStandardMaterial({
+  const deadBarkMat = createStylizedMaterial('matte', {
     map: deadBarkTex,
     normalMap: barkNormTex,
     normalScale: new THREE.Vector2(0.75, 0.75),
@@ -604,72 +598,70 @@ export function createGraveyardBackground(
     roughness: 0.90,
     metalness: 0.04,
   });
-  const woodPlankMat = new THREE.MeshStandardMaterial({
+  const woodPlankMat = createStylizedMaterial('matte', {
     map: woodPlankTex,
     normalMap: woodNormTex,
     normalScale: new THREE.Vector2(0.55, 0.55),
     roughness: 0.86,
     metalness: 0.04,
   });
-  const skullSignMat = new THREE.MeshStandardMaterial({
+  const skullSignMat = createStylizedMaterial('matte', {
     map: skullSignTex,
     roughness: 0.80,
     metalness: 0.04,
   });
-  const dirtMoundMat = new THREE.MeshStandardMaterial({
+  const dirtMoundMat = createStylizedMaterial('matte', {
     normalMap: groundNormTex,
     normalScale: new THREE.Vector2(0.6, 0.6),
     color: 0x3b281a,
     roughness: 0.94,
     metalness: 0.02,
   });
-  const zombieSkinMat = new THREE.MeshStandardMaterial({
+  const zombieSkinMat = createStylizedMaterial('matte', {
     color: 0x7ea463,
     roughness: 0.64,
     metalness: 0.05,
     emissive: 0x163310,
     emissiveIntensity: 0.18,
   });
-  const zombieTatterMat = new THREE.MeshStandardMaterial({
+  const zombieTatterMat = createStylizedMaterial('matte', {
     color: 0x3d3c36,
     roughness: 0.90,
   });
-  const boneMat = new THREE.MeshStandardMaterial({
+  const boneMat = createStylizedMaterial('matte', {
     color: 0xe6dfd0,
     roughness: 0.65,
     metalness: 0.04,
   });
-  const amberGlassMat = new THREE.MeshStandardMaterial({
+  const amberGlassMat = createStylizedMaterial('gloss_candy', {
     color: 0xffe49e,
     emissive: 0xff8a18,
     emissiveIntensity: 2.35,
     roughness: 0.18,
   });
-  const emeraldGlowMat = new THREE.MeshStandardMaterial({
+  const emeraldGlowMat = createStylizedMaterial('gloss_candy', {
     color: 0x99f6c6,
     emissive: 0x10b981,
     emissiveIntensity: 1.85,
     roughness: 0.2,
   });
-  const puddleWaterMat = new THREE.MeshStandardMaterial({
+  const puddleWaterMat = createStylizedMaterial('crystal', {
     normalMap: puddleNormTex,
     normalScale: new THREE.Vector2(0.28, 0.28),
     color: 0x18324a,
     roughness: 0.06,
     metalness: 0.38,
-    envMapIntensity: 0.98,
   });
-  const ravenMat = new THREE.MeshStandardMaterial({
+  const ravenMat = createStylizedMaterial('painted_armor', {
     color: 0x12161e,
     roughness: 0.55,
     metalness: 0.22,
-    envMapIntensity: 0.45,
   });
-  const reedMat = new THREE.MeshStandardMaterial({
+  const reedMat = createStylizedMaterial('matte', {
     color: 0x4b3822,
     roughness: 0.88,
   });
-  const leafMat = new THREE.MeshStandardMaterial({
+  const leafMat = createStylizedMaterial('foliage', {
     color: 0xffffff,
     roughness: 0.85,
     side: THREE.DoubleSide,
@@ -1004,9 +996,7 @@ export function createGraveyardBackground(
 
   interface AnimatedLantern {
     glass: THREE.Mesh;
-    light?: THREE.PointLight;
     phase: number;
-    baseIntensity: number;
   }
   const lanterns: AnimatedLantern[] = [];
 
@@ -1060,15 +1050,19 @@ export function createGraveyardBackground(
     fin.position.y = 0.70;
     lGroup.add(fin);
 
-    let light: THREE.PointLight | undefined;
-    if (withLight) {
-      light = new THREE.PointLight(0xff9d3b, 3.2, 8.5, 1.6);
-      light.position.set(0, 0.35, 0);
-      lGroup.add(light);
+    if (withLight && poolWorldPos) {
+      graveyardFakeLights.push({
+        x: poolWorldPos[0],
+        y: ly + 0.35 * scale,
+        z: poolWorldPos[1],
+        color: 0xff9d3b,
+        radius: 9.0,
+        intensity: 0.72,
+      });
     }
 
     parent.add(lGroup);
-    lanterns.push({ glass, light, phase, baseIntensity: 3.2 });
+    lanterns.push({ glass, phase });
 
     if (poolWorldPos) {
       const pG = new THREE.PlaneGeometry(4.4, 4.4);
@@ -1223,18 +1217,26 @@ export function createGraveyardBackground(
     group.add(fGroup);
   };
 
-  buildFenceSegment(centerX - 3.9, fenceZ, centerX - 10.5, fenceZ, true);
-  buildFenceSegment(centerX - 10.5, fenceZ, centerX - 17.5, fenceZ + 0.8, false);
-  buildFenceSegment(centerX - 17.5, fenceZ + 0.8, centerX - 25.0, fenceZ + 2.8, false);
-  buildFenceSegment(centerX + 3.9, fenceZ, centerX + 10.5, fenceZ, true);
-  buildFenceSegment(centerX + 10.5, fenceZ, centerX + 17.5, fenceZ + 0.8, false);
-  buildFenceSegment(centerX + 17.5, fenceZ + 0.8, centerX + 25.0, fenceZ + 2.8, false);
+  const fenceOuterWestX = Math.min(centerX - 25.0, westEdge - 15.65);
+  const fenceOuterEastX = Math.max(centerX + 25.0, eastEdge + 15.65);
+  const fenceMidWestX = THREE.MathUtils.lerp(centerX - 3.9, fenceOuterWestX, 0.34);
+  const fenceTurnWestX = THREE.MathUtils.lerp(centerX - 3.9, fenceOuterWestX, 0.67);
+  const fenceMidEastX = THREE.MathUtils.lerp(centerX + 3.9, fenceOuterEastX, 0.34);
+  const fenceTurnEastX = THREE.MathUtils.lerp(centerX + 3.9, fenceOuterEastX, 0.67);
 
+  buildFenceSegment(centerX - 3.9, fenceZ, fenceMidWestX, fenceZ, true);
+  buildFenceSegment(fenceMidWestX, fenceZ, fenceTurnWestX, fenceZ + 0.8, false);
+  buildFenceSegment(fenceTurnWestX, fenceZ + 0.8, fenceOuterWestX, fenceZ + 2.8, false);
+  buildFenceSegment(centerX + 3.9, fenceZ, fenceMidEastX, fenceZ, true);
+  buildFenceSegment(fenceMidEastX, fenceZ, fenceTurnEastX, fenceZ + 0.8, false);
+  buildFenceSegment(fenceTurnEastX, fenceZ + 0.8, fenceOuterEastX, fenceZ + 2.8, false);
+
+  const fenceOccluderHalfW = Math.max(18, cols * 0.5 + 9.5);
   occluders.push({
-    minX: centerX - 18,
+    minX: centerX - fenceOccluderHalfW,
     minY: 0,
     minZ: fenceZ - 0.8,
-    maxX: centerX + 18,
+    maxX: centerX + fenceOccluderHalfW,
     maxY: 3.5,
     maxZ: fenceZ + 0.8,
   });
@@ -1374,7 +1376,7 @@ export function createGraveyardBackground(
       geometries.push(urnG);
       const urn = new THREE.Mesh(urnG, tombStoneMat);
       urn.position.set(side * 2.05, 0.68, 2.25);
-      urn.castShadow = true;
+      urn.castShadow = false;
       mGroup.add(urn);
     }
 
@@ -1446,17 +1448,17 @@ export function createGraveyardBackground(
         mGroup.add(flame);
       }
 
-      const mLight = new THREE.PointLight(
-        interiorVariant === 'amber' ? 0xff932e : 0x34d399,
-        2.8,
-        7.5,
-        1.6
-      );
-      mLight.position.set(0, 1.5, 2.55);
-      mGroup.add(mLight);
+      graveyardFakeLights.push({
+        x: mx + Math.sin(rotY) * 2.55 * scale,
+        y: terrainHeightAt(mx, mz) + 1.5 * scale,
+        z: mz + Math.cos(rotY) * 2.55 * scale,
+        color: interiorVariant === 'amber' ? 0xff932e : 0x34d399,
+        radius: 8.5,
+        intensity: 0.68,
+      });
     }
 
-    if (Math.abs(mx - centerX) > 34 || Math.abs(mz - centerZ) > 34) {
+    if (Math.abs(mx - centerX) > shadowCullX || Math.abs(mz - centerZ) > shadowCullZ) {
       mGroup.traverse((child) => {
         if ((child as THREE.Mesh).isMesh) child.castShadow = false;
       });
@@ -1586,7 +1588,7 @@ export function createGraveyardBackground(
       }
     }
 
-    if (Math.abs(tx - centerX) > 34 || Math.abs(tz - centerZ) > 34) {
+    if (Math.abs(tx - centerX) > shadowCullX || Math.abs(tz - centerZ) > shadowCullZ) {
       tGroup.traverse((child) => {
         if ((child as THREE.Mesh).isMesh) child.castShadow = false;
       });
@@ -1629,7 +1631,9 @@ export function createGraveyardBackground(
   // ============================================================================
   // 8. ZOMBIE HANDS EMERGING FROM VIOLATED GRAVES + SKULLS, BONES & WOOD SIGN
   // ============================================================================
-  const buildZombieHandGrave = (zx: number, zz: number, rotY: number, scale = 1.0) => {
+  const emergingHands: Array<{ pivot: THREE.Group; phase: number }> = [];
+
+  const buildZombieHandGrave = (zx: number, zz: number, rotY: number, scale = 1.0, phase = 0) => {
     const zGroup = new THREE.Group();
     zGroup.position.set(zx, terrainHeightAt(zx, zz) - 0.02, zz);
     zGroup.rotation.y = rotY;
@@ -1662,15 +1666,18 @@ export function createGraveyardBackground(
 
     // Sculpted Stylized 3D Zombie Arm + Hand Reaching Skyward
     const armPivot = new THREE.Group();
+    armPivot.name = 'zombie_emerging_hand';
     armPivot.position.set(0.06, 0.22, 0.02);
     armPivot.rotation.set(0.08, 0.15, -0.08);
+    animatedExclude.add(armPivot);
+    emergingHands.push({ pivot: armPivot, phase });
 
     // Tattered sleeve cuff at dirt break
     const cuffG = new THREE.CylinderGeometry(0.16, 0.20, 0.26, 8);
     geometries.push(cuffG);
     const cuff = new THREE.Mesh(cuffG, zombieTatterMat);
     cuff.position.y = 0.12;
-    cuff.castShadow = true;
+    cuff.castShadow = false;
     armPivot.add(cuff);
 
     // Forearm + wrist
@@ -1686,7 +1693,7 @@ export function createGraveyardBackground(
     geometries.push(palmG);
     const palm = new THREE.Mesh(palmG, zombieSkinMat);
     palm.position.y = 0.86;
-    palm.castShadow = true;
+    palm.castShadow = false;
     armPivot.add(palm);
 
     // 4 Clawed Curled Zombie Fingers + Thumb
@@ -1728,8 +1735,8 @@ export function createGraveyardBackground(
   };
 
   // Hero Left & Right Emerging Zombie-Hand Graves (matching Image 1 left & right mid-ground!)
-  buildZombieHandGrave(westEdge - 4.8, centerZ + 1.35, 0.35, 1.08);
-  buildZombieHandGrave(eastEdge + 4.8, centerZ + 1.25, -0.38, 1.08);
+  buildZombieHandGrave(westEdge - 4.8, centerZ + 1.35, 0.35, 1.08, 0.0);
+  buildZombieHandGrave(eastEdge + 4.8, centerZ + 1.25, -0.38, 1.08, 2.3);
 
   // Stylized Sculpted Skulls & Crossed Bones Scattered on Ground
   const buildSkullAndBones = (sx: number, sz: number, rotY: number, scale = 1.0) => {
@@ -2033,7 +2040,7 @@ export function createGraveyardBackground(
   }
 
   const buildGnarledDeadTree = (tx: number, tz: number, rotY: number, scale = 1.0) => {
-    const castTreeShadow = Math.abs(tx - centerX) <= 34 && Math.abs(tz - centerZ) <= 34;
+    const castTreeShadow = Math.abs(tx - centerX) <= shadowCullX && Math.abs(tz - centerZ) <= shadowCullZ;
     const tGroup = new THREE.Group();
     tGroup.position.set(tx, terrainHeightAt(tx, tz) - 0.05, tz);
     tGroup.rotation.y = rotY;
@@ -2333,6 +2340,7 @@ export function createGraveyardBackground(
   // Subtle Floating Atmospheric Night Motes Around Cemetery Perimeter
   const moteCount = 90;
   const motePositions = new Float32Array(moteCount * 3);
+  const moteIdxAttr = new Float32Array(moteCount);
   const moteSeed = makeRng(77601);
   for (let i = 0; i < moteCount; i++) {
     // Distribute around outer perimeter ring (leaving central arena completely clean)
@@ -2342,10 +2350,11 @@ export function createGraveyardBackground(
     motePositions[i * 3] = centerX + Math.cos(ang) * rx;
     motePositions[i * 3 + 1] = 0.5 + moteSeed() * 4.5;
     motePositions[i * 3 + 2] = centerZ + Math.sin(ang) * rz;
+    moteIdxAttr[i] = i;
   }
   const moteGeom = new THREE.BufferGeometry();
-  const moteAttr = new THREE.BufferAttribute(motePositions, 3);
-  moteGeom.setAttribute('position', moteAttr);
+  moteGeom.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
+  moteGeom.setAttribute('aMoteIdx', new THREE.BufferAttribute(moteIdxAttr, 1));
   geometries.push(moteGeom);
 
   const moteDotTex = getCachedTex(
@@ -2361,6 +2370,7 @@ export function createGraveyardBackground(
     },
     'graveyard_mote_dot_v3'
   );
+  const graveyardTimeUniform = { value: 0 };
   const moteMat = new THREE.PointsMaterial({
     map: moteDotTex,
     size: 0.22,
@@ -2369,6 +2379,23 @@ export function createGraveyardBackground(
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
+  moteMat.customProgramCacheKey = () => 'graveyard_motes_pts_v1';
+  moteMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = graveyardTimeUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        attribute float aMoteIdx;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        transformed.x += (-cos(uTime * 0.65 + aMoteIdx) + cos(aMoteIdx)) * 0.33846;
+        transformed.y += (sin(uTime * 0.85 + aMoteIdx * 0.7) - sin(aMoteIdx * 0.7)) * 0.21176;`
+      );
+  };
   materials.push(moteMat);
   const motePoints = new THREE.Points(moteGeom, moteMat);
   motePoints.frustumCulled = false;
@@ -2415,6 +2442,7 @@ export function createGraveyardBackground(
     head.add(beak);
     rGroup.add(head);
 
+    mergeStaticGroupMeshes(rGroup, new Set([head]), geometries);
     animatedExclude.add(rGroup);
     group.add(rGroup);
     ravens.push({ head, phase, baseYaw: 0 });
@@ -2442,7 +2470,7 @@ export function createGraveyardBackground(
   );
 
   // Scattered Fallen Dry Leaves Around Cemetery Grounds (InstancedMesh)
-  const leafCount = 130;
+  const leafCount = isLowQuality ? 90 : 130;
   const leafShape = new THREE.Shape();
   leafShape.moveTo(0, -0.08);
   leafShape.quadraticCurveTo(0.06, 0, 0, 0.10);
@@ -2491,7 +2519,19 @@ export function createGraveyardBackground(
     materials
   );
 
+  if (!shadowsEnabled) {
+    group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh || (obj as THREE.InstancedMesh).isInstancedMesh) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      }
+    });
+  }
+
+  const graveClones = consolidateSolidMaterialsForBatching(group, animatedExclude);
+  bakeFakeLightsIntoGroup(group, graveyardFakeLights, animatedExclude);
   mergeStaticGroupMeshes(group, animatedExclude, geometries);
+  cleanupMergedVertexClones(graveClones, geometries);
 
   // Freeze static transform matrices across graveyard hierarchy (keep moving mists, raven heads, zombies dynamic)
   const dynamicGraveSet = new Set<THREE.Object3D>();
@@ -2520,11 +2560,8 @@ export function createGraveyardBackground(
       for (let i = 0; i < lanterns.length; i++) {
         const l = lanterns[i];
         const flicker = Math.sin(time * 7.2 + l.phase) * 0.14 + Math.cos(time * 13.5 + l.phase * 1.4) * 0.08;
-        const gMat = l.glass.material as THREE.MeshStandardMaterial;
+        const gMat = l.glass.material as THREE.MeshLambertMaterial;
         gMat.emissiveIntensity = 2.25 + flicker * 1.4;
-        if (l.light) {
-          l.light.intensity = l.baseIntensity + flicker * 1.2;
-        }
       }
 
       for (let i = 0; i < mistPatches.length; i++) {
@@ -2538,12 +2575,15 @@ export function createGraveyardBackground(
         rv.head.rotation.x = Math.pow(Math.max(0, Math.sin(time * 2.4 + rv.phase * 1.7)), 6) * 0.24;
       }
 
-      for (let i = 0; i < moteCount; i++) {
-        const idx = i * 3;
-        motePositions[idx] += Math.sin(time * 0.65 + i) * dt * 0.22;
-        motePositions[idx + 1] += Math.cos(time * 0.85 + i * 0.7) * dt * 0.18;
+      graveyardTimeUniform.value = time;
+
+      for (let i = 0; i < emergingHands.length; i++) {
+        const eh = emergingHands[i];
+        const twitch = Math.pow(Math.max(0, Math.sin(time * 2.3 + eh.phase)), 8) * 0.09;
+        eh.pivot.rotation.x = 0.08 + Math.sin(time * 1.45 + eh.phase) * 0.08 + twitch;
+        eh.pivot.rotation.y = 0.15 + Math.cos(time * 0.95 + eh.phase) * 0.14;
+        eh.pivot.rotation.z = -0.08 + Math.sin(time * 1.85 + eh.phase * 1.3) * 0.07;
       }
-      moteAttr.needsUpdate = true;
 
       zombieCtrl.update(dt, time);
     },

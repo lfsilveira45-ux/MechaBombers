@@ -26,6 +26,7 @@ export interface BotPlan {
   claimedTargetKey: number;
   decisionJitter: number;
   personalitySeed: number;
+  mountActionCooldown: number;
 }
 
 export const CARDINAL_DIRS: Array<{ dx: number; dy: number; dir: Direction }> = [
@@ -42,20 +43,16 @@ export const DIAG_DIRS: Array<{ dx: number; dy: number }> = [
   { dx: 1, dy: 1 },
 ];
 
-const _scratchDirs = [...CARDINAL_DIRS];
+const [D0, D1, D2, D3] = CARDINAL_DIRS;
+export const CARDINAL_DIR_PERMS: ReadonlyArray<ReadonlyArray<{ dx: number; dy: number; dir: Direction }>> = [
+  [D0, D1, D2, D3], [D0, D1, D3, D2], [D0, D2, D1, D3], [D0, D2, D3, D1], [D0, D3, D1, D2], [D0, D3, D2, D1],
+  [D1, D0, D2, D3], [D1, D0, D3, D2], [D1, D2, D0, D3], [D1, D2, D3, D0], [D1, D3, D0, D2], [D1, D3, D2, D0],
+  [D2, D0, D1, D3], [D2, D0, D3, D1], [D2, D1, D0, D3], [D2, D1, D3, D0], [D2, D3, D0, D1], [D2, D3, D1, D0],
+  [D3, D0, D1, D2], [D3, D0, D2, D1], [D3, D1, D0, D2], [D3, D1, D2, D0], [D3, D2, D0, D1], [D3, D2, D1, D0],
+];
 
-export function getShuffledCardinalDirs(): Array<{ dx: number; dy: number; dir: Direction }> {
-  _scratchDirs[0] = CARDINAL_DIRS[0];
-  _scratchDirs[1] = CARDINAL_DIRS[1];
-  _scratchDirs[2] = CARDINAL_DIRS[2];
-  _scratchDirs[3] = CARDINAL_DIRS[3];
-  for (let i = 3; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    const temp = _scratchDirs[i];
-    _scratchDirs[i] = _scratchDirs[j];
-    _scratchDirs[j] = temp;
-  }
-  return _scratchDirs;
+export function getShuffledCardinalDirs(): ReadonlyArray<{ dx: number; dy: number; dir: Direction }> {
+  return CARDINAL_DIR_PERMS[(Math.random() * 24) | 0];
 }
 
 export function getEffectiveBotSpeed(bot: PlayerStats): number {

@@ -75,6 +75,57 @@ export class CameraController {
     const centerX = (cols - 1) / 2;
     const centerZ = (rows - 1) / 2;
 
+    // Dramatic Defense Mode Tower Destruction Camera Focus
+    const destroyedTeam =
+      state.roundState === 'match_over' && state.deathmatch?.modeVariant === 'defense'
+        ? state.deathmatch.defense?.destroyedTowerTeam
+        : null;
+    if (destroyedTeam && state.deathmatch?.defense) {
+      const tower = state.deathmatch.defense.towers[destroyedTeam];
+      if (tower) {
+        const elapsed = state.deathmatch.defense.destructionElapsed || 0;
+        const sideOffset = tower.team === 'blue' ? 2.6 : -2.6;
+        const desiredCamX = tower.x + sideOffset;
+        const desiredCamY = 4.65;
+        const desiredCamZ = tower.y + 6.95;
+
+        const dampAlpha = 1 - Math.exp(-5.4 * Math.min(0.1, Math.max(0.001, deltaTime)));
+        this.targetFocus.set(tower.x, 1.05, tower.y);
+        this.cameraFocus.lerp(this.targetFocus, dampAlpha);
+
+        camera.position.x = THREE.MathUtils.lerp(camera.position.x, desiredCamX, dampAlpha);
+        camera.position.y = THREE.MathUtils.lerp(camera.position.y, desiredCamY, dampAlpha);
+        camera.position.z = THREE.MathUtils.lerp(camera.position.z, desiredCamZ, dampAlpha);
+
+        let shakeX = 0;
+        let shakeY = 0;
+        if (elapsed >= 0.65 && elapsed < 1.1) {
+          const buildAmp = 0.05 * ((elapsed - 0.65) / 0.45);
+          shakeX = Math.sin(elapsed * 78) * buildAmp;
+          shakeY = Math.cos(elapsed * 66) * buildAmp;
+        } else if (elapsed >= 1.1 && elapsed < 1.95) {
+          const decay = Math.max(0, 1 - (elapsed - 1.1) / 0.85);
+          const boomAmp = 0.34 * decay * decay;
+          shakeX = Math.sin(elapsed * 85) * boomAmp;
+          shakeY = Math.cos(elapsed * 72) * boomAmp;
+        }
+
+        camera.position.x += shakeX;
+        camera.position.y += shakeY;
+        camera.lookAt(
+          this.cameraFocus.x + shakeX * 0.35,
+          this.cameraFocus.y + shakeY * 0.35,
+          this.cameraFocus.z
+        );
+
+        dirLight.position.set(tower.x + 6, 18, tower.y + 10);
+        dirLight.target.position.set(tower.x, 0, tower.y);
+        dirLight.target.updateMatrixWorld();
+        this.overviewCameraDirty = true;
+        return;
+      }
+    }
+
     if (this.cameraMode === 'overview') {
       this.targetFocus.set(centerX, 0.2, centerZ);
       this.cameraFocus.copy(this.targetFocus);
@@ -82,7 +133,8 @@ export class CameraController {
       const pitch = (56 * Math.PI) / 180;
       const sinPitch = Math.sin(pitch);
       const cosPitch = Math.cos(pitch);
-      const sizeKey = (cols << 8) | rows;
+      const isDm = Boolean(state.deathmatch);
+      const sizeKey = ((isDm ? 1 : 0) << 16) | (cols << 8) | rows;
 
       if (this.cachedOverviewAspect !== aspect || this.cachedOverviewSizeKey !== sizeKey) {
         this.cachedOverviewAspect = aspect;
@@ -91,13 +143,13 @@ export class CameraController {
         const vFovRad = (camera.fov * Math.PI) / 180;
         const tanV = Math.tan(vFovRad / 2);
 
-        const marginV = aspect >= 1.0 ? 0.94 : 0.93;
-        const marginH = 0.95;
+        const marginV = isDm ? (aspect >= 1.0 ? 0.90 : 0.87) : aspect >= 1.0 ? 0.94 : 0.93;
+        const marginH = isDm ? 0.96 : 0.95;
 
-        const minX = -1.5;
-        const maxX = cols + 0.5;
-        const minZ = -1.5;
-        const maxZ = rows + 0.5;
+        const minX = isDm ? -0.8 : -1.5;
+        const maxX = isDm ? cols - 0.2 : cols + 0.5;
+        const minZ = isDm ? -0.8 : -1.5;
+        const maxZ = isDm ? rows - 0.2 : rows + 0.5;
 
         const checkPoints = [
           { x: minX, y: 1.05, z: minZ },
@@ -138,6 +190,9 @@ export class CameraController {
         const distance = this.cachedOverviewDist;
         camera.position.set(centerX, distance * sinPitch, centerZ + distance * cosPitch);
         camera.lookAt(centerX, 0.2, centerZ);
+        dirLight.position.set(centerX + 8, 26, centerZ + 14);
+        dirLight.target.position.set(centerX, 0, centerZ);
+        dirLight.target.updateMatrixWorld();
         this.overviewCameraDirty = false;
       }
     } else if (this.cameraMode === 'tactical') {

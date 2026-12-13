@@ -42,7 +42,7 @@ export const MatchTimerWidget: React.FC<MatchTimerWidgetProps> = React.memo(({
       }}
       className={`flex items-center justify-center gap-2.5 px-3 select-none ${
         standalone
-          ? 'rounded-2xl bg-[#07132c]/82 backdrop-blur-md border border-[#38bdf8]/75 shadow-[0_0_16px_rgba(34,211,238,0.22)]'
+          ? 'rounded-2xl bg-[#07132c]/92 border border-[#38bdf8]/75 shadow-[0_0_16px_rgba(34,211,238,0.22)]'
           : ''
       }`}
     >
@@ -50,11 +50,6 @@ export const MatchTimerWidget: React.FC<MatchTimerWidgetProps> = React.memo(({
       <svg
         viewBox="0 0 28 28"
         className={`w-6 h-6 shrink-0 ${isLow ? 'text-[#f87171]' : 'text-[#22d3ee]'}`}
-        style={{
-          filter: isLow
-            ? 'drop-shadow(0 0 6px rgba(248,113,113,0.75))'
-            : 'drop-shadow(0 0 6px rgba(34,211,238,0.85))',
-        }}
         fill="none"
       >
         <path d="M11 3h6M14 3v3" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
@@ -69,7 +64,7 @@ export const MatchTimerWidget: React.FC<MatchTimerWidgetProps> = React.memo(({
         </span>
         <span
           className={`font-accent font-black text-[22px] tracking-tight tabular-nums leading-tight ${
-            isLow ? 'text-[#fca5a5] animate-pulse' : 'text-white'
+            isLow ? 'text-[#f87171] drop-shadow-[0_0_8px_rgba(248,113,113,0.7)]' : 'text-white'
           }`}
         >
           {formatTime(timeRemaining)}
@@ -111,14 +106,14 @@ const TopBarIconButton: React.FC<TopBarIconButtonProps> = ({
         transform: `scale(${scale})`,
         transformOrigin: 'center center',
       }}
-      className={`rounded-full flex items-center justify-center transition-all select-none ${
+      className={`rounded-full flex items-center justify-center transition-transform select-none ${
         disabledInteraction ? 'pointer-events-none' : 'cursor-pointer active:scale-95'
       } ${
         locked ? 'opacity-40 grayscale' : ''
       } ${
         standalone
-          ? 'bg-[#07132c]/82 backdrop-blur-md shadow-[0_0_16px_rgba(34,211,238,0.22)]'
-          : 'bg-[#0b1f47]/65'
+          ? 'bg-[#07132c]/92 shadow-[0_0_16px_rgba(34,211,238,0.22)]'
+          : 'bg-[#0b1f47]/75'
       } ${
         activeHighlight
           ? 'border-[1.8px] border-[#facc15] text-[#fde047] shadow-[0_0_12px_rgba(250,204,21,0.45),inset_0_0_8px_rgba(250,204,21,0.2)] hover:brightness-110'
@@ -193,6 +188,24 @@ export const PauseActionWidget: React.FC<{
   </TopBarIconButton>
 ));
 
+export const SettingsActionWidget: React.FC<{
+  onClick?: () => void;
+  title: string;
+  scale?: number;
+  standalone?: boolean;
+  disabledInteraction?: boolean;
+}> = React.memo(({ onClick, title, scale, standalone, disabledInteraction }) => (
+  <TopBarIconButton
+    onClick={onClick}
+    title={title}
+    scale={scale}
+    standalone={standalone}
+    disabledInteraction={disabledInteraction}
+  >
+    <Sliders className="w-[21px] h-[21px] stroke-[2.1]" />
+  </TopBarIconButton>
+));
+
 interface ControlsQuickPopoverProps {
   isPt: boolean;
   showGamepad: boolean;
@@ -214,7 +227,7 @@ export const ControlsQuickPopover: React.FC<ControlsQuickPopoverProps> = ({
 }) => {
   return (
     <div
-      className="fixed top-20 right-4 z-40 w-72 rounded-2xl p-4 bg-[#07132c]/95 backdrop-blur-md border border-[#38bdf8]/80 shadow-[0_14px_34px_rgba(2,6,23,0.65),0_0_20px_rgba(34,211,238,0.22)] text-[#f0f9ff] pointer-events-auto select-none"
+      className="fixed top-20 right-4 z-40 w-72 rounded-2xl p-4 bg-[#07132c]/95 border border-[#38bdf8]/80 shadow-[0_14px_34px_rgba(2,6,23,0.65),0_0_20px_rgba(34,211,238,0.22)] text-[#f0f9ff] pointer-events-auto select-none"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-[#38bdf8]/25">

@@ -1,15 +1,71 @@
 import { useState, useEffect, useRef, useCallback, MutableRefObject } from 'react';
-import { GameSettings, DEFAULT_CUSTOM_ITEMS } from '../game/types';
+import {
+  GameSettings,
+  DEFAULT_CUSTOM_ITEMS,
+  GraphicsQualityPreset,
+  PostProcessingQuality,
+} from '../game/types';
 import { sound } from '../audio/soundEngine';
 import type { SceneManager } from '../graphics/sceneManager';
+import { appResourceManager } from '../graphics/appResourceManager';
+
+export type PresetGraphicsSlice = Pick<
+  GameSettings,
+  | 'antiAliasing'
+  | 'particleQuality'
+  | 'targetFps'
+  | 'dynamicResolution'
+  | 'resolutionScale'
+  | 'shadowsEnabled'
+  | 'postProcessingQuality'
+>;
+
+export const PRESET_GRAPHICS_DEFAULTS: Record<
+  Exclude<GraphicsQualityPreset, 'custom'>,
+  PresetGraphicsSlice
+> = {
+  performance: {
+    antiAliasing: 'off',
+    particleQuality: 'low',
+    targetFps: 60,
+    dynamicResolution: true,
+    resolutionScale: 1.0,
+    shadowsEnabled: false,
+    postProcessingQuality: 'off',
+  },
+  balanced: {
+    antiAliasing: 'fxaa',
+    particleQuality: 'high',
+    targetFps: 60,
+    dynamicResolution: true,
+    resolutionScale: 1.0,
+    shadowsEnabled: true,
+    postProcessingQuality: 'balanced',
+  },
+  ultra: {
+    antiAliasing: 'msaa_ultra',
+    particleQuality: 'high',
+    targetFps: 120,
+    dynamicResolution: false,
+    resolutionScale: 1.75,
+    shadowsEnabled: true,
+    postProcessingQuality: 'high',
+  },
+};
+
+export function resolveGraphicsPresetSettings(
+  preset: GraphicsQualityPreset
+): PresetGraphicsSlice {
+  if (preset === 'performance' || preset === 'ultra') {
+    return { ...PRESET_GRAPHICS_DEFAULTS[preset] };
+  }
+  return { ...PRESET_GRAPHICS_DEFAULTS.balanced };
+}
 
 function loadInitialSettings(): GameSettings {
   let savedMusic = 0.45;
   let savedSfx = 0.8;
   let savedPreset: GameSettings['graphicsPreset'] = 'balanced';
-  let savedAA: GameSettings['antiAliasing'] = 'msaa_ultra';
-  let savedFps: GameSettings['targetFps'] = 60;
-  let savedParticles: GameSettings['particleQuality'] = 'high';
 
   try {
     const m = localStorage.getItem('mb_music_volume');
@@ -26,13 +82,25 @@ function loadInitialSettings(): GameSettings {
     if (gp === 'performance' || gp === 'balanced' || gp === 'ultra' || gp === 'custom') {
       savedPreset = gp;
     }
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+
+  const defaults = resolveGraphicsPresetSettings(savedPreset);
+  let savedAA = defaults.antiAliasing;
+  let savedFps = defaults.targetFps;
+  let savedParticles = defaults.particleQuality;
+  let savedDynamicRes = defaults.dynamicResolution;
+  let savedResScale = defaults.resolutionScale;
+  let savedShadows = defaults.shadowsEnabled;
+  let savedPostFx: PostProcessingQuality = defaults.postProcessingQuality;
+  let savedPerfMonitor = false;
+
+  try {
     const aa = localStorage.getItem('mb_anti_aliasing');
     if (aa === 'off' || aa === 'fxaa' || aa === 'msaa_ultra') {
       savedAA = aa;
     }
-    try {
-      localStorage.removeItem('mb_resolution_scale');
-    } catch {}
     const fps = localStorage.getItem('mb_target_fps');
     if (fps !== null) {
       const fVal = parseInt(fps, 10);
@@ -40,6 +108,49 @@ function loadInitialSettings(): GameSettings {
     }
     const pq = localStorage.getItem('mb_particle_quality');
     if (pq === 'low' || pq === 'high') savedParticles = pq;
+
+    const dyn = localStorage.getItem('mb_dynamic_res');
+    if (dyn === 'true' || dyn === 'false') savedDynamicRes = dyn === 'true';
+
+    const rs = localStorage.getItem('mb_res_scale');
+    if (rs !== null) {
+      const parsed = parseFloat(rs);
+      if (!isNaN(parsed) && parsed >= 0.5 && parsed <= 2.0) {
+        savedResScale = parsed;
+      }
+    }
+
+    const sh = localStorage.getItem('mb_shadows');
+    if (sh === 'true' || sh === 'false') savedShadows = sh === 'true';
+
+    const pfx = localStorage.getItem('mb_postfx');
+    if (pfx === 'off' || pfx === 'balanced' || pfx === 'high') savedPostFx = pfx;
+
+    const pm = localStorage.getItem('mb_perf_monitor');
+    if (pm === 'true' || pm === 'false') savedPerfMonitor = pm === 'true';
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+
+  let savedUiTheme: 'light' | 'dark' = 'light';
+  try {
+    const ut = localStorage.getItem('mb_ui_theme');
+    if (ut === 'light' || ut === 'dark') {
+      savedUiTheme = ut;
+    }
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+  if (typeof document !== 'undefined') {
+    document.documentElement.classList.toggle('dark', savedUiTheme === 'dark');
+  }
+
+  let savedBombsDestroyItems = true;
+  try {
+    const bdi = localStorage.getItem('mb_bombs_destroy_items');
+    if (bdi === 'true' || bdi === 'false') {
+      savedBombsDestroyItems = bdi === 'true';
+    }
   } catch {
     // Ignore storage errors in restricted contexts
   }
@@ -61,6 +172,13 @@ function loadInitialSettings(): GameSettings {
     antiAliasing: savedAA,
     targetFps: savedFps,
     particleQuality: savedParticles,
+    dynamicResolution: savedDynamicRes,
+    resolutionScale: savedResScale,
+    shadowsEnabled: savedShadows,
+    postProcessingQuality: savedPostFx,
+    showPerformanceMonitor: savedPerfMonitor,
+    uiTheme: savedUiTheme,
+    bombsDestroyItems: savedBombsDestroyItems,
   };
 }
 
@@ -72,10 +190,14 @@ export function useGameSettings(sceneManagerRef: MutableRefObject<SceneManager |
     settingsRef.current = settings;
   }, [settings]);
 
-  // Sync initial volumes with sound engine on mount
+  // Sync initial volumes, theme class, and graphics context on mount
   useEffect(() => {
     sound.setMusicVolume(settings.musicVolume);
     sound.setSfxVolume(settings.sfxVolume);
+    document.documentElement.classList.toggle('dark', settings.uiTheme === 'dark');
+    appResourceManager.configureGraphicsContext({
+      graphicsPreset: settings.graphicsPreset,
+    });
   }, []);
 
   const handleUpdateSettings = useCallback(
@@ -114,9 +236,51 @@ export function useGameSettings(sceneManagerRef: MutableRefObject<SceneManager |
             localStorage.setItem('mb_particle_quality', newSettings.particleQuality);
           } catch {}
         }
+        if (newSettings.dynamicResolution !== undefined) {
+          try {
+            localStorage.setItem('mb_dynamic_res', String(newSettings.dynamicResolution));
+          } catch {}
+        }
+        if (newSettings.resolutionScale !== undefined) {
+          try {
+            localStorage.setItem('mb_res_scale', String(newSettings.resolutionScale));
+          } catch {}
+        }
+        if (newSettings.shadowsEnabled !== undefined) {
+          try {
+            localStorage.setItem('mb_shadows', String(newSettings.shadowsEnabled));
+          } catch {}
+        }
+        if (newSettings.postProcessingQuality !== undefined) {
+          try {
+            localStorage.setItem('mb_postfx', newSettings.postProcessingQuality);
+          } catch {}
+        }
+        if (newSettings.showPerformanceMonitor !== undefined) {
+          try {
+            localStorage.setItem('mb_perf_monitor', String(newSettings.showPerformanceMonitor));
+          } catch {}
+        }
+        if (newSettings.uiTheme !== undefined) {
+          if (typeof document !== 'undefined') {
+            document.documentElement.classList.toggle('dark', newSettings.uiTheme === 'dark');
+          }
+          try {
+            localStorage.setItem('mb_ui_theme', newSettings.uiTheme);
+          } catch {}
+        }
+        if (newSettings.bombsDestroyItems !== undefined) {
+          try {
+            localStorage.setItem('mb_bombs_destroy_items', String(newSettings.bombsDestroyItems));
+          } catch {}
+        }
 
         if (sceneManagerRef.current) {
           sceneManagerRef.current.applyGraphicsSettings(updated);
+        } else if (newSettings.graphicsPreset !== undefined) {
+          appResourceManager.configureGraphicsContext({
+            graphicsPreset: updated.graphicsPreset,
+          });
         }
 
         return updated;

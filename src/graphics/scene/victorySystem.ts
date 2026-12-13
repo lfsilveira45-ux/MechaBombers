@@ -1,7 +1,19 @@
 import * as THREE from 'three';
 import { GameState } from '../../game/logic';
 import { PlayerStats } from '../../game/types';
-import { setRobotVisorExpression } from '../models';
+import { setRobotVisorExpression, updateFuseLightningArcs } from '../models';
+import { applyHopperSpringLeg, HOPPER_SPRING_HEIGHT } from '../characters/robotShared';
+import {
+  type ClampEnergyMaterials,
+  type ClampRigRefs,
+  updateClampCranePistons,
+} from '../characters/clampModel';
+import {
+  type NovaEnergyMaterials,
+  type NovaRigRefs,
+  applyNovaSalvoAnimation,
+} from '../characters/novaModel';
+import { createStylizedMaterial } from '../stylizedLighting';
 
 const sharedVictoryLavaGeom = new THREE.SphereGeometry(0.08, 8, 8);
 const sharedVictoryLavaMats = [
@@ -127,6 +139,10 @@ export class VictorySystem {
           rightArm?: THREE.Object3D;
           leftLeg?: THREE.Object3D;
           rightLeg?: THREE.Object3D;
+          dishGroup?: THREE.Object3D;
+          echoSonarWaveGroup?: THREE.Object3D;
+          echoSonarGroundRing?: THREE.Object3D;
+          echoSonarChestWave?: THREE.Object3D;
           clampClaw?: THREE.Object3D;
           clawProngs: Array<THREE.Object3D | undefined>;
         }
@@ -138,6 +154,10 @@ export class VictorySystem {
         rightArm: pMesh.getObjectByName('rightArm'),
         leftLeg: pMesh.getObjectByName('leftLeg'),
         rightLeg: pMesh.getObjectByName('rightLeg'),
+        dishGroup: pMesh.getObjectByName('dishGroup'),
+        echoSonarWaveGroup: pMesh.getObjectByName('echoSonarWaveGroup'),
+        echoSonarGroundRing: pMesh.getObjectByName('echoSonarGroundRing'),
+        echoSonarChestWave: pMesh.getObjectByName('echoSonarChestWave'),
         clampClaw: pMesh.getObjectByName('clamp_claw'),
         clawProngs: [
           pMesh.getObjectByName('clawProng_0'),
@@ -288,13 +308,13 @@ export class VictorySystem {
           plant = new THREE.Group();
           plant.name = 'sprout_plant';
 
-          const stalkMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.4 });
+          const stalkMat = createStylizedMaterial('foliage', { color: 0x16a34a, roughness: 0.4 });
           const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.22, 1.4, 16), stalkMat);
           stalk.name = 'stalk';
           stalk.position.y = 0.7;
           plant.add(stalk);
 
-          const leafMat = new THREE.MeshStandardMaterial({
+          const leafMat = createStylizedMaterial('foliage', {
             color: 0x22c55e,
             roughness: 0.3,
             side: THREE.DoubleSide,
@@ -309,7 +329,7 @@ export class VictorySystem {
             plant.add(leaf);
           }
 
-          const flowerMat = new THREE.MeshStandardMaterial({
+          const flowerMat = createStylizedMaterial('painted_armor', {
             color: 0xfacc15,
             roughness: 0.2,
             metalness: 0.2,
@@ -322,7 +342,7 @@ export class VictorySystem {
           flowerCore.name = 'flowerCore';
           plant.add(flowerCore);
 
-          const petalMat = new THREE.MeshStandardMaterial({
+          const petalMat = createStylizedMaterial('foliage', {
             color: 0x4ade80,
             roughness: 0.3,
             side: THREE.DoubleSide,
@@ -386,6 +406,7 @@ export class VictorySystem {
         if (leftArm) leftArm.rotation.set(-Math.PI * 0.9, 0, -0.15);
         if (rightArm) rightArm.rotation.set(-Math.PI * 0.9, 0, 0.15);
         if (head) head.rotation.set(-0.55, 0, 0);
+        updateFuseLightningArcs(pMesh, time, 1.25);
 
         const arcCount = 6;
         let lightningGroup = this.victoryEffectsGroup.getObjectByName(
@@ -474,68 +495,80 @@ export class VictorySystem {
 
       case 'hopper': {
         pMesh.rotation.set(0, 0, 0);
+        const leftEar = head?.getObjectByName('leftEar');
+        const rightEar = head?.getObjectByName('rightEar');
 
         if (t < 0.7) {
           const hopT = t / 0.7;
           if (hopT < 0.25) {
-            const sq = 0.55;
-            if (leftLeg) leftLeg.scale.set(1, sq, 1);
-            if (rightLeg) rightLeg.scale.set(1, sq, 1);
-            pMesh.position.set(winner.x, -0.1, winner.y);
+            const sq = 0.56;
+            applyHopperSpringLeg(leftLeg, sq);
+            applyHopperSpringLeg(rightLeg, sq);
+            pMesh.position.set(winner.x, -(1 - sq) * HOPPER_SPRING_HEIGHT, winner.y);
+            if (leftEar) leftEar.rotation.set(-0.24, 0.10, 0.40);
+            if (rightEar) rightEar.rotation.set(-0.24, -0.10, -0.40);
           } else {
             const jumpFrac = (hopT - 0.25) / 0.75;
             const h = Math.sin(jumpFrac * Math.PI) * 0.65;
             pMesh.position.set(winner.x, h, winner.y);
-            const stretch = 1.0 + Math.sin(jumpFrac * Math.PI) * 0.3;
-            if (leftLeg) leftLeg.scale.set(1, stretch, 1);
-            if (rightLeg) rightLeg.scale.set(1, stretch, 1);
+            const stretch = 1.0 + Math.sin(jumpFrac * Math.PI) * 0.30;
+            applyHopperSpringLeg(leftLeg, stretch);
+            applyHopperSpringLeg(rightLeg, stretch);
+            if (leftEar) leftEar.rotation.set(-0.38, 0.10, 0.30);
+            if (rightEar) rightEar.rotation.set(-0.38, -0.10, -0.30);
           }
           if (leftArm) leftArm.rotation.set(-0.8, 0, -0.3);
           if (rightArm) rightArm.rotation.set(-0.8, 0, 0.3);
         } else if (t < 1.5) {
           const hopT = (t - 0.7) / 0.8;
           if (hopT < 0.22) {
-            const sq = 0.42;
-            if (leftLeg) leftLeg.scale.set(1, sq, 1);
-            if (rightLeg) rightLeg.scale.set(1, sq, 1);
-            pMesh.position.set(winner.x, -0.15, winner.y);
+            const sq = 0.48;
+            applyHopperSpringLeg(leftLeg, sq);
+            applyHopperSpringLeg(rightLeg, sq);
+            pMesh.position.set(winner.x, -(1 - sq) * HOPPER_SPRING_HEIGHT, winner.y);
           } else {
             const jumpFrac = (hopT - 0.22) / 0.78;
             const h = Math.sin(jumpFrac * Math.PI) * 1.35;
             pMesh.position.set(winner.x, h, winner.y);
-            const stretch = 1.0 + Math.sin(jumpFrac * Math.PI) * 0.45;
-            if (leftLeg) leftLeg.scale.set(1, stretch, 1);
-            if (rightLeg) rightLeg.scale.set(1, stretch, 1);
+            const stretch = 1.0 + Math.sin(jumpFrac * Math.PI) * 0.42;
+            applyHopperSpringLeg(leftLeg, stretch);
+            applyHopperSpringLeg(rightLeg, stretch);
+            if (leftEar) leftEar.rotation.set(-0.44, 0.10, 0.28);
+            if (rightEar) rightEar.rotation.set(-0.44, -0.10, -0.28);
           }
           if (leftArm) leftArm.rotation.set(-1.2, 0, -0.4);
           if (rightArm) rightArm.rotation.set(-1.2, 0, 0.4);
         } else if (t < 2.45) {
           const hopT = (t - 1.5) / 0.95;
           if (hopT < 0.2) {
-            const sq = 0.28;
-            if (leftLeg) leftLeg.scale.set(1, sq, 1);
-            if (rightLeg) rightLeg.scale.set(1, sq, 1);
-            pMesh.position.set(winner.x, -0.2, winner.y);
+            const sq = 0.44;
+            applyHopperSpringLeg(leftLeg, sq);
+            applyHopperSpringLeg(rightLeg, sq);
+            pMesh.position.set(winner.x, -(1 - sq) * HOPPER_SPRING_HEIGHT, winner.y);
             pMesh.rotation.x = 0;
           } else {
             const jumpFrac = (hopT - 0.2) / 0.8;
             const h = Math.sin(jumpFrac * Math.PI) * 2.2;
             pMesh.position.set(winner.x, h, winner.y);
             pMesh.rotation.x = -jumpFrac * Math.PI * 2;
-            const stretch = 1.0 + Math.sin(jumpFrac * Math.PI) * 0.55;
-            if (leftLeg) leftLeg.scale.set(1, stretch, 1);
-            if (rightLeg) rightLeg.scale.set(1, stretch, 1);
+            const stretch = 1.0 + Math.sin(jumpFrac * Math.PI) * 0.48;
+            applyHopperSpringLeg(leftLeg, stretch);
+            applyHopperSpringLeg(rightLeg, stretch);
+            if (leftEar) leftEar.rotation.set(-0.52, 0.10, 0.26);
+            if (rightEar) rightEar.rotation.set(-0.52, -0.10, -0.26);
           }
           if (leftArm) leftArm.rotation.set(-1.6, 0, -0.3);
           if (rightArm) rightArm.rotation.set(-1.6, 0, 0.3);
         } else {
           pMesh.rotation.set(0, 0, 0);
           pMesh.position.set(winner.x, 0, winner.y);
-          if (leftLeg) leftLeg.scale.set(1, 1, 1);
-          if (rightLeg) rightLeg.scale.set(1, 1, 1);
+          applyHopperSpringLeg(leftLeg, 1);
+          applyHopperSpringLeg(rightLeg, 1);
           if (leftArm) leftArm.rotation.set(-2.2, 0, -0.6);
           if (rightArm) rightArm.rotation.set(-2.2, 0, 0.6);
           if (head) head.rotation.set(-0.2, 0, 0);
+          if (leftEar) leftEar.rotation.set(-0.16, 0.10, 0.44);
+          if (rightEar) rightEar.rotation.set(-0.16, -0.10, -0.44);
         }
         break;
       }
@@ -573,6 +606,40 @@ export class VictorySystem {
             leftLeg.rotation.set(0.1, 0, 0);
           }
         }
+        if (vParts.dishGroup) {
+          vParts.dishGroup.rotation.set(0.24, 0.06 + Math.sin(time * 6.5) * 0.52, -0.28);
+        }
+        const echoMats = pMesh.userData.echoEnergyMats as
+          | {
+              cyanEmissive: THREE.MeshStandardMaterial;
+              cyanHotCore: THREE.MeshStandardMaterial;
+              dishRimMat: THREE.MeshStandardMaterial;
+              dishBeaconMat: THREE.MeshStandardMaterial;
+              waveEmblemMat: THREE.MeshStandardMaterial;
+              sonarRingMat: THREE.MeshBasicMaterial;
+            }
+          | undefined;
+        if (echoMats) {
+          const wave = Math.sin(time * 9.5) * 0.5 + 0.5;
+          echoMats.cyanEmissive.emissiveIntensity = 2.25 + wave * 0.55;
+          echoMats.cyanHotCore.emissiveIntensity = 2.85 + wave * 0.65;
+          echoMats.dishRimMat.emissiveIntensity = 2.45 + wave * 0.70;
+          echoMats.dishBeaconMat.emissiveIntensity = 3.10 + wave * 0.85;
+          echoMats.waveEmblemMat.emissiveIntensity = 2.35 + wave * 0.60;
+          if (vParts.echoSonarWaveGroup) {
+            vParts.echoSonarWaveGroup.visible = true;
+            const pulsePhase = (time * 1.8) % 1.0;
+            const ringScale = 0.72 + pulsePhase * 1.55;
+            echoMats.sonarRingMat.opacity = Math.sin(pulsePhase * Math.PI) * 0.72;
+            if (vParts.echoSonarGroundRing) {
+              vParts.echoSonarGroundRing.scale.set(ringScale, ringScale, 1);
+            }
+            if (vParts.echoSonarChestWave) {
+              const chestScale = 0.68 + pulsePhase * 1.35;
+              vParts.echoSonarChestWave.scale.set(chestScale, chestScale, chestScale);
+            }
+          }
+        }
         break;
       }
 
@@ -585,16 +652,25 @@ export class VictorySystem {
           rightArm.rotation.set(-Math.PI * 0.72, 0.2, 0.35);
         }
 
-        const clampClaw = vParts.clampClaw;
-        if (clampClaw) {
-          clampClaw.rotation.set(0.45 + Math.sin(time * 6) * 0.18, -0.15, 0.1);
+        const clampRig = pMesh.userData.clampRig as ClampRigRefs | undefined;
+        if (clampRig) {
+          const craneBob = Math.sin(time * 5.0) * 0.12;
+          const segBRotX = 0.14 + Math.sin(time * 5.0) * 0.10;
+          clampRig.cranePivot.rotation.set(0.28 + craneBob, -0.14, 0);
+          clampRig.segB.rotation.set(segBRotX, 0, 0);
+          updateClampCranePistons(clampRig, segBRotX);
+          clampRig.clawHead.rotation.set(-0.22 + Math.sin(time * 6) * 0.14, -0.14, 0.04);
+          const jawSnap = 0.14 + Math.sin(time * 9.5) * 0.24;
+          clampRig.leftJaw.rotation.set(0, 0, -jawSnap);
+          clampRig.rightJaw.rotation.set(0, 0, jawSnap);
         }
 
-        for (let p = 0; p < 3; p++) {
-          const prong = vParts.clawProngs[p];
-          if (prong) {
-            prong.rotation.z = 0.14 + Math.sin(time * 10) * 0.26;
-          }
+        const clampMats = pMesh.userData.clampEnergyMats as ClampEnergyMaterials | undefined;
+        if (clampMats) {
+          const surge = Math.sin(time * 9.0) * 0.5 + 0.5;
+          clampMats.cyanEmissive.emissiveIntensity = 2.35 + surge * 0.55;
+          clampMats.cyanHotCore.emissiveIntensity = 2.95 + surge * 0.65;
+          clampMats.cyanGlassOuter.emissiveIntensity = 0.65 + surge * 0.25;
         }
 
         if (leftArm) {
@@ -602,7 +678,7 @@ export class VictorySystem {
           leftArm.rotation.set(0.35, 0, -0.35);
         }
         if (head) {
-          head.rotation.set(-0.1, 0, Math.sin(time * 4) * 0.15);
+          head.rotation.set(-0.1, 0, Math.sin(time * 4) * 0.12);
         }
         break;
       }
@@ -667,6 +743,13 @@ export class VictorySystem {
         thrusters.position.set(winner.x, pMesh.position.y + 0.02, winner.y);
         const plumeFlicker = 1.0 + Math.sin(time * 40) * 0.28;
         thrusters.scale.set(1.0, plumeFlicker, 1.0);
+
+        const novaRig = pMesh.userData.novaRig as NovaRigRefs | undefined;
+        const novaMats = pMesh.userData.novaEnergyMats as NovaEnergyMaterials | undefined;
+        if (novaRig || novaMats) {
+          const salvoCycle = Math.min(0.80, t / 2.2);
+          applyNovaSalvoAnimation(novaRig, novaMats, salvoCycle, time, 1.15);
+        }
         break;
       }
     }

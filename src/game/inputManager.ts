@@ -78,11 +78,17 @@ const STORAGE_KEY_MAPPINGS = 'mb_gamepad_mappings_v2';
 class InputManager {
   private pressedKeys: Set<string> = new Set();
   private prevKeyStates: Set<string> = new Set();
+  private keysDirty: boolean = false;
 
   // Track previous button states for gameplay edge triggering per pad
   private prevGamepadButtons: Map<number, boolean[]> = new Map();
+  private curGamepadButtons: Map<number, boolean[]> = new Map();
   // Separate edge trackers for UI / Pause / System / Stage selectors so they never conflict
   private prevEdgeButtons: Map<string, boolean[]> = new Map();
+
+  // Per-frame cached navigator.getGamepads() result & pooled snapshot objects
+  private frameGamepads: (Gamepad | null)[] | null = null;
+  private snapshotPool: Map<InputDevice, PlayerInputSnapshot> = new Map();
 
   // Connection order tracking (pad indices sorted by connection order)
   private connectionOrder: number[] = [];
@@ -212,6 +218,7 @@ class InputManager {
     if (e.key) {
       this.pressedKeys.add(e.key.toLowerCase());
     }
+    this.keysDirty = true;
   };
 
   private handleKeyUp = (e: KeyboardEvent) => {
@@ -219,6 +226,7 @@ class InputManager {
     if (e.key) {
       this.pressedKeys.delete(e.key.toLowerCase());
     }
+    this.keysDirty = true;
   };
 
   /**
@@ -354,6 +362,23 @@ class InputManager {
   }
 
   /**
+   * Internal non-allocating frame-cached accessor for navigator.getGamepads()
+   */
+  private getFrameGamepads(): (Gamepad | null)[] {
+    if (this.frameGamepads) return this.frameGamepads;
+    if (typeof navigator === 'undefined' || !navigator.getGamepads) {
+      this.frameGamepads = [];
+      return this.frameGamepads;
+    }
+    this.frameGamepads = navigator.getGamepads() as (Gamepad | null)[];
+    return this.frameGamepads;
+  }
+
+  public getMappingRef(gamepadIndex: number): Readonly<GamepadButtonMapping> {
+    return this.gamepadMappings.get(gamepadIndex) || DEFAULT_GAMEPAD_MAPPING;
+  }
+
+  /**
    * Get or set button mappings for a specific gamepad
    */
   public getMapping(gamepadIndex: number): GamepadButtonMapping {
@@ -376,7 +401,7 @@ class InputManager {
    */
   private pollEdgeAcrossConnectedPads(
     namespace: string,
-    selector: (mapping: GamepadButtonMapping) => number
+    selector: (mapping: Readonly<GamepadButtonMapping>) => number
   ): boolean {
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return false;
     const pads = navigator.getGamepads();
@@ -386,18 +411,21 @@ class InputManager {
       const pad = pads[i];
       if (!pad || !pad.connected) continue;
       const key = `${namespace}_${pad.index}`;
-      const prev = this.prevEdgeButtons.get(key) || [];
-      const cur: boolean[] = [];
-      const targetBtn = selector(this.getMapping(pad.index));
+      let prev = this.prevEdgeButtons.get(key);
+      if (!prev) {
+        prev = [];
+        this.prevEdgeButtons.set(key, prev);
+      }
+      const targetBtn = selector(this.getMappingRef(pad.index));
 
       for (let b = 0; b < pad.buttons.length; b++) {
         const down = !!pad.buttons[b]?.pressed;
-        cur[b] = down;
-        if (b === targetBtn && down && !prev[b]) {
+        const wasDown = !!prev[b];
+        prev[b] = down;
+        if (b === targetBtn && down && !wasDown) {
           triggered = true;
         }
       }
-      this.prevEdgeButtons.set(key, cur);
     }
 
     return triggered;
@@ -418,7 +446,7 @@ class InputManager {
     if (this.isUiNavigationSuppressed() || typeof navigator === 'undefined' || !navigator.getGamepads) {
       return { pausePressed: false, cameraPressed: false };
     }
-    const pads = navigator.getGamepads();
+    const pads = this.getFrameGamepads();
     let pausePressed = false;
     let cameraPressed = false;
 
@@ -426,17 +454,20 @@ class InputManager {
       const pad = pads[i];
       if (!pad || !pad.connected) continue;
       const key = `sys_spectate_${pad.index}`;
-      const prev = this.prevEdgeButtons.get(key) || [];
-      const cur: boolean[] = [];
-      const mapping = this.getMapping(pad.index);
+      let prev = this.prevEdgeButtons.get(key);
+      if (!prev) {
+        prev = [];
+        this.prevEdgeButtons.set(key, prev);
+      }
+      const mapping = this.getMappingRef(pad.index);
 
       for (let b = 0; b < pad.buttons.length; b++) {
         const down = !!pad.buttons[b]?.pressed;
-        cur[b] = down;
-        if (b === mapping.pause && down && !prev[b]) pausePressed = true;
-        if (b === mapping.camera && down && !prev[b]) cameraPressed = true;
+        const wasDown = !!prev[b];
+        prev[b] = down;
+        if (b === mapping.pause && down && !wasDown) pausePressed = true;
+        if (b === mapping.camera && down && !wasDown) cameraPressed = true;
       }
-      this.prevEdgeButtons.set(key, cur);
     }
     return { pausePressed, cameraPressed };
   }
@@ -456,17 +487,20 @@ class InputManager {
       const pad = pads[i];
       if (!pad || !pad.connected) continue;
       const key = `stage_sel_${pad.index}`;
-      const prev = this.prevEdgeButtons.get(key) || [];
-      const cur: boolean[] = [];
-      const mapping = this.getMapping(pad.index);
+      let prev = this.prevEdgeButtons.get(key);
+      if (!prev) {
+        prev = [];
+        this.prevEdgeButtons.set(key, prev);
+      }
+      const mapping = this.getMappingRef(pad.index);
 
       for (let b = 0; b < pad.buttons.length; b++) {
         const down = !!pad.buttons[b]?.pressed;
-        cur[b] = down;
-        if (b === mapping.stageLeft && down && !prev[b]) left = true;
-        if (b === mapping.stageRight && down && !prev[b]) right = true;
+        const wasDown = !!prev[b];
+        prev[b] = down;
+        if (b === mapping.stageLeft && down && !wasDown) left = true;
+        if (b === mapping.stageRight && down && !wasDown) right = true;
       }
-      this.prevEdgeButtons.set(key, cur);
     }
 
     return { left, right };
@@ -476,23 +510,43 @@ class InputManager {
    * Poll input for a specific assigned device
    */
   public pollPlayerInput(device: InputDevice): PlayerInputSnapshot {
-    const result: PlayerInputSnapshot = {
-      direction: 'none',
-      analogX: 0,
-      analogY: 0,
-      analogMagnitude: 1,
-      bombPressed: false,
-      bombHeld: false,
-      actionPressed: false,
-      actionHeld: false,
-      glovePressed: false,
-      gloveHeld: false,
-      punchPressed: false,
-      specialPressed: false,
-      mountPressed: false,
-      pausePressed: false,
-      cameraPressed: false,
-    };
+    let result = this.snapshotPool.get(device);
+    if (!result) {
+      result = {
+        direction: 'none',
+        analogX: 0,
+        analogY: 0,
+        analogMagnitude: 1,
+        bombPressed: false,
+        bombHeld: false,
+        actionPressed: false,
+        actionHeld: false,
+        glovePressed: false,
+        gloveHeld: false,
+        punchPressed: false,
+        specialPressed: false,
+        mountPressed: false,
+        pausePressed: false,
+        cameraPressed: false,
+      };
+      this.snapshotPool.set(device, result);
+    } else {
+      result.direction = 'none';
+      result.analogX = 0;
+      result.analogY = 0;
+      result.analogMagnitude = 1;
+      result.bombPressed = false;
+      result.bombHeld = false;
+      result.actionPressed = false;
+      result.actionHeld = false;
+      result.glovePressed = false;
+      result.gloveHeld = false;
+      result.punchPressed = false;
+      result.specialPressed = false;
+      result.mountPressed = false;
+      result.pausePressed = false;
+      result.cameraPressed = false;
+    }
 
     if (device === 'cpu') {
       return result;
@@ -726,76 +780,81 @@ class InputManager {
 
     // --- 5. Bluetooth & USB Gamepad Devices (gamepad_0 to gamepad_5 strictly per pad index) ---
     else if (device.startsWith('gamepad_')) {
-      const padIdx = parseInt(device.replace('gamepad_', ''), 10);
-      if (typeof navigator !== 'undefined' && navigator.getGamepads) {
-        const pads = navigator.getGamepads();
-        const pad = pads[padIdx];
+      const padIdx = parseInt(device.slice(8), 10);
+      const pads = this.getFrameGamepads();
+      const pad = pads[padIdx];
 
-        if (pad && pad.connected) {
-          const mapping = this.getMapping(padIdx);
-          const th = mapping.dpadThreshold;
+      if (pad && pad.connected) {
+        const mapping = this.getMappingRef(padIdx);
+        const th = mapping.dpadThreshold;
 
-          // Read mapped D-Pad buttons + Left Analog Stick
-          const ax0 = pad.axes[0] ?? 0;
-          const ax1 = pad.axes[1] ?? 0;
-          const dpadUp = !!pad.buttons[mapping.moveUp]?.pressed || ax1 < -th;
-          const dpadDown = !!pad.buttons[mapping.moveDown]?.pressed || ax1 > th;
-          const dpadLeft = !!pad.buttons[mapping.moveLeft]?.pressed || ax0 < -th;
-          const dpadRight = !!pad.buttons[mapping.moveRight]?.pressed || ax0 > th;
+        // Read mapped D-Pad buttons + Left Analog Stick
+        const ax0 = pad.axes[0] ?? 0;
+        const ax1 = pad.axes[1] ?? 0;
+        const buttons = pad.buttons;
+        const dpadUp = !!buttons[mapping.moveUp]?.pressed || ax1 < -th;
+        const dpadDown = !!buttons[mapping.moveDown]?.pressed || ax1 > th;
+        const dpadLeft = !!buttons[mapping.moveLeft]?.pressed || ax0 < -th;
+        const dpadRight = !!buttons[mapping.moveRight]?.pressed || ax0 > th;
 
-          if (dpadUp) result.direction = 'up';
-          else if (dpadDown) result.direction = 'down';
-          else if (dpadLeft) result.direction = 'left';
-          else if (dpadRight) result.direction = 'right';
+        if (dpadUp) result.direction = 'up';
+        else if (dpadDown) result.direction = 'down';
+        else if (dpadLeft) result.direction = 'left';
+        else if (dpadRight) result.direction = 'right';
 
-          if (Math.hypot(ax0, ax1) > th) {
-            result.analogX = ax0;
-            result.analogY = ax1;
-            result.analogMagnitude = Math.min(1, Math.hypot(ax0, ax1));
-          } else {
-            result.analogMagnitude = 1;
+        const magSq = ax0 * ax0 + ax1 * ax1;
+        if (magSq > th * th) {
+          result.analogX = ax0;
+          result.analogY = ax1;
+          result.analogMagnitude = Math.min(1, Math.sqrt(magSq));
+        } else {
+          result.analogMagnitude = 1;
+        }
+
+        const prevButtons = this.prevGamepadButtons.get(padIdx);
+        let curButtons = this.curGamepadButtons.get(padIdx);
+        if (!curButtons) {
+          curButtons = new Array<boolean>(buttons.length).fill(false);
+          this.curGamepadButtons.set(padIdx, curButtons);
+        } else if (curButtons.length !== buttons.length) {
+          curButtons.length = buttons.length;
+        }
+
+        for (let b = 0; b < buttons.length; b++) {
+          const isDown = !!buttons[b]?.pressed;
+          const wasDown = prevButtons ? !!prevButtons[b] : false;
+          curButtons[b] = isDown;
+
+          // B / Circle: Drop Bomb OR White Glove (held & pressed)
+          if (b === mapping.bomb) {
+            if (isDown) result.bombHeld = true;
+            if (isDown && !wasDown) result.bombPressed = true;
           }
 
-          const prevButtons = this.prevGamepadButtons.get(padIdx) || [];
-          const curButtons: boolean[] = [];
-
-          for (let b = 0; b < pad.buttons.length; b++) {
-            const isDown = !!pad.buttons[b]?.pressed;
-            curButtons[b] = isDown;
-
-            // B / Circle: Drop Bomb OR White Glove (held & pressed)
-            if (b === mapping.bomb) {
-              if (isDown) result.bombHeld = true;
-              if (isDown && !prevButtons[b]) result.bombPressed = true;
-            }
-
-            // A / Cross: Character Special Ability
-            if (b === mapping.special && isDown && !prevButtons[b]) {
-              result.specialPressed = true;
-            }
-
-            // Y / Triangle: Mount Ability
-            if (b === mapping.mountAbility && isDown && !prevButtons[b]) {
-              result.mountPressed = true;
-            }
-
-            // X / Square: Punch
-            if (b === mapping.punch && isDown && !prevButtons[b]) {
-              result.punchPressed = true;
-            }
-
-            // Select / Share: Camera Mode Switch
-            if (b === mapping.camera && isDown && !prevButtons[b]) {
-              result.cameraPressed = true;
-            }
-
-            // Start / Options: Pause / Unpause
-            if (b === mapping.pause && isDown && !prevButtons[b]) {
-              result.pausePressed = true;
-            }
+          // A / Cross: Character Special Ability
+          if (b === mapping.special && isDown && !wasDown) {
+            result.specialPressed = true;
           }
 
-          this.prevGamepadButtons.set(padIdx, curButtons);
+          // Y / Triangle: Mount Ability
+          if (b === mapping.mountAbility && isDown && !wasDown) {
+            result.mountPressed = true;
+          }
+
+          // X / Square: Punch
+          if (b === mapping.punch && isDown && !wasDown) {
+            result.punchPressed = true;
+          }
+
+          // Select / Share: Camera Mode Switch
+          if (b === mapping.camera && isDown && !wasDown) {
+            result.cameraPressed = true;
+          }
+
+          // Start / Options: Pause / Unpause
+          if (b === mapping.pause && isDown && !wasDown) {
+            result.pausePressed = true;
+          }
         }
       }
     }
@@ -807,7 +866,26 @@ class InputManager {
    * Called at end of frame loop to record edge states
    */
   public postUpdate() {
-    this.prevKeyStates = new Set(this.pressedKeys);
+    if (this.keysDirty) {
+      this.prevKeyStates.clear();
+      this.pressedKeys.forEach((k) => this.prevKeyStates.add(k));
+      this.keysDirty = false;
+    }
+
+    // Swap per-pad current button buffers into prevGamepadButtons in-place
+    if (this.curGamepadButtons.size > 0) {
+      this.curGamepadButtons.forEach((curBuf, padIdx) => {
+        const prevBuf = this.prevGamepadButtons.get(padIdx);
+        if (prevBuf) {
+          this.curGamepadButtons.set(padIdx, prevBuf);
+        } else {
+          this.curGamepadButtons.set(padIdx, new Array<boolean>(curBuf.length).fill(false));
+        }
+        this.prevGamepadButtons.set(padIdx, curBuf);
+      });
+    }
+
+    this.frameGamepads = null;
     this.prevTouchBombHeld = this.touchBombHeld;
     this.prevTouchActionHeld = this.touchActionHeld;
     this.prevTouchGloveHeld = this.touchGloveHeld;

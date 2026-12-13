@@ -62,7 +62,7 @@ export interface HudCanvasLayerProps {
   onElementDragStart?: (id: HUDElementId, e: React.PointerEvent) => void;
 }
 
-export const HudCanvasLayer: React.FC<HudCanvasLayerProps> = ({
+export const HudCanvasLayer: React.FC<HudCanvasLayerProps> = React.memo(({
   mode,
   layout,
   safeRect,
@@ -180,10 +180,11 @@ export const HudCanvasLayer: React.FC<HudCanvasLayerProps> = ({
     const isSelected = isEdit && selectedId === id;
     const meta = HUD_ELEMENT_META[id];
 
-    // Hide touch joystick & action buttons in 'play' mode when touch controls toggle is hidden
+    // Hide touch joystick & action buttons in 'play' mode when touch controls toggle is hidden or when match has only bots
+    const hasHumanPlayer = players ? players.some((pl) => !pl.isAi) : true;
     if (
       mode === 'play' &&
-      !showGamepad &&
+      (!showGamepad || !hasHumanPlayer) &&
       (id === 'joystick' ||
         id === 'bombButton' ||
         id === 'gloveButton' ||
@@ -285,7 +286,7 @@ export const HudCanvasLayer: React.FC<HudCanvasLayerProps> = ({
             width: topBarGroupBox.width,
             height: topBarGroupBox.height,
           }}
-          className="absolute rounded-full bg-[#07132c]/78 backdrop-blur-md border border-[#38bdf8]/75 shadow-[0_0_20px_rgba(34,211,238,0.22),inset_0_1px_0_rgba(186,230,253,0.18)] pointer-events-none z-10"
+          className="absolute rounded-full bg-[#07132c]/92 border border-[#38bdf8]/75 shadow-[0_0_20px_rgba(34,211,238,0.22),inset_0_1px_0_rgba(186,230,253,0.18)] pointer-events-none z-10"
         >
           <div
             style={{ left: topBarGroupBox.dividerOffsetX }}
@@ -453,4 +454,4 @@ export const HudCanvasLayer: React.FC<HudCanvasLayerProps> = ({
       )}
     </div>
   );
-};
+});

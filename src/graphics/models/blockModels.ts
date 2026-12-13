@@ -19,6 +19,18 @@ const sharedGemMat = markShared(new THREE.MeshStandardMaterial({
 
 export function getSharedPillarMaterials(theme: ArenaTheme) {
   let mats = pillarMaterialCache.get(theme);
+  if (
+    mats &&
+    (mats.mat.map?.userData?.isEvicted ||
+      mats.mat.normalMap?.userData?.isEvicted ||
+      mats.mat.roughnessMap?.userData?.isEvicted ||
+      mats.mat.emissiveMap?.userData?.isEvicted)
+  ) {
+    mats.mat.dispose();
+    mats.capMat.dispose();
+    pillarMaterialCache.delete(theme);
+    mats = undefined;
+  }
   if (!mats) {
     const maps = getPillarMaps(theme);
     const isToxic = theme === 'toxic_sewer';
@@ -89,6 +101,16 @@ export function getSharedPillarMaterials(theme: ArenaTheme) {
 
 export function getSharedSoftBlockMaterial(theme: ArenaTheme): THREE.MeshStandardMaterial {
   let mat = softBlockMaterialCache.get(theme);
+  if (
+    mat &&
+    (mat.map?.userData?.isEvicted ||
+      mat.normalMap?.userData?.isEvicted ||
+      mat.roughnessMap?.userData?.isEvicted)
+  ) {
+    mat.dispose();
+    softBlockMaterialCache.delete(theme);
+    mat = undefined;
+  }
   if (!mat) {
     const maps = getSoftBlockMaps(theme);
     const isIcy = theme === 'ice_castle';
@@ -184,47 +206,27 @@ let highDefPillarGeom: THREE.BufferGeometry | null = null;
 export function getHighDefPillarGeometry(): THREE.BufferGeometry {
   if (highDefPillarGeom) return highDefPillarGeom;
 
-  // 1. Base plinth (beveled stepped base) - bottom face at y=-0.48 rests flush on groundPlane
-  const baseRaw = new THREE.BoxGeometry(0.96, 0.12, 0.96);
+  // 1. Square stepped base plinth - bottom face at y=-0.48 rests flush on groundPlane
+  const baseRaw = new THREE.BoxGeometry(0.98, 0.12, 0.98);
   baseRaw.translate(0, -0.42, 0);
   const base1 = filterNonIndexedTriangles(baseRaw, (y0, y1, y2, _nx, ny) => {
     return !(ny < -0.7 && y0 <= -0.47 && y1 <= -0.47 && y2 <= -0.47);
   });
 
-  // 2. Main beveled body with chamfered corners (octagonal prism)
-  const body = new THREE.CylinderGeometry(0.60, 0.64, 0.72, 8).toNonIndexed();
-  body.rotateY(Math.PI / 8);
+  // 2. Crisp square column shaft with clean planar UVs for all arena textures
+  const bodyRaw = new THREE.BoxGeometry(0.90, 0.74, 0.90);
+  const body = filterNonIndexedTriangles(bodyRaw, (_y0, _y1, _y2, _nx, ny) => {
+    return Math.abs(ny) < 0.7;
+  });
 
-  // 3. Top crown plinth
-  const crown = new THREE.BoxGeometry(0.96, 0.12, 0.96).toNonIndexed();
+  // 3. Square top crown plinth
+  const crown = new THREE.BoxGeometry(0.98, 0.12, 0.98).toNonIndexed();
   crown.translate(0, 0.42, 0);
 
-  // 4. Center jewel/medallion core in 3D relief
-  const gemFront = new THREE.CylinderGeometry(0.12, 0.12, 0.08, 8).toNonIndexed();
-  gemFront.rotateX(Math.PI / 2);
-  gemFront.translate(0, 0, 0.46);
-
-  const gemBack = gemFront.clone();
-  gemBack.translate(0, 0, -0.92);
-
-  const gemLeft = new THREE.CylinderGeometry(0.12, 0.12, 0.08, 8).toNonIndexed();
-  gemLeft.rotateZ(Math.PI / 2);
-  gemLeft.translate(-0.46, 0, 0);
-
-  const gemRight = gemLeft.clone();
-  gemRight.translate(0.92, 0, 0);
-
-  const merged = BufferGeometryUtils.mergeGeometries(
-    [base1, body, crown, gemFront, gemBack, gemLeft, gemRight],
-    false
-  );
+  const merged = BufferGeometryUtils.mergeGeometries([base1, body, crown], false);
   base1.dispose();
   body.dispose();
   crown.dispose();
-  gemFront.dispose();
-  gemBack.dispose();
-  gemLeft.dispose();
-  gemRight.dispose();
 
   merged.computeBoundingBox();
   merged.computeBoundingSphere();
@@ -303,17 +305,16 @@ let highDefPillarOutlineGeom: THREE.BufferGeometry | null = null;
 export function getHighDefPillarOutlineGeometry(): THREE.BufferGeometry {
   if (highDefPillarOutlineGeom) return highDefPillarOutlineGeom;
 
-  // Clean outer hull envelope matching base, octagonal shaft, and crown without interior caps or tiny gem overhead (~52 tris vs ~172!)
-  const baseRaw = new THREE.BoxGeometry(0.96, 0.12, 0.96);
-  baseRaw.translate(0, -0.42, 0);
+  // Clean outer square hull envelope matching base, square shaft, and crown
+  const baseRaw = new THREE.BoxGeometry(0.98, 0.16, 0.98);
+  baseRaw.translate(0, -0.40, 0);
   const baseShell = filterNonIndexedTriangles(baseRaw, (_y0, _y1, _y2, _nx, ny) => Math.abs(ny) < 0.7);
 
-  const bodyRaw = new THREE.CylinderGeometry(0.60, 0.64, 0.72, 8);
-  bodyRaw.rotateY(Math.PI / 8);
+  const bodyRaw = new THREE.BoxGeometry(0.90, 0.74, 0.90);
   const bodyShell = filterNonIndexedTriangles(bodyRaw, (_y0, _y1, _y2, _nx, ny) => Math.abs(ny) < 0.7);
 
-  const crownRaw = new THREE.BoxGeometry(0.96, 0.12, 0.96);
-  crownRaw.translate(0, 0.42, 0);
+  const crownRaw = new THREE.BoxGeometry(0.98, 0.16, 0.98);
+  crownRaw.translate(0, 0.40, 0);
   const crownShell = filterNonIndexedTriangles(crownRaw, (_y0, _y1, _y2, _nx, ny) => ny >= -0.7);
 
   const geom = BufferGeometryUtils.mergeGeometries([baseShell, bodyShell, crownShell], false);

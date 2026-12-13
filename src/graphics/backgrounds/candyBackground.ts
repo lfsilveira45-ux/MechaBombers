@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import type { ArenaBackgroundController } from './types';
+import type { ArenaBackgroundController, BackgroundBuildOptions } from './types';
 import { mergeStaticGroupMeshes } from '../outlineUtils';
-
-const candyCanvasCache = new Map<string, HTMLCanvasElement>();
-const candyTexCache = new Map<string, THREE.CanvasTexture>();
+import {
+  createTexture,
+  createLinearDataTexture,
+  createNormalMapTexture,
+} from './backgroundTextureUtils';
 
 function makeCandyRng(seed: number): () => number {
   let s = seed >>> 0;
@@ -20,31 +22,14 @@ function getCandyTex(
   key: string,
   srgb = true,
   repeatX = 1,
-  repeatY = 1
-): THREE.CanvasTexture {
-  const fullKey = `${key}_${repeatX}_${repeatY}`;
-  const existing = candyTexCache.get(fullKey);
-  if (existing) return existing;
-
-  let canvas = candyCanvasCache.get(key);
-  if (!canvas) {
-    canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d')!;
-    draw(ctx, w, h);
-    candyCanvasCache.set(key, canvas);
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(repeatX, repeatY);
-  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  candyTexCache.set(fullKey, tex);
-  return tex;
+  repeatY = 1,
+  pixelSpaceDraw = false
+): THREE.Texture {
+  const scopedKey = `candy_${key}_${repeatX}_${repeatY}`;
+  const opts = { repeatX, repeatY, pixelSpaceDraw };
+  return srgb
+    ? createTexture(w, h, draw, scopedKey, opts)
+    : createLinearDataTexture(w, h, draw, scopedKey, opts);
 }
 
 function getCandyNormTex(
@@ -55,77 +40,21 @@ function getCandyNormTex(
   key: string,
   repeatX = 1,
   repeatY = 1
-): THREE.CanvasTexture {
-  const fullKey = `${key}_${repeatX}_${repeatY}`;
-  const existing = candyTexCache.get(fullKey);
-  if (existing) return existing;
-
-  let nCanvas = candyCanvasCache.get(key);
-  if (!nCanvas) {
-    const hCanvas = document.createElement('canvas');
-    hCanvas.width = w;
-    hCanvas.height = h;
-    const hCtx = hCanvas.getContext('2d')!;
-    drawHeight(hCtx, w, h);
-    const src = hCtx.getImageData(0, 0, w, h).data;
-
-    nCanvas = document.createElement('canvas');
-    nCanvas.width = w;
-    nCanvas.height = h;
-    const nCtx = nCanvas.getContext('2d')!;
-    const dst = nCtx.createImageData(w, h);
-    const out = dst.data;
-
-    const inv255 = 1 / 255;
-    for (let y = 0; y < h; y++) {
-      const ym1 = y === 0 ? h - 1 : y - 1;
-      const yp1 = y === h - 1 ? 0 : y + 1;
-      const rowM1 = ym1 * w;
-      const row0 = y * w;
-      const rowP1 = yp1 * w;
-      for (let x = 0; x < w; x++) {
-        const xm1 = x === 0 ? w - 1 : x - 1;
-        const xp1 = x === w - 1 ? 0 : x + 1;
-
-        const tl = src[(rowM1 + xm1) * 4] * inv255;
-        const t = src[(rowM1 + x) * 4] * inv255;
-        const tr = src[(rowM1 + xp1) * 4] * inv255;
-        const l = src[(row0 + xm1) * 4] * inv255;
-        const r = src[(row0 + xp1) * 4] * inv255;
-        const bl = src[(rowP1 + xm1) * 4] * inv255;
-        const b = src[(rowP1 + x) * 4] * inv255;
-        const br = src[(rowP1 + xp1) * 4] * inv255;
-
-        const dx = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength;
-        const dy = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength;
-        const dz = 1.0;
-        const invLen = 1 / Math.hypot(dx, dy, dz);
-
-        const idx = (row0 + x) * 4;
-        out[idx] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
-        out[idx + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255);
-        out[idx + 2] = Math.round((dz * invLen * 0.5 + 0.5) * 255);
-        out[idx + 3] = 255;
-      }
-    }
-    nCtx.putImageData(dst, 0, 0);
-    candyCanvasCache.set(key, nCanvas);
-  }
-
-  const tex = new THREE.CanvasTexture(nCanvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(repeatX, repeatY);
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.needsUpdate = true;
-  candyTexCache.set(fullKey, tex);
-  return tex;
+): THREE.Texture {
+  return createNormalMapTexture(
+    w,
+    h,
+    drawHeight,
+    strength,
+    `candy_${key}_${repeatX}_${repeatY}`,
+    { repeatX, repeatY }
+  );
 }
 
 /**
  * Generates an accurate Archimedean spiral swirl lollipop texture (sRGB)
  */
-function createSpiralSwirlTexture(colorA: string, colorB: string, key: string): THREE.CanvasTexture {
+function createSpiralSwirlTexture(colorA: string, colorB: string, key: string): THREE.Texture {
   return getCandyTex(
     512,
     512,
@@ -192,6 +121,9 @@ function createSpiralSwirlTexture(colorA: string, colorB: string, key: string): 
       ctx.putImageData(img, 0, 0);
     },
     key,
+    true,
+    1,
+    1,
     true
   );
 }
@@ -203,10 +135,10 @@ function createPleatedCupGeometry(
   rBottom: number,
   rTop: number,
   height: number,
-  pleats = 24
+  pleats = 20
 ): THREE.CylinderGeometry {
   const radialSegs = pleats * 2;
-  const geom = new THREE.CylinderGeometry(rTop, rBottom, height, radialSegs, 4, false);
+  const geom = new THREE.CylinderGeometry(rTop, rBottom, height, radialSegs, 3, false);
   const pos = geom.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
@@ -240,7 +172,7 @@ function createGumdropGeometry(radius: number, height: number): THREE.LatheGeome
     new THREE.Vector2(radius * 0.48, height * 0.92),
     new THREE.Vector2(0, height),
   ];
-  const geom = new THREE.LatheGeometry(pts, 20);
+  const geom = new THREE.LatheGeometry(pts, 14);
   geom.computeVertexNormals();
   return geom;
 }
@@ -260,7 +192,7 @@ function createWhippedCreamGeometry(radius: number, height: number): THREE.Lathe
     new THREE.Vector2(radius * 0.24, height * 0.88),
     new THREE.Vector2(0, height),
   ];
-  const geom = new THREE.LatheGeometry(pts, 20);
+  const geom = new THREE.LatheGeometry(pts, 14);
   geom.computeVertexNormals();
   return geom;
 }
@@ -270,10 +202,14 @@ export function createCandyBackground(
   cols: number,
   rows: number,
   centerX: number,
-  centerZ: number
+  centerZ: number,
+  options?: BackgroundBuildOptions
 ): ArenaBackgroundController {
+  const shadowsEnabled = options?.shadowsEnabled ?? true;
+  const isLowQuality = options?.graphicsPreset === 'performance' || Boolean(options?.isMobile);
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
+  const candyLights: THREE.PointLight[] = [];
   const animatedObjects = new Set<THREE.Object3D>();
 
   const trackGeom = <T extends THREE.BufferGeometry>(g: T): T => {
@@ -625,111 +561,139 @@ export function createCandyBackground(
     })
   );
 
-  const createBiscuitPathMat = (repX: number, repY: number) => {
-    const tex = getCandyTex(
-      512,
-      512,
-      (ctx, w, h) => drawBiscuitCanvas(ctx, w, h, false),
-      'candy_v3_biscuit_path',
-      true,
-      repX,
-      repY
-    );
-    const norm = getCandyNormTex(
-      512,
-      512,
-      (ctx, w, h) => drawBiscuitCanvas(ctx, w, h, true),
-      2.3,
-      'candy_v3_biscuit_norm',
-      repX,
-      repY
-    );
+  const biscuitPathTex = getCandyTex(
+    512,
+    512,
+    (ctx, w, h) => drawBiscuitCanvas(ctx, w, h, false),
+    'candy_v3_biscuit_path_shared',
+    true,
+    1,
+    1
+  );
+  const biscuitPathNorm = getCandyNormTex(
+    512,
+    512,
+    (ctx, w, h) => drawBiscuitCanvas(ctx, w, h, true),
+    2.3,
+    'candy_v3_biscuit_norm_shared',
+    1,
+    1
+  );
+  const biscuitPathMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: biscuitPathTex,
+      normalMap: biscuitPathNorm,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.58,
+      metalness: 0.04,
+      envMapIntensity: 0.30,
+    })
+  );
+
+  const makeCandyGlossMat = (params: {
+    color?: number;
+    map?: THREE.Texture;
+    normalMap?: THREE.Texture;
+    normalScale?: THREE.Vector2;
+    roughness: number;
+    metalness?: number;
+    clearcoat: number;
+    clearcoatRoughness?: number;
+    envMapIntensity?: number;
+    vertexColors?: boolean;
+  }) => {
+    const optionalMaps = {
+      ...(params.map ? { map: params.map } : {}),
+      ...(params.normalMap ? { normalMap: params.normalMap } : {}),
+      ...(params.normalScale ? { normalScale: params.normalScale } : {}),
+    };
     return trackMat(
-      new THREE.MeshStandardMaterial({
-        map: tex,
-        normalMap: norm,
-        normalScale: new THREE.Vector2(0.85, 0.85),
-        roughness: 0.58,
-        metalness: 0.04,
-        envMapIntensity: 0.30,
-      })
+      isLowQuality
+        ? new THREE.MeshStandardMaterial({
+            color: params.color ?? 0xffffff,
+            ...optionalMaps,
+            roughness: Math.min(0.45, params.roughness + 0.05),
+            metalness: params.metalness ?? 0.06,
+            envMapIntensity: params.envMapIntensity ?? 0.55,
+            vertexColors: params.vertexColors ?? false,
+          })
+        : new THREE.MeshPhysicalMaterial({
+            color: params.color ?? 0xffffff,
+            ...optionalMaps,
+            roughness: params.roughness,
+            metalness: params.metalness ?? 0.04,
+            clearcoat: params.clearcoat,
+            clearcoatRoughness: params.clearcoatRoughness ?? 0.12,
+            envMapIntensity: params.envMapIntensity ?? 0.52,
+            vertexColors: params.vertexColors ?? false,
+          })
     );
   };
 
-  const candyCaneRailMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      map: candyCaneStripeTex,
-      roughness: 0.16,
-      metalness: 0.05,
-      clearcoat: 0.88,
-      clearcoatRoughness: 0.09,
-      envMapIntensity: 0.52,
-    })
-  );
+  const candyCaneRailMat = makeCandyGlossMat({
+    map: candyCaneStripeTex,
+    roughness: 0.16,
+    metalness: 0.05,
+    clearcoat: 0.88,
+    clearcoatRoughness: 0.09,
+    envMapIntensity: 0.52,
+  });
 
-  const candyCanePoleMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      map: getCandyTex(
-        256,
-        256,
-        (ctx, w, h) => {
-          ctx.fillStyle = '#fff5f8';
-          ctx.fillRect(0, 0, w, h);
-          ctx.fillStyle = '#f43f7e';
-          for (let d = -w * 2; d < w * 3; d += 72) {
-            ctx.beginPath();
-            ctx.moveTo(d, 0);
-            ctx.lineTo(d + 36, 0);
-            ctx.lineTo(d + 36 + h, h);
-            ctx.lineTo(d + h, h);
-            ctx.closePath();
-            ctx.fill();
-          }
-        },
-        'candy_v3_cane_stripe_vert',
-        true,
-        1,
-        2
-      ),
-      roughness: 0.16,
-      metalness: 0.05,
-      clearcoat: 0.88,
-      clearcoatRoughness: 0.09,
-    })
-  );
+  const candyCanePoleMat = makeCandyGlossMat({
+    map: getCandyTex(
+      256,
+      256,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#fff5f8';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#f43f7e';
+        for (let d = -w * 2; d < w * 3; d += 72) {
+          ctx.beginPath();
+          ctx.moveTo(d, 0);
+          ctx.lineTo(d + 36, 0);
+          ctx.lineTo(d + 36 + h, h);
+          ctx.lineTo(d + h, h);
+          ctx.closePath();
+          ctx.fill();
+        }
+      },
+      'candy_v3_cane_stripe_vert',
+      true,
+      1,
+      2
+    ),
+    roughness: 0.16,
+    metalness: 0.05,
+    clearcoat: 0.88,
+    clearcoatRoughness: 0.09,
+  });
 
-  const royalIcingMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xfff6fa,
-      roughness: 0.28,
-      metalness: 0.02,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.22,
-      envMapIntensity: 0.36,
-    })
-  );
+  const royalIcingMat = makeCandyGlossMat({
+    color: 0xfff6fa,
+    roughness: 0.28,
+    metalness: 0.02,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.22,
+    envMapIntensity: 0.36,
+  });
 
-  const pinkFrostingBankMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xf9a8cf,
-      roughness: 0.42,
-      metalness: 0.02,
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.28,
-      envMapIntensity: 0.34,
-    })
-  );
+  const pinkFrostingBankMat = makeCandyGlossMat({
+    color: 0xf9a8cf,
+    roughness: 0.42,
+    metalness: 0.02,
+    clearcoat: 0.35,
+    clearcoatRoughness: 0.28,
+    envMapIntensity: 0.34,
+  });
 
-  const pinkGlazeMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xff4d9a,
-      roughness: 0.12,
-      metalness: 0.04,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
-      envMapIntensity: 0.68,
-    })
-  );
+  const pinkGlazeMat = makeCandyGlossMat({
+    color: 0xff4d9a,
+    roughness: 0.12,
+    metalness: 0.04,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    envMapIntensity: 0.68,
+  });
 
   const donutDoughMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -753,27 +717,23 @@ export function createCandyBackground(
     })
   );
 
-  const darkChocolateMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x3b1507,
-      roughness: 0.20,
-      metalness: 0.08,
-      clearcoat: 0.62,
-      clearcoatRoughness: 0.16,
-      envMapIntensity: 0.58,
-    })
-  );
+  const darkChocolateMat = makeCandyGlossMat({
+    color: 0x3b1507,
+    roughness: 0.20,
+    metalness: 0.08,
+    clearcoat: 0.62,
+    clearcoatRoughness: 0.16,
+    envMapIntensity: 0.58,
+  });
 
-  const milkChocolateMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x6b2c12,
-      roughness: 0.22,
-      metalness: 0.06,
-      clearcoat: 0.52,
-      clearcoatRoughness: 0.18,
-      envMapIntensity: 0.54,
-    })
-  );
+  const milkChocolateMat = makeCandyGlossMat({
+    color: 0x6b2c12,
+    roughness: 0.22,
+    metalness: 0.06,
+    clearcoat: 0.52,
+    clearcoatRoughness: 0.18,
+    envMapIntensity: 0.54,
+  });
 
   const warmWindowGlowMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -792,46 +752,49 @@ export function createCandyBackground(
     })
   );
 
-  const buttercreamWhiteMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xfff5f9,
-      roughness: 0.30,
-      metalness: 0.02,
-      clearcoat: 0.52,
-      clearcoatRoughness: 0.22,
-    })
-  );
+  // Coalesced vertex-colored shared materials to collapse multi-material confection draw calls
+  const coloredGeomCache = new Map<string, THREE.BufferGeometry>();
+  const _tmpCol = new THREE.Color();
+  const getColoredGeometry = (baseGeom: THREE.BufferGeometry, hex: number): THREE.BufferGeometry => {
+    const key = `${baseGeom.uuid}_${hex}`;
+    const existing = coloredGeomCache.get(key);
+    if (existing) return existing;
+    const g = baseGeom.clone();
+    _tmpCol.setHex(hex);
+    const count = g.attributes.position.count;
+    const colors = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      colors[i * 3] = _tmpCol.r;
+      colors[i * 3 + 1] = _tmpCol.g;
+      colors[i * 3 + 2] = _tmpCol.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    coloredGeomCache.set(key, g);
+    return trackGeom(g);
+  };
 
-  const buttercreamPinkMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xfd8cc1,
-      roughness: 0.30,
-      metalness: 0.02,
-      clearcoat: 0.52,
-      clearcoatRoughness: 0.22,
-    })
-  );
+  const buttercreamSharedMat = makeCandyGlossMat({
+    color: 0xffffff,
+    roughness: 0.30,
+    metalness: 0.02,
+    clearcoat: 0.52,
+    clearcoatRoughness: 0.22,
+    vertexColors: true,
+  });
+  const BUTTERCREAM_COLORS = {
+    white: 0xfff5f9,
+    pink: 0xfd8cc1,
+    yellow: 0xfde047,
+  };
 
-  const buttercreamYellowMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xfde047,
-      roughness: 0.30,
-      metalness: 0.02,
-      clearcoat: 0.52,
-      clearcoatRoughness: 0.22,
-    })
-  );
-
-  const cherryGlossMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xd90429,
-      roughness: 0.07,
-      metalness: 0.08,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
-      envMapIntensity: 0.85,
-    })
-  );
+  const cherryGlossMat = makeCandyGlossMat({
+    color: 0xd90429,
+    roughness: 0.07,
+    metalness: 0.08,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.03,
+    envMapIntensity: 0.85,
+  });
 
   const cherryStemMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -840,66 +803,29 @@ export function createCandyBackground(
     })
   );
 
-  const sprinkleMats = [
-    trackMat(new THREE.MeshPhysicalMaterial({ color: 0xfacc15, roughness: 0.2, clearcoat: 0.8 })),
-    trackMat(new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, roughness: 0.2, clearcoat: 0.8 })),
-    trackMat(new THREE.MeshPhysicalMaterial({ color: 0xf43f5e, roughness: 0.2, clearcoat: 0.8 })),
-    trackMat(new THREE.MeshPhysicalMaterial({ color: 0x4ade80, roughness: 0.2, clearcoat: 0.8 })),
-    trackMat(new THREE.MeshPhysicalMaterial({ color: 0xf97316, roughness: 0.2, clearcoat: 0.8 })),
-    trackMat(new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.2, clearcoat: 0.8 })),
-  ];
+  const sprinkleSharedMat = makeCandyGlossMat({
+    color: 0xffffff,
+    roughness: 0.2,
+    clearcoat: 0.8,
+    vertexColors: true,
+  });
+  const SPRINKLE_HEXES = [0xfacc15, 0x38bdf8, 0xf43f5e, 0x4ade80, 0xf97316, 0xffffff];
 
-  const gumdropMats = {
-    green: trackMat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0x22c55e,
-        normalMap: sugarCrystalNorm,
-        normalScale: new THREE.Vector2(0.95, 0.95),
-        roughness: 0.32,
-        clearcoat: 0.52,
-        clearcoatRoughness: 0.32,
-      })
-    ),
-    orange: trackMat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0xf97316,
-        normalMap: sugarCrystalNorm,
-        normalScale: new THREE.Vector2(0.95, 0.95),
-        roughness: 0.32,
-        clearcoat: 0.52,
-        clearcoatRoughness: 0.32,
-      })
-    ),
-    purple: trackMat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0xa855f7,
-        normalMap: sugarCrystalNorm,
-        normalScale: new THREE.Vector2(0.95, 0.95),
-        roughness: 0.32,
-        clearcoat: 0.52,
-        clearcoatRoughness: 0.32,
-      })
-    ),
-    magenta: trackMat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0xec4899,
-        normalMap: sugarCrystalNorm,
-        normalScale: new THREE.Vector2(0.95, 0.95),
-        roughness: 0.32,
-        clearcoat: 0.52,
-        clearcoatRoughness: 0.32,
-      })
-    ),
-    yellow: trackMat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0xfacc15,
-        normalMap: sugarCrystalNorm,
-        normalScale: new THREE.Vector2(0.95, 0.95),
-        roughness: 0.32,
-        clearcoat: 0.52,
-        clearcoatRoughness: 0.32,
-      })
-    ),
+  const gumdropSharedMat = makeCandyGlossMat({
+    color: 0xffffff,
+    normalMap: sugarCrystalNorm,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughness: 0.32,
+    clearcoat: 0.52,
+    clearcoatRoughness: 0.32,
+    vertexColors: true,
+  });
+  const GUMDROP_HEXES = {
+    green: 0x22c55e,
+    orange: 0xf97316,
+    purple: 0xa855f7,
+    magenta: 0xec4899,
+    yellow: 0xfacc15,
   };
 
   // ============================================================================
@@ -923,7 +849,11 @@ export function createCandyBackground(
 
   const addBiscuitStrip = (x: number, z: number, w: number, d: number, repX: number, repZ: number) => {
     const geom = trackGeom(new THREE.BoxGeometry(w, pathThickness, d));
-    const mesh = new THREE.Mesh(geom, createBiscuitPathMat(repX, repZ));
+    const uvAttr = geom.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < uvAttr.count; i++) {
+      uvAttr.setXY(i, uvAttr.getX(i) * repX, uvAttr.getY(i) * repZ);
+    }
+    const mesh = new THREE.Mesh(geom, biscuitPathMat);
     mesh.position.set(x, pathTopY - pathThickness * 0.5, z);
     mesh.receiveShadow = true;
     group.add(mesh);
@@ -1045,7 +975,7 @@ export function createCandyBackground(
   archGroup.position.set(centerX, 0.10, donutArchZ);
 
   // Baked golden donut arch core (large bold semi-torus matching Image 2)
-  const doughArchGeom = trackGeom(new THREE.TorusGeometry(archR, archTube, 28, 60, Math.PI));
+  const doughArchGeom = trackGeom(new THREE.TorusGeometry(archR, archTube, 18, 36, Math.PI));
   const doughArch = new THREE.Mesh(doughArchGeom, donutDoughMat);
   doughArch.castShadow = true;
   doughArch.receiveShadow = true;
@@ -1053,7 +983,7 @@ export function createCandyBackground(
 
   // Frosted pink icing bases grounding the arch legs cleanly into the biscuit plaza
   for (const side of [-1, 1]) {
-    const legCollarGeom = trackGeom(new THREE.CylinderGeometry(archTube * 1.18, archTube * 1.32, 0.42, 22));
+    const legCollarGeom = trackGeom(new THREE.CylinderGeometry(archTube * 1.18, archTube * 1.32, 0.42, 16));
     const legCollar = new THREE.Mesh(legCollarGeom, royalIcingMat);
     legCollar.position.set(side * archR, 0.10, 0);
     legCollar.castShadow = true;
@@ -1062,7 +992,7 @@ export function createCandyBackground(
   }
 
   // Glossy hot-pink strawberry icing draping over the upper 82% of the donut arch
-  const glazeArchGeom = trackGeom(new THREE.TorusGeometry(archR + 0.04, archTube * 1.05, 24, 52, Math.PI * 0.82));
+  const glazeArchGeom = trackGeom(new THREE.TorusGeometry(archR + 0.04, archTube * 1.05, 16, 32, Math.PI * 0.82));
   const glazeArch = new THREE.Mesh(glazeArchGeom, pinkGlazeMat);
   glazeArch.rotation.z = Math.PI * 0.09;
   glazeArch.position.z = 0.08;
@@ -1071,7 +1001,7 @@ export function createCandyBackground(
   archGroup.add(glazeArch);
 
   // Sculpted glossy pink icing drip blobs along the front frosting edge
-  const dripGeom = trackGeom(new THREE.SphereGeometry(0.28, 12, 10));
+  const dripGeom = trackGeom(new THREE.SphereGeometry(0.28, 10, 8));
   for (let i = 0; i <= 14; i++) {
     const a = Math.PI * (0.11 + (i / 14) * 0.78);
     const dripR = archR - (i % 2 === 0 ? 0.72 : 0.56);
@@ -1082,7 +1012,7 @@ export function createCandyBackground(
   }
 
   // 3D Colorful Sprinkles across the Giant Donut Arch
-  const archSprinkleGeom = trackGeom(new THREE.CapsuleGeometry(0.075, 0.25, 4, 8));
+  const archSprinkleGeom = trackGeom(new THREE.CapsuleGeometry(0.075, 0.25, 3, 6));
   const sprinkleRng = makeCandyRng(9121);
   for (let s = 0; s < 58; s++) {
     const theta = Math.PI * (0.10 + (s / 58) * 0.80);
@@ -1092,7 +1022,10 @@ export function createCandyBackground(
     const sy = Math.sin(theta) * ringDist;
     const sz = Math.sin(phi) * (archTube * 1.03) + 0.08;
     if (sz < -0.3) continue;
-    const sp = new THREE.Mesh(archSprinkleGeom, sprinkleMats[s % sprinkleMats.length]);
+    const sp = new THREE.Mesh(
+      getColoredGeometry(archSprinkleGeom, SPRINKLE_HEXES[s % SPRINKLE_HEXES.length]),
+      sprinkleSharedMat
+    );
     sp.position.set(sx, sy, sz);
     sp.rotation.set(sprinkleRng() * Math.PI, sprinkleRng() * Math.PI, theta + sprinkleRng() * 1.2);
     archGroup.add(sp);
@@ -1103,6 +1036,7 @@ export function createCandyBackground(
   // Soft warm golden light emanating cleanly through the Donut Arch portal (1 of 3 max PointLights)
   const archSunLight = new THREE.PointLight(0xffdca0, 4.2, 16, 1.5);
   archSunLight.position.set(centerX, 1.7, donutArchZ + 0.6);
+  candyLights.push(archSunLight);
   group.add(archSunLight);
 
   // Warm sunlit golden-peach floor glow disc inside the arch opening (matches Image 2 warm portal light!)
@@ -1135,11 +1069,8 @@ export function createCandyBackground(
   group.add(portalGlow);
 
   // Soft distant candy hills & misty sugar horizon behind arch & houses (cleanly layered across full width)
-  const hillMats = [
-    trackMat(new THREE.MeshStandardMaterial({ color: 0xf9a8d4, roughness: 0.72 })),
-    trackMat(new THREE.MeshStandardMaterial({ color: 0xfbcfe8, roughness: 0.74 })),
-    trackMat(new THREE.MeshStandardMaterial({ color: 0xfde2e4, roughness: 0.74 })),
-  ];
+  const hillSharedMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.73, vertexColors: true }));
+  const hillColors = [0xf9a8d4, 0xfbcfe8, 0xfde2e4];
   const hillSpots = [
     { x: centerX - 24, z: -13.5, r: 9.0, h: 4.5, m: 0 },
     { x: centerX - 14, z: -14.0, r: 8.5, h: 5.0, m: 1 },
@@ -1148,9 +1079,9 @@ export function createCandyBackground(
     { x: centerX + 14.5, z: -14.0, r: 8.5, h: 5.1, m: 0 },
     { x: centerX + 24, z: -13.5, r: 9.0, h: 4.6, m: 2 },
   ];
-  const hillSphereGeom = trackGeom(new THREE.SphereGeometry(1, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55));
+  const hillSphereGeom = trackGeom(new THREE.SphereGeometry(1, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55));
   for (const h of hillSpots) {
-    const hill = new THREE.Mesh(hillSphereGeom, hillMats[h.m]);
+    const hill = new THREE.Mesh(getColoredGeometry(hillSphereGeom, hillColors[h.m]), hillSharedMat);
     hill.position.set(h.x, -0.4, h.z);
     hill.scale.set(h.r, h.h, h.r * 0.65);
     group.add(hill);
@@ -1172,8 +1103,10 @@ export function createCandyBackground(
     house.rotation.y = rotY;
     house.scale.setScalar(scale);
 
+    const houseShadow = Math.abs(x - centerX) <= cols * 0.5 + 6.5 && z >= -6.0;
+
     // Frosted snow-icing ground plinth
-    const plinthGeom = trackGeom(new THREE.CylinderGeometry(2.55, 2.85, 0.24, 20));
+    const plinthGeom = trackGeom(new THREE.CylinderGeometry(2.55, 2.85, 0.24, 16));
     const plinth = new THREE.Mesh(plinthGeom, pinkRoof ? pinkFrostingBankMat : royalIcingMat);
     plinth.position.y = 0.12;
     plinth.receiveShadow = true;
@@ -1186,7 +1119,7 @@ export function createCandyBackground(
     const bodyGeom = trackGeom(new THREE.BoxGeometry(bodyW, bodyH, bodyD));
     const body = new THREE.Mesh(bodyGeom, gingerbreadWallMat);
     body.position.y = bodyH * 0.5 + 0.2;
-    body.castShadow = true;
+    body.castShadow = houseShadow;
     body.receiveShadow = true;
     house.add(body);
 
@@ -1202,40 +1135,43 @@ export function createCandyBackground(
     gableGeom.translate(0, 0, -bodyD * 0.5);
     const gable = new THREE.Mesh(gableGeom, gingerbreadWallMat);
     gable.position.y = bodyH + 0.18;
-    gable.castShadow = true;
+    gable.castShadow = houseShadow;
     gable.receiveShadow = true;
     house.add(gable);
 
     // Corner candy-cane trim pillars
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        const trimGeom = trackGeom(new THREE.CylinderGeometry(0.16, 0.18, bodyH + 0.15, 10));
+        const trimGeom = trackGeom(new THREE.CylinderGeometry(0.16, 0.18, bodyH + 0.15, 8));
         const trim = new THREE.Mesh(trimGeom, candyCanePoleMat);
         trim.position.set(sx * (bodyW * 0.5 + 0.04), bodyH * 0.5 + 0.22, sz * (bodyD * 0.5 + 0.04));
-        trim.castShadow = true;
+        trim.castShadow = false;
         house.add(trim);
       }
     }
 
     // Pitched roof slopes coated in thick puffy royal-icing snow (or pink glaze for corner cottages) + sprinkles
-    const roofIcingMat = pinkRoof ? buttercreamPinkMat : royalIcingMat;
+    const roofIcingHex = pinkRoof ? BUTTERCREAM_COLORS.pink : BUTTERCREAM_COLORS.white;
     const roofSlopeLen = 2.85;
     const roofSlopeAngle = Math.atan2(1.55, bodyW * 0.5);
-    const roofSprinkleGeom = trackGeom(new THREE.CapsuleGeometry(0.055, 0.16, 4, 6));
+    const roofSprinkleGeom = trackGeom(new THREE.CapsuleGeometry(0.055, 0.16, 3, 5));
     const hSprRng = makeCandyRng(Math.round((x + 50) * 11));
     for (const side of [-1, 1]) {
       const roofCookieGeom = trackGeom(new THREE.BoxGeometry(roofSlopeLen, 0.22, bodyD + 0.58));
       const roofCookie = new THREE.Mesh(roofCookieGeom, gingerbreadWallMat);
       roofCookie.position.set(side * 1.04, bodyH + 0.92, 0);
       roofCookie.rotation.z = -side * roofSlopeAngle;
-      roofCookie.castShadow = true;
+      roofCookie.castShadow = houseShadow;
       house.add(roofCookie);
 
       const icingRoofGeom = trackGeom(new THREE.BoxGeometry(roofSlopeLen + 0.16, 0.28, bodyD + 0.72));
-      const icingRoof = new THREE.Mesh(icingRoofGeom, roofIcingMat);
+      const icingRoof = new THREE.Mesh(
+        pinkRoof ? getColoredGeometry(icingRoofGeom, roofIcingHex) : icingRoofGeom,
+        pinkRoof ? buttercreamSharedMat : royalIcingMat
+      );
       icingRoof.position.set(side * 1.04, bodyH + 1.10, 0);
       icingRoof.rotation.z = -side * roofSlopeAngle;
-      icingRoof.castShadow = true;
+      icingRoof.castShadow = houseShadow;
       icingRoof.receiveShadow = true;
       house.add(icingRoof);
 
@@ -1243,7 +1179,10 @@ export function createCandyBackground(
       for (let sp = 0; sp < 10; sp++) {
         const u = 0.18 + (sp / 10) * 0.72;
         const zOff = (hSprRng() - 0.5) * (bodyD * 0.85);
-        const sMesh = new THREE.Mesh(roofSprinkleGeom, sprinkleMats[sp % sprinkleMats.length]);
+        const sMesh = new THREE.Mesh(
+          getColoredGeometry(roofSprinkleGeom, SPRINKLE_HEXES[sp % SPRINKLE_HEXES.length]),
+          sprinkleSharedMat
+        );
         sMesh.position.set(
           side * (0.35 + u * 1.65),
           bodyH + 1.72 - u * 1.25,
@@ -1254,7 +1193,7 @@ export function createCandyBackground(
       }
 
       // Scalloped snow icing drips along roof eaves
-      const eaveOrbGeom = trackGeom(new THREE.SphereGeometry(0.24, 10, 8));
+      const eaveOrbGeom = trackGeom(new THREE.SphereGeometry(0.24, 8, 6));
       for (let e = -3; e <= 3; e++) {
         const orb = new THREE.Mesh(eaveOrbGeom, royalIcingMat);
         orb.position.set(side * (bodyW * 0.5 + 0.34), bodyH + 0.24, e * 0.48);
@@ -1263,17 +1202,20 @@ export function createCandyBackground(
     }
 
     // Thick white icing ridge cap along top peak
-    const ridgeGeom = trackGeom(new THREE.CylinderGeometry(0.26, 0.26, bodyD + 0.78, 12));
+    const ridgeGeom = trackGeom(new THREE.CylinderGeometry(0.26, 0.26, bodyD + 0.78, 10));
     ridgeGeom.rotateX(Math.PI / 2);
     const ridge = new THREE.Mesh(ridgeGeom, royalIcingMat);
     ridge.position.set(0, bodyH + 1.90, 0);
     house.add(ridge);
 
     // Colorful gumdrops decorating roof ridge
-    const roofDrops = [gumdropMats.magenta, gumdropMats.orange, gumdropMats.green, gumdropMats.yellow];
+    const roofDropHexes = [GUMDROP_HEXES.magenta, GUMDROP_HEXES.orange, GUMDROP_HEXES.green, GUMDROP_HEXES.yellow];
     const roofDropGeom = trackGeom(createGumdropGeometry(0.18, 0.24));
     for (let i = -2; i <= 2; i++) {
-      const rd = new THREE.Mesh(roofDropGeom, roofDrops[(i + 4) % roofDrops.length]);
+      const rd = new THREE.Mesh(
+        getColoredGeometry(roofDropGeom, roofDropHexes[(i + 4) % roofDropHexes.length]),
+        gumdropSharedMat
+      );
       rd.position.set(0, bodyH + 2.06, i * 0.72);
       house.add(rd);
     }
@@ -1282,10 +1224,10 @@ export function createCandyBackground(
     const chimGeom = trackGeom(new THREE.BoxGeometry(0.68, 1.35, 0.68));
     const chim = new THREE.Mesh(chimGeom, gingerbreadWallMat);
     chim.position.set(1.05, bodyH + 1.68, -0.75);
-    chim.castShadow = true;
+    chim.castShadow = houseShadow;
     house.add(chim);
 
-    const chimCapGeom = trackGeom(new THREE.CylinderGeometry(0.46, 0.44, 0.22, 12));
+    const chimCapGeom = trackGeom(new THREE.CylinderGeometry(0.46, 0.44, 0.22, 10));
     const chimCap = new THREE.Mesh(chimCapGeom, royalIcingMat);
     chimCap.position.set(1.05, bodyH + 2.38, -0.75);
     house.add(chimCap);
@@ -1301,8 +1243,8 @@ export function createCandyBackground(
     door.position.set(0, 0.90, bodyD * 0.5 + 0.06);
     house.add(door);
 
-    const knobGeom = trackGeom(new THREE.SphereGeometry(0.11, 10, 8));
-    const knob = new THREE.Mesh(knobGeom, gumdropMats.yellow);
+    const knobGeom = trackGeom(new THREE.SphereGeometry(0.11, 8, 6));
+    const knob = new THREE.Mesh(getColoredGeometry(knobGeom, GUMDROP_HEXES.yellow), gumdropSharedMat);
     knob.position.set(0.24, 0.92, bodyD * 0.5 + 0.18);
     house.add(knob);
 
@@ -1342,6 +1284,7 @@ export function createCandyBackground(
     if (withPointLight) {
       const hLight = new THREE.PointLight(0xffb340, 2.5, 10, 1.5);
       hLight.position.set(x, 1.5, z + 2.0);
+      candyLights.push(hLight);
       group.add(hLight);
     }
   };
@@ -1362,13 +1305,13 @@ export function createCandyBackground(
   // ============================================================================
   // 5. MONUMENTAL GOURMET CUPCAKES (Large Sky-Blue Left, Royal-Purple Right + Wings)
   // ============================================================================
-  const cupcakeBaseCupGeom = trackGeom(createPleatedCupGeometry(1.42, 1.98, 1.88, 22));
-  const cupcakeSpongeGeom = trackGeom(new THREE.SphereGeometry(2.04, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.5));
-  const cupcakeCoreGeom = trackGeom(new THREE.ConeGeometry(1.80, 2.38, 20));
+  const cupcakeBaseCupGeom = trackGeom(createPleatedCupGeometry(1.42, 1.98, 1.88, 18));
+  const cupcakeSpongeGeom = trackGeom(new THREE.SphereGeometry(2.04, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5));
+  const cupcakeCoreGeom = trackGeom(new THREE.ConeGeometry(1.80, 2.38, 16));
   const cupcakeSwirlTurns = 3.3;
   const cupcakeSwirlGeom = (() => {
     const swirlPts: THREE.Vector3[] = [];
-    const steps = 64;
+    const steps = 40;
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const a = t * Math.PI * 2 * cupcakeSwirlTurns;
@@ -1376,10 +1319,10 @@ export function createCandyBackground(
       const py = 2.30 + t * 2.18;
       swirlPts.push(new THREE.Vector3(Math.cos(a) * rad, py, Math.sin(a) * rad));
     }
-    return trackGeom(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(swirlPts), 64, 0.42, 12, false));
+    return trackGeom(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(swirlPts), 40, 0.42, 9, false));
   })();
-  const cupcakeSprGeom = trackGeom(new THREE.CapsuleGeometry(0.06, 0.22, 4, 6));
-  const cupcakeCherryGeom = trackGeom(new THREE.SphereGeometry(0.62, 18, 14));
+  const cupcakeSprGeom = trackGeom(new THREE.CapsuleGeometry(0.06, 0.22, 3, 5));
+  const cupcakeCherryGeom = trackGeom(new THREE.SphereGeometry(0.62, 14, 10));
   const cupcakeStemGeom = trackGeom(
     new THREE.TubeGeometry(
       new THREE.CatmullRomCurve3([
@@ -1387,9 +1330,9 @@ export function createCandyBackground(
         new THREE.Vector3(0.11, 5.62, 0.05),
         new THREE.Vector3(0.34, 5.92, 0.08),
       ]),
-      10,
+      8,
       0.048,
-      6,
+      5,
       false
     )
   );
@@ -1399,19 +1342,20 @@ export function createCandyBackground(
     z: number,
     cupColor: string,
     cupStripe: string,
-    frostMat: THREE.Material,
+    frostHex: number,
     scale: number,
     key: string
   ) => {
     const cake = new THREE.Group();
     cake.position.set(x, 0, z);
     cake.scale.setScalar(scale);
+    const cakeShadow = Math.abs(x - centerX) <= cols * 0.5 + 7.5 && z >= -5.0;
 
     // Fluted Pleated Paper Baking Cup
     const cupMat = makeCupcakePaperMat(cupColor, cupStripe, key);
     const cup = new THREE.Mesh(cupcakeBaseCupGeom, cupMat);
     cup.position.y = 0.94;
-    cup.castShadow = true;
+    cup.castShadow = cakeShadow;
     cup.receiveShadow = true;
     cake.add(cup);
 
@@ -1419,18 +1363,18 @@ export function createCandyBackground(
     const sponge = new THREE.Mesh(cupcakeSpongeGeom, spongeCakeMat);
     sponge.position.y = 1.80;
     sponge.scale.set(1, 0.38, 1);
-    sponge.castShadow = true;
+    sponge.castShadow = cakeShadow;
     sponge.receiveShadow = true;
     cake.add(sponge);
 
     // Rich Smooth Buttercream Swirl Core + Chunky Helical Piped Buttercream
-    const core = new THREE.Mesh(cupcakeCoreGeom, frostMat);
+    const core = new THREE.Mesh(getColoredGeometry(cupcakeCoreGeom, frostHex), buttercreamSharedMat);
     core.position.y = 3.16;
-    core.castShadow = true;
+    core.castShadow = cakeShadow;
     cake.add(core);
 
-    const swirl = new THREE.Mesh(cupcakeSwirlGeom, frostMat);
-    swirl.castShadow = true;
+    const swirl = new THREE.Mesh(getColoredGeometry(cupcakeSwirlGeom, frostHex), buttercreamSharedMat);
+    swirl.castShadow = cakeShadow;
     swirl.receiveShadow = true;
     cake.add(swirl);
 
@@ -1441,7 +1385,10 @@ export function createCandyBackground(
       const a = t * Math.PI * 2 * cupcakeSwirlTurns + cRng() * 1.4;
       const rad = THREE.MathUtils.lerp(1.80, 0.55, t) + 0.14;
       const py = 2.38 + t * 1.98;
-      const sp = new THREE.Mesh(cupcakeSprGeom, sprinkleMats[s % sprinkleMats.length]);
+      const sp = new THREE.Mesh(
+        getColoredGeometry(cupcakeSprGeom, SPRINKLE_HEXES[s % SPRINKLE_HEXES.length]),
+        sprinkleSharedMat
+      );
       sp.position.set(Math.cos(a) * rad, py, Math.sin(a) * rad);
       sp.rotation.set(cRng() * Math.PI, cRng() * Math.PI, cRng() * Math.PI);
       cake.add(sp);
@@ -1451,7 +1398,7 @@ export function createCandyBackground(
     const cherry = new THREE.Mesh(cupcakeCherryGeom, cherryGlossMat);
     cherry.position.set(0, 4.74, 0);
     cherry.scale.set(1.06, 0.96, 1.06);
-    cherry.castShadow = true;
+    cherry.castShadow = cakeShadow;
     cake.add(cherry);
 
     const stem = new THREE.Mesh(cupcakeStemGeom, cherryStemMat);
@@ -1461,14 +1408,14 @@ export function createCandyBackground(
   };
 
   // Hero West Sky-Blue Cupcake & East Royal-Purple Cupcake (cleanly outside candy-cane rails!)
-  buildGourmetCupcake(-7.1, centerZ - 2.8, '#0ea5e9', '#0369a1', buttercreamWhiteMat, 1.12, 'candy_v3_cup_blue');
-  buildGourmetCupcake(cols + 6.1, centerZ - 2.8, '#9333ea', '#6b21a8', buttercreamWhiteMat, 1.12, 'candy_v3_cup_purple');
+  buildGourmetCupcake(-7.1, centerZ - 2.8, '#0ea5e9', '#0369a1', BUTTERCREAM_COLORS.white, 1.12, 'candy_v3_cup_blue');
+  buildGourmetCupcake(cols + 6.1, centerZ - 2.8, '#9333ea', '#6b21a8', BUTTERCREAM_COLORS.white, 1.12, 'candy_v3_cup_purple');
 
   // Outer-wing & rear flank cupcakes filling wide horizontal wings cleanly
-  buildGourmetCupcake(-15.8, centerZ - 0.2, '#fb7185', '#be123c', buttercreamYellowMat, 1.02, 'candy_v3_cup_wing_pink');
-  buildGourmetCupcake(cols + 14.8, centerZ - 0.2, '#34d399', '#047857', buttercreamPinkMat, 1.02, 'candy_v3_cup_wing_mint');
-  buildGourmetCupcake(centerX - rearHouseX - 4.7, -5.4, '#f472b6', '#db2777', buttercreamWhiteMat, 0.84, 'candy_v3_cup_rear_pink');
-  buildGourmetCupcake(centerX + rearHouseX + 4.7, -5.4, '#38bdf8', '#0284c7', buttercreamYellowMat, 0.84, 'candy_v3_cup_rear_blue');
+  buildGourmetCupcake(-15.8, centerZ - 0.2, '#fb7185', '#be123c', BUTTERCREAM_COLORS.yellow, 1.02, 'candy_v3_cup_wing_pink');
+  buildGourmetCupcake(cols + 14.8, centerZ - 0.2, '#34d399', '#047857', BUTTERCREAM_COLORS.pink, 1.02, 'candy_v3_cup_wing_mint');
+  buildGourmetCupcake(centerX - rearHouseX - 4.7, -5.4, '#f472b6', '#db2777', BUTTERCREAM_COLORS.white, 0.84, 'candy_v3_cup_rear_pink');
+  buildGourmetCupcake(centerX + rearHouseX + 4.7, -5.4, '#38bdf8', '#0284c7', BUTTERCREAM_COLORS.yellow, 0.84, 'candy_v3_cup_rear_blue');
 
   // ============================================================================
   // 6. DENSE LAYERED CHOCOLATE BAR CLIFFS & TERRACES (Continuous Left & Right Banks)
@@ -1482,7 +1429,8 @@ export function createCandyBackground(
     rotZ: number,
     chocoMat: THREE.Material,
     colsSquares: number,
-    rowsSquares: number
+    rowsSquares: number,
+    castShadow = true
   ) => {
     const bar = new THREE.Group();
     bar.position.set(x, y, z);
@@ -1494,7 +1442,7 @@ export function createCandyBackground(
 
     const baseGeom = trackGeom(new THREE.BoxGeometry(slabW, slabH, slabD));
     const base = new THREE.Mesh(baseGeom, chocoMat);
-    base.castShadow = true;
+    base.castShadow = castShadow;
     base.receiveShadow = true;
     bar.add(base);
 
@@ -1509,7 +1457,7 @@ export function createCandyBackground(
           slabH * 0.5 + 0.125,
           (cz - (rowsSquares - 1) * 0.5) * 1.14
         );
-        sq.castShadow = true;
+        sq.castShadow = castShadow;
         sq.receiveShadow = true;
         bar.add(sq);
       }
@@ -1524,38 +1472,31 @@ export function createCandyBackground(
   buildChocolateBarBlock(-11.7, 1.25, centerZ + 3.9, 0.10, -0.06, -0.25, milkChocolateMat, 3, 3);
   buildChocolateBarBlock(-11.4, 0.56, centerZ - 2.9, 0.08, 0.14, -0.18, darkChocolateMat, 3, 2);
   // Outer-wing chocolate cliffs (West)
-  buildChocolateBarBlock(-15.2, 1.32, centerZ - 4.3, 0.10, 0.14, -0.24, milkChocolateMat, 3, 3);
-  buildChocolateBarBlock(-15.5, 0.62, centerZ + 4.4, 0.12, -0.14, -0.18, darkChocolateMat, 3, 3);
+  buildChocolateBarBlock(-15.2, 1.32, centerZ - 4.3, 0.10, 0.14, -0.24, milkChocolateMat, 3, 3, false);
+  buildChocolateBarBlock(-15.5, 0.62, centerZ + 4.4, 0.12, -0.14, -0.18, darkChocolateMat, 3, 3, false);
 
   // Inner & stepped midground bank (East)
   buildChocolateBarBlock(cols + 7.0, 0.45, centerZ + 2.7, 0.12, -0.12, 0.22, darkChocolateMat, 3, 3);
   buildChocolateBarBlock(cols + 10.7, 1.25, centerZ + 3.9, 0.10, 0.06, 0.25, milkChocolateMat, 3, 3);
   buildChocolateBarBlock(cols + 10.4, 0.56, centerZ - 2.9, 0.08, -0.14, 0.18, darkChocolateMat, 3, 2);
   // Outer-wing chocolate cliffs (East)
-  buildChocolateBarBlock(cols + 14.2, 1.32, centerZ - 4.3, 0.10, -0.14, 0.24, milkChocolateMat, 3, 3);
-  buildChocolateBarBlock(cols + 14.5, 0.62, centerZ + 4.4, 0.12, 0.14, 0.18, darkChocolateMat, 3, 3);
+  buildChocolateBarBlock(cols + 14.2, 1.32, centerZ - 4.3, 0.10, -0.14, 0.24, milkChocolateMat, 3, 3, false);
+  buildChocolateBarBlock(cols + 14.5, 0.62, centerZ + 4.4, 0.12, 0.14, 0.18, darkChocolateMat, 3, 3, false);
 
   // ============================================================================
   // 7. GIANT SPIRAL SWIRL LOLLIPOPS (Bold Oversized Heads Framing Edges & Wings)
   // ============================================================================
-  const discRimMatCache = new Map<number, THREE.MeshPhysicalMaterial>();
-  const getDiscRimMat = (rimColor: number) => {
-    let mat = discRimMatCache.get(rimColor);
-    if (!mat) {
-      mat = trackMat(
-        new THREE.MeshPhysicalMaterial({
-          color: rimColor,
-          roughness: 0.12,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.06,
-        })
-      );
-      discRimMatCache.set(rimColor, mat);
-    }
-    return mat;
-  };
-  const lollipopMoundGeom = trackGeom(new THREE.SphereGeometry(0.65, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55));
-  const lollipopCollarGeom = trackGeom(new THREE.TorusGeometry(0.32, 0.11, 10, 16));
+  const sharedDiscRimMat = makeCandyGlossMat({
+    color: 0xffffff,
+    roughness: 0.12,
+    metalness: 0.05,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    envMapIntensity: 0.85,
+    vertexColors: true,
+  });
+  const lollipopMoundGeom = trackGeom(new THREE.SphereGeometry(0.65, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55));
+  const lollipopCollarGeom = trackGeom(new THREE.TorusGeometry(0.32, 0.11, 8, 12));
   lollipopCollarGeom.rotateX(Math.PI / 2);
 
   const buildSwirlLollipop = (
@@ -1568,18 +1509,19 @@ export function createCandyBackground(
     rimColor: number,
     rotY: number,
     tiltZ: number,
-    key: string
+    key: string,
+    castShadow = true
   ) => {
     const pop = new THREE.Group();
     pop.position.set(x, 0, z);
     pop.rotation.set(0.16, rotY, tiltZ);
 
     // Diagonal striped candy stem
-    const stemGeom = trackGeom(new THREE.CylinderGeometry(0.24, 0.28, height, 16));
+    const stemGeom = trackGeom(new THREE.CylinderGeometry(0.24, 0.28, height, 12));
     const stem = new THREE.Mesh(stemGeom, candyCanePoleMat);
     stem.position.y = height * 0.5;
-    stem.castShadow = true;
-    stem.receiveShadow = true;
+    stem.castShadow = castShadow && shadowsEnabled;
+    stem.receiveShadow = shadowsEnabled;
     pop.add(stem);
 
     // Sugar icing base mound anchoring stem cleanly
@@ -1589,31 +1531,28 @@ export function createCandyBackground(
 
     // Glossy Swirl Disc (Cylinder oriented upright with crisp spiral texture on faces)
     const swirlTex = createSpiralSwirlTexture(colorA, colorB, key);
-    const discFaceMat = trackMat(
-      new THREE.MeshPhysicalMaterial({
-        map: swirlTex,
-        roughness: 0.09,
-        metalness: 0.04,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.04,
-        envMapIntensity: 0.72,
-      })
-    );
-    const discRimMat = getDiscRimMat(rimColor);
+    const discFaceMat = makeCandyGlossMat({
+      map: swirlTex,
+      roughness: 0.09,
+      metalness: 0.04,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      envMapIntensity: 0.72,
+    });
 
-    const discGeom = trackGeom(new THREE.CylinderGeometry(radius, radius, 0.56, 36));
-    const disc = new THREE.Mesh(discGeom, [discRimMat, discFaceMat, discFaceMat]);
+    const discGeom = trackGeom(new THREE.CylinderGeometry(radius, radius, 0.56, 24));
+    const disc = new THREE.Mesh(getColoredGeometry(discGeom, rimColor), [sharedDiscRimMat, discFaceMat, discFaceMat]);
     disc.rotation.x = Math.PI / 2;
     disc.position.y = height + radius * 0.88;
-    disc.castShadow = true;
+    disc.castShadow = castShadow;
     disc.receiveShadow = true;
     pop.add(disc);
 
     // Beveled outer candy rim torus for volumetric rounded thickness
-    const rimTorusGeom = trackGeom(new THREE.TorusGeometry(radius * 0.98, 0.20, 12, 36));
-    const rimTorus = new THREE.Mesh(rimTorusGeom, discRimMat);
+    const rimTorusGeom = trackGeom(new THREE.TorusGeometry(radius * 0.98, 0.20, 8, 24));
+    const rimTorus = new THREE.Mesh(getColoredGeometry(rimTorusGeom, rimColor), sharedDiscRimMat);
     rimTorus.position.y = height + radius * 0.88;
-    rimTorus.castShadow = true;
+    rimTorus.castShadow = castShadow;
     pop.add(rimTorus);
 
     // Glossy sugar collar knot where stick meets candy head
@@ -1629,21 +1568,21 @@ export function createCandyBackground(
   buildSwirlLollipop(-10.3, centerZ - 5.2, 2.70, 3.6, '#9333ea', '#ffffff', 0xa855f7, 0.26, 0.14, 'candy_v3_swirl_purple');
   buildSwirlLollipop(-5.8, rows - 0.6, 2.10, 2.5, '#2dd4bf', '#ffffff', 0x5eead4, 0.34, 0.18, 'candy_v3_swirl_mint');
   buildSwirlLollipop(-11.4, centerZ + 0.3, 2.40, 3.5, '#ec4899', '#ffffff', 0xf472b6, 0.30, 0.14, 'candy_v3_swirl_wing_pink');
-  buildSwirlLollipop(-14.6, rows - 0.2, 2.05, 2.7, '#fb923c', '#fffbeb', 0xf97316, 0.28, 0.14, 'candy_v3_swirl_wing_orange');
+  buildSwirlLollipop(-14.6, rows - 0.2, 2.05, 2.7, '#fb923c', '#fffbeb', 0xf97316, 0.28, 0.14, 'candy_v3_swirl_wing_orange', false);
 
   // Right side: Giant Gold/Orange (Upper) + Sky-Blue/White (Lower) + Lime/White & Lilac/White Outer Wings
   buildSwirlLollipop(cols + 9.3, centerZ - 5.2, 2.75, 3.6, '#facc15', '#fb923c', 0xfbbf24, -0.26, -0.14, 'candy_v3_swirl_gold');
   buildSwirlLollipop(cols + 4.8, rows - 0.6, 2.10, 2.5, '#0ea5e9', '#ffffff', 0x38bdf8, -0.34, -0.18, 'candy_v3_swirl_cyan');
   buildSwirlLollipop(cols + 10.4, centerZ + 0.3, 2.40, 3.5, '#84cc16', '#ffffff', 0xa3e635, -0.30, -0.14, 'candy_v3_swirl_wing_lime');
-  buildSwirlLollipop(cols + 13.6, rows - 0.2, 2.05, 2.7, '#a855f7', '#ffffff', 0xc084fc, -0.28, -0.14, 'candy_v3_swirl_wing_lilac');
+  buildSwirlLollipop(cols + 13.6, rows - 0.2, 2.05, 2.7, '#a855f7', '#ffffff', 0xc084fc, -0.28, -0.14, 'candy_v3_swirl_wing_lilac', false);
 
   // Rear Horizon Lollipops peeking closely behind Donut Arch & Gingerbread Houses
   buildSwirlLollipop(centerX - 5.2, -7.2, 1.55, 3.2, '#facc15', '#fffbeb', 0xfbbf24, 0.12, -0.04, 'candy_v3_swirl_yellow');
   buildSwirlLollipop(centerX + 5.2, -7.2, 1.55, 3.2, '#0284c7', '#e0f2fe', 0x38bdf8, -0.12, 0.04, 'candy_v3_swirl_blue');
   buildSwirlLollipop(centerX - rearHouseX - 2.4, -7.6, 1.75, 3.5, '#f43f5e', '#ffffff', 0xfb7185, 0.20, 0.08, 'candy_v3_swirl_red');
   buildSwirlLollipop(centerX + rearHouseX + 2.4, -7.6, 1.75, 3.5, '#ec4899', '#ffffff', 0xf472b6, -0.20, -0.08, 'candy_v3_swirl_pink');
-  buildSwirlLollipop(-16.5, -7.6, 1.85, 3.8, '#38bdf8', '#ffffff', 0x7dd3fc, 0.22, 0.08, 'candy_v3_swirl_wing_rear_l');
-  buildSwirlLollipop(cols + 15.5, -7.6, 1.85, 3.8, '#facc15', '#ffffff', 0xfde047, -0.22, -0.08, 'candy_v3_swirl_wing_rear_r');
+  buildSwirlLollipop(-16.5, -7.6, 1.85, 3.8, '#38bdf8', '#ffffff', 0x7dd3fc, 0.22, 0.08, 'candy_v3_swirl_wing_rear_l', false);
+  buildSwirlLollipop(cols + 15.5, -7.6, 1.85, 3.8, '#facc15', '#ffffff', 0xfde047, -0.22, -0.08, 'candy_v3_swirl_wing_rear_r', false);
 
   // Tall Decorative Candy Canes flanking the Donut Arch & Houses (matching Image 2 striped vertical pillars)
   const buildTallCandyCane = (x: number, z: number, height: number, hookSide: number, rotY: number) => {
@@ -1686,31 +1625,31 @@ export function createCandyBackground(
 
   const gumdropSpots = [
     // Left side flanking path & chocolate terrace (matching Image 2, zero overlaps!)
-    { x: -5.4, z: centerZ + 3.4, s: 1.04, m: gumdropMats.orange },
-    { x: -5.6, z: centerZ + 4.95, s: 1.08, m: gumdropMats.purple },
-    { x: -5.35, z: centerZ + 0.45, s: 0.92, m: gumdropMats.green },
-    { x: -5.3, z: centerZ - 5.4, s: 0.90, m: gumdropMats.magenta },
-    { x: -13.4, z: centerZ + 2.1, s: 1.18, m: gumdropMats.yellow },
-    { x: -13.6, z: centerZ + 6.4, s: 1.14, m: gumdropMats.green },
+    { x: -5.4, z: centerZ + 3.4, s: 1.04, hex: GUMDROP_HEXES.orange },
+    { x: -5.6, z: centerZ + 4.95, s: 1.08, hex: GUMDROP_HEXES.purple },
+    { x: -5.35, z: centerZ + 0.45, s: 0.92, hex: GUMDROP_HEXES.green },
+    { x: -5.3, z: centerZ - 5.4, s: 0.90, hex: GUMDROP_HEXES.magenta },
+    { x: -13.4, z: centerZ + 2.1, s: 1.18, hex: GUMDROP_HEXES.yellow },
+    { x: -13.6, z: centerZ + 6.4, s: 1.14, hex: GUMDROP_HEXES.green },
     // Right side flanking path & chocolate terrace
-    { x: cols + 4.4, z: centerZ + 3.4, s: 1.04, m: gumdropMats.magenta },
-    { x: cols + 4.6, z: centerZ + 4.95, s: 1.08, m: gumdropMats.green },
-    { x: cols + 4.35, z: centerZ + 0.45, s: 0.92, m: gumdropMats.orange },
-    { x: cols + 4.3, z: centerZ - 5.4, s: 0.90, m: gumdropMats.purple },
-    { x: cols + 12.4, z: centerZ + 2.1, s: 1.18, m: gumdropMats.purple },
-    { x: cols + 12.6, z: centerZ + 6.4, s: 1.14, m: gumdropMats.orange },
+    { x: cols + 4.4, z: centerZ + 3.4, s: 1.04, hex: GUMDROP_HEXES.magenta },
+    { x: cols + 4.6, z: centerZ + 4.95, s: 1.08, hex: GUMDROP_HEXES.green },
+    { x: cols + 4.35, z: centerZ + 0.45, s: 0.92, hex: GUMDROP_HEXES.orange },
+    { x: cols + 4.3, z: centerZ - 5.4, s: 0.90, hex: GUMDROP_HEXES.purple },
+    { x: cols + 12.4, z: centerZ + 2.1, s: 1.18, hex: GUMDROP_HEXES.purple },
+    { x: cols + 12.6, z: centerZ + 6.4, s: 1.14, hex: GUMDROP_HEXES.orange },
     // Rear plaza flanking Donut Arch & Houses
-    { x: centerX - 4.9, z: -5.1, s: 1.02, m: gumdropMats.green },
-    { x: centerX - 5.8, z: -5.8, s: 0.86, m: gumdropMats.orange },
-    { x: centerX + 4.9, z: -5.1, s: 1.02, m: gumdropMats.green },
-    { x: centerX + 5.8, z: -5.8, s: 0.86, m: gumdropMats.orange },
+    { x: centerX - 4.9, z: -5.1, s: 1.02, hex: GUMDROP_HEXES.green },
+    { x: centerX - 5.8, z: -5.8, s: 0.86, hex: GUMDROP_HEXES.orange },
+    { x: centerX + 4.9, z: -5.1, s: 1.02, hex: GUMDROP_HEXES.green },
+    { x: centerX + 5.8, z: -5.8, s: 0.86, hex: GUMDROP_HEXES.orange },
   ];
 
   for (const gd of gumdropSpots) {
-    const drop = new THREE.Mesh(gumdropGeoStd, gd.m);
+    const drop = new THREE.Mesh(getColoredGeometry(gumdropGeoStd, gd.hex), gumdropSharedMat);
     drop.position.set(gd.x, 0, gd.z);
     drop.scale.setScalar(gd.s);
-    drop.castShadow = true;
+    drop.castShadow = Math.abs(gd.x - centerX) <= cols * 0.5 + 6.5;
     drop.receiveShadow = true;
     group.add(drop);
   }
@@ -1726,36 +1665,40 @@ export function createCandyBackground(
     { x: centerX - 4.1, z: -3.4, s: 0.82 },
     { x: centerX + 4.1, z: -3.4, s: 0.82 },
   ];
+  const whiteCreamGeom = getColoredGeometry(creamGeoStd, BUTTERCREAM_COLORS.white);
   for (const cs of creamSpots) {
-    const cream = new THREE.Mesh(creamGeoStd, buttercreamWhiteMat);
+    const cream = new THREE.Mesh(whiteCreamGeom, buttercreamSharedMat);
     cream.position.set(cs.x, 0, cs.z);
     cream.scale.setScalar(cs.s);
-    cream.castShadow = true;
+    cream.castShadow = Math.abs(cs.x - centerX) <= cols * 0.5 + 6.5;
     cream.receiveShadow = true;
     group.add(cream);
   }
 
   // Giant Pastel Macarons stacked/tilted in outer wings & corners
-  const macaronShellGeom = trackGeom(new THREE.CylinderGeometry(0.75, 0.80, 0.28, 18));
-  const macaronFillGeom = trackGeom(new THREE.CylinderGeometry(0.70, 0.70, 0.22, 18));
+  const macaronShellGeom = trackGeom(new THREE.CylinderGeometry(0.75, 0.80, 0.28, 14));
+  const macaronFillGeom = trackGeom(new THREE.CylinderGeometry(0.70, 0.70, 0.22, 14));
   const macaronSpots = [
-    { x: -12.6, z: centerZ - 6.8, mat: buttercreamPinkMat, s: 1.15 },
-    { x: cols + 11.6, z: centerZ - 6.8, mat: buttercreamYellowMat, s: 1.15 },
-    { x: -13.6, z: rows + 2.2, mat: gumdropMats.green, s: 1.18 },
-    { x: cols + 12.6, z: rows + 2.2, mat: buttercreamPinkMat, s: 1.18 },
+    { x: -12.6, z: centerZ - 6.8, hex: BUTTERCREAM_COLORS.pink, isSugar: false, s: 1.15 },
+    { x: cols + 11.6, z: centerZ - 6.8, hex: BUTTERCREAM_COLORS.yellow, isSugar: false, s: 1.15 },
+    { x: -13.6, z: rows + 2.2, hex: GUMDROP_HEXES.green, isSugar: true, s: 1.18 },
+    { x: cols + 12.6, z: rows + 2.2, hex: BUTTERCREAM_COLORS.pink, isSugar: false, s: 1.18 },
   ];
   for (const mc of macaronSpots) {
     const mGroup = new THREE.Group();
     mGroup.position.set(mc.x, 0.08, mc.z);
     mGroup.scale.setScalar(mc.s);
-    const bot = new THREE.Mesh(macaronShellGeom, mc.mat);
+    const castOuterShadow = Math.abs(mc.x - centerX) <= cols * 0.5 + 6.5;
+    const shellMat = mc.isSugar ? gumdropSharedMat : buttercreamSharedMat;
+    const shellGeom = getColoredGeometry(macaronShellGeom, mc.hex);
+    const bot = new THREE.Mesh(shellGeom, shellMat);
     bot.position.y = 0.14;
-    bot.castShadow = true;
+    bot.castShadow = castOuterShadow;
     const fill = new THREE.Mesh(macaronFillGeom, royalIcingMat);
     fill.position.y = 0.38;
-    const top = new THREE.Mesh(macaronShellGeom, mc.mat);
+    const top = new THREE.Mesh(shellGeom, shellMat);
     top.position.y = 0.62;
-    top.castShadow = true;
+    top.castShadow = castOuterShadow;
     mGroup.add(bot, fill, top);
     group.add(mGroup);
   }
@@ -1837,8 +1780,24 @@ export function createCandyBackground(
   candySky.position.set(centerX, 8.5, -24.0);
   group.add(candySky);
 
+  if (!shadowsEnabled) {
+    group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh || (obj as THREE.InstancedMesh).isInstancedMesh) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      }
+    });
+  }
+
   // Merge static non-animated geometry by material for rock-solid 60 FPS draw-call efficiency
   mergeStaticGroupMeshes(group, animatedObjects, geometries);
+  group.updateMatrixWorld(true);
+  group.traverse((obj) => {
+    if (obj !== group && !animatedObjects.has(obj)) {
+      obj.matrixAutoUpdate = false;
+      obj.updateMatrix();
+    }
+  });
 
   return {
     group,
@@ -1851,6 +1810,7 @@ export function createCandyBackground(
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
+      candyLights.forEach((l) => l.dispose());
     },
   };
 }

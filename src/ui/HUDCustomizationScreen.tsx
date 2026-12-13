@@ -41,6 +41,7 @@ import {
   resolveAllHUDPositions,
 } from '../game/hudLayout';
 import { sound } from '../audio/soundEngine';
+import { appResourceManager } from '../graphics/appResourceManager';
 import { ArenaPreview3D } from './ArenaPreview3D';
 import { HudCanvasLayer } from './hud/HudCanvasLayer';
 
@@ -68,6 +69,8 @@ export const HUDCustomizationScreen: React.FC<HUDCustomizationScreenProps> = ({
   const [showUnsavedPrompt, setShowUnsavedPrompt] = useState(false);
   const [savedBanner, setSavedBanner] = useState(false);
   const [isPanelCollapsed, setIsPanelCollapsed] = useState(false);
+
+  useEffect(() => appResourceManager.acquireBlockingModal(), []);
 
   const dragStateRef = useRef<{
     id: HUDElementId;
@@ -276,7 +279,7 @@ export const HUDCustomizationScreen: React.FC<HUDCustomizationScreenProps> = ({
 
       {/* 3. Top-Center Editor Action Toolbar (Hidden in Preview mode) */}
       {!isPreviewMode ? (
-        <div className="fixed top-2.5 left-1/2 -translate-x-1/2 z-40 flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-2xl bg-[#07132c]/90 backdrop-blur-md border border-[#38bdf8]/80 shadow-[0_8px_28px_rgba(2,6,23,0.65),0_0_18px_rgba(34,211,238,0.2)] max-w-[94vw]">
+        <div className="fixed top-2.5 left-1/2 -translate-x-1/2 z-40 flex flex-wrap items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-2xl bg-[#07132c]/95 border border-[#38bdf8]/80 shadow-[0_8px_28px_rgba(2,6,23,0.65),0_0_18px_rgba(34,211,238,0.2)] max-w-[94vw]">
           <button
             type="button"
             data-back-button="true"
@@ -325,7 +328,7 @@ export const HUDCustomizationScreen: React.FC<HUDCustomizationScreenProps> = ({
             sound.playMenuSelect();
             setIsPreviewMode(false);
           }}
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-[#07132c]/90 backdrop-blur-md border border-[#38bdf8]/85 text-[#e0f2fe] font-ui font-black text-xs flex items-center gap-2 cursor-pointer shadow-[0_0_20px_rgba(34,211,238,0.3)] hover:bg-[#0e2656]"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-[#07132c]/95 border border-[#38bdf8]/85 text-[#e0f2fe] font-ui font-black text-xs flex items-center gap-2 cursor-pointer shadow-[0_0_20px_rgba(34,211,238,0.3)] hover:bg-[#0e2656]"
         >
           <EyeOff className="w-4 h-4 text-[#22d3ee]" />
           <span>{isPt ? 'VOLTAR AO EDITOR' : 'EXIT PREVIEW'}</span>
@@ -334,7 +337,7 @@ export const HUDCustomizationScreen: React.FC<HUDCustomizationScreenProps> = ({
 
       {/* 4. Compact Properties Panel for Selected Element (Bottom-Center) */}
       {!isPreviewMode && (
-        <div className="fixed bottom-2.5 left-1/2 -translate-x-1/2 z-40 w-[min(360px,92vw)] rounded-2xl bg-[#07132c]/92 backdrop-blur-md border border-[#38bdf8]/75 shadow-[0_12px_32px_rgba(2,6,23,0.75),0_0_18px_rgba(34,211,238,0.18)] text-[#f0f9ff] overflow-hidden">
+        <div className="fixed bottom-2.5 left-1/2 -translate-x-1/2 z-40 w-[min(360px,92vw)] rounded-2xl bg-[#07132c]/95 border border-[#38bdf8]/75 shadow-[0_12px_32px_rgba(2,6,23,0.75),0_0_18px_rgba(34,211,238,0.18)] text-[#f0f9ff] overflow-hidden">
           {/* Header Bar */}
           <div className="flex items-center justify-between px-3 py-2 bg-[#0b1f47]/80 border-b border-[#38bdf8]/25">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -485,7 +488,7 @@ export const HUDCustomizationScreen: React.FC<HUDCustomizationScreenProps> = ({
 
       {/* 5. Unsaved Changes Confirmation Modal */}
       {showUnsavedPrompt && (
-        <div className="fixed inset-0 z-50 bg-[#020617]/75 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-[#020617]/85 flex items-center justify-center p-4">
           <div className="w-full max-w-xs rounded-2xl p-5 bg-[#07132c] border border-[#38bdf8]/80 shadow-[0_18px_40px_rgba(2,6,23,0.85)] text-center text-[#f0f9ff]">
             <h3 className="font-ui font-black text-sm uppercase tracking-wide text-white mb-2">
               {isPt ? 'ALTERAÇÕES NÃO SALVAS' : 'UNSAVED CHANGES'}

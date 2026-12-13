@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getCrystalNormalTex } from '../mounts/mountShared';
 import { markShared } from './sharedCache';
+import { createStylizedMaterial } from '../stylizedLighting';
 
 // ---------------------------------------------------------------------------
 // 1. PAKUPAKU 3D MISSILE WITH COMBUSTION THRUSTER FLAME
@@ -14,24 +15,24 @@ const missileFlameOuterGeom = markShared(new THREE.ConeGeometry(0.115, 0.48, 14)
 const missileFlameInnerGeom = markShared(new THREE.ConeGeometry(0.065, 0.34, 12));
 const missileFlameCoronaGeom = markShared(new THREE.SphereGeometry(0.12, 12, 10));
 
-const missileBodyMat = markShared(new THREE.MeshStandardMaterial({
+const missileBodyMat = markShared(createStylizedMaterial('metal', {
   color: 0xe2e8f0,
   roughness: 0.22,
   metalness: 0.72,
 }));
-const missileNoseMat = markShared(new THREE.MeshStandardMaterial({
+const missileNoseMat = markShared(createStylizedMaterial('painted_armor', {
   color: 0xf97316,
   emissive: 0xea580c,
   emissiveIntensity: 0.45,
   roughness: 0.25,
   metalness: 0.45,
 }));
-const missileTrimMat = markShared(new THREE.MeshStandardMaterial({
+const missileTrimMat = markShared(createStylizedMaterial('painted_armor', {
   color: 0x16a34a,
   roughness: 0.28,
   metalness: 0.45,
 }));
-const missileDarkMat = markShared(new THREE.MeshStandardMaterial({
+const missileDarkMat = markShared(createStylizedMaterial('metal', {
   color: 0x1e293b,
   roughness: 0.36,
   metalness: 0.84,
@@ -110,84 +111,169 @@ export function createPakupakuMissileMesh(): THREE.Group {
 }
 
 // ---------------------------------------------------------------------------
-// 2. SOLLEON YELLOW SONIC ROAR SHOCKWAVE
+// 2. SOLLEON GOLDEN SOLAR ROAR SHOCKWAVE
 // ---------------------------------------------------------------------------
-const roarArcGeomA = markShared(new THREE.TorusGeometry(0.45, 0.055, 10, 26, Math.PI * 0.72));
-const roarArcGeomB = markShared(new THREE.TorusGeometry(0.75, 0.065, 10, 28, Math.PI * 0.78));
-const roarArcGeomC = markShared(new THREE.TorusGeometry(1.08, 0.070, 10, 32, Math.PI * 0.84));
-const roarConeMat = markShared(new THREE.MeshBasicMaterial({
-  color: 0xfde047,
-  transparent: true,
-  opacity: 0.78,
-  blending: THREE.AdditiveBlending,
-  side: THREE.DoubleSide,
-  depthWrite: false,
-}));
-const roarCoreMat = markShared(new THREE.MeshBasicMaterial({
-  color: 0xfacc15,
-  transparent: true,
-  opacity: 0.90,
-  blending: THREE.AdditiveBlending,
-  side: THREE.DoubleSide,
-  depthWrite: false,
-}));
+const roarArcGeomA = markShared(new THREE.TorusGeometry(0.46, 0.058, 10, 28, Math.PI * 0.95));
+const roarArcGeomB = markShared(new THREE.TorusGeometry(0.78, 0.068, 10, 32, Math.PI * 1.18));
+const roarArcGeomC = markShared(new THREE.TorusGeometry(1.12, 0.064, 10, 36, Math.PI * 1.42));
+const roarFloorRingGeom = markShared(new THREE.RingGeometry(0.64, 1.0, 36));
+const roarShardGeom = markShared(new THREE.ConeGeometry(0.068, 0.34, 4));
 
 export function createSolleonRoarMesh(): THREE.Group {
   const root = new THREE.Group();
   root.name = 'solleon_roar';
 
-  const wave1 = new THREE.Mesh(roarArcGeomA, roarCoreMat.clone());
+  const wave1Mat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const wave2Mat = new THREE.MeshBasicMaterial({
+    color: 0xfacc15,
+    transparent: true,
+    opacity: 0.86,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const wave3Mat = new THREE.MeshBasicMaterial({
+    color: 0xf97316,
+    transparent: true,
+    opacity: 0.74,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const floorMat = new THREE.MeshBasicMaterial({
+    color: 0xfacc15,
+    transparent: true,
+    opacity: 0.62,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const sparkMat = new THREE.MeshBasicMaterial({
+    color: 0xfde047,
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
+  const wave1 = new THREE.Mesh(roarArcGeomA, wave1Mat);
   wave1.rotation.x = Math.PI / 2;
-  wave1.rotation.z = -Math.PI * 0.36;
+  wave1.rotation.z = -Math.PI * 0.475;
   wave1.name = 'roarWave1';
   root.add(wave1);
 
-  const wave2 = new THREE.Mesh(roarArcGeomB, roarConeMat.clone());
+  const wave2 = new THREE.Mesh(roarArcGeomB, wave2Mat);
   wave2.rotation.x = Math.PI / 2;
-  wave2.rotation.z = -Math.PI * 0.39;
-  wave2.position.z = 0.25;
+  wave2.rotation.z = -Math.PI * 0.59;
+  wave2.position.z = 0.22;
   wave2.name = 'roarWave2';
   root.add(wave2);
 
-  const wave3 = new THREE.Mesh(roarArcGeomC, roarConeMat.clone());
+  const wave3 = new THREE.Mesh(roarArcGeomC, wave3Mat);
   wave3.rotation.x = Math.PI / 2;
-  wave3.rotation.z = -Math.PI * 0.42;
-  wave3.position.z = 0.55;
+  wave3.rotation.z = -Math.PI * 0.71;
+  wave3.position.z = 0.46;
   wave3.name = 'roarWave3';
   root.add(wave3);
 
+  const floorRing = new THREE.Mesh(roarFloorRingGeom, floorMat);
+  floorRing.rotation.x = -Math.PI / 2;
+  floorRing.position.y = -0.71;
+  floorRing.name = 'roarFloorRing';
+  root.add(floorRing);
+
+  const sparksGroup = new THREE.Group();
+  sparksGroup.name = 'roarSparks';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const shard = new THREE.Mesh(roarShardGeom, i % 2 === 0 ? sparkMat : wave3Mat);
+    shard.rotation.order = 'YXZ';
+    shard.rotation.y = a;
+    shard.rotation.x = Math.PI / 2;
+    shard.userData = {
+      dirX: Math.sin(a),
+      dirZ: Math.cos(a),
+      baseY: ((i % 3) - 1) * 0.14,
+    };
+    sparksGroup.add(shard);
+  }
+  root.add(sparksGroup);
+
+  root.userData.roarMats = [wave1Mat, wave2Mat, wave3Mat, floorMat, sparkMat];
   return root;
 }
 
 // ---------------------------------------------------------------------------
-// 3. BOREALIS BLUE ICE BREATH MIST & SHARDS
+// 3. BOREALIS DIRECTIONAL GLACIAL FROST BREATH STREAM & 3D ICE SHARDS
 // ---------------------------------------------------------------------------
-const frostCloudGeom = markShared(new THREE.IcosahedronGeometry(0.26, 1));
-const frostShardGeom = markShared(new THREE.ConeGeometry(0.08, 0.32, 5));
+const frostCloudGeom = markShared(new THREE.IcosahedronGeometry(0.25, 1));
+const frostShardGeom = markShared(new THREE.ConeGeometry(0.075, 0.34, 6));
+const frostCoreConeGeom = markShared(new THREE.CylinderGeometry(0.06, 0.44, 3.2, 16, 1, true));
+const frostOuterConeGeom = markShared(new THREE.CylinderGeometry(0.11, 0.86, 3.55, 18, 1, true));
 
 export function createBorealisFrostMesh(): THREE.Group {
   const root = new THREE.Group();
   root.name = 'borealis_frost';
 
+  const coreConeMat = new THREE.MeshBasicMaterial({
+    color: 0xe9ffff,
+    transparent: true,
+    opacity: 0.78,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const outerConeMat = new THREE.MeshBasicMaterial({
+    color: 0x00dfff,
+    transparent: true,
+    opacity: 0.44,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+
+  // Directional frost jet core & outer envelope (aligned along +Z from mouth forward)
+  const coreCone = new THREE.Mesh(frostCoreConeGeom, coreConeMat);
+  coreCone.name = 'frostBeamCore';
+  coreCone.rotation.x = -Math.PI / 2;
+  coreCone.position.z = 1.65;
+  root.add(coreCone);
+
+  const outerCone = new THREE.Mesh(frostOuterConeGeom, outerConeMat);
+  outerCone.name = 'frostBeamOuter';
+  outerCone.rotation.x = -Math.PI / 2;
+  outerCone.position.z = 1.82;
+  root.add(outerCone);
+
   const mistGroup = new THREE.Group();
   mistGroup.name = 'frostMistGroup';
 
-  const cloudColors = [0x38bdf8, 0x7dd3fc, 0xbae6fd, 0xe0f2fe];
-  for (let i = 0; i < 12; i++) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: cloudColors[i % cloudColors.length],
-      transparent: true,
-      opacity: 0.65,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const puff = new THREE.Mesh(frostCloudGeom, mat);
-    const t = i / 11;
-    const spread = 0.14 + t * 0.85;
-    const side = ((i % 3) - 1) * spread * 0.55;
-    const up = (((i + 1) % 3) - 1) * 0.16;
-    puff.position.set(side, up, 0.35 + t * 3.1);
-    const baseScale = 0.55 + t * 1.15;
+  const cloudColors = [0x00dfff, 0x38bdf8, 0x79e9ff, 0xe0f8ff];
+  const mistMats = cloudColors.map(
+    (c) =>
+      new THREE.MeshBasicMaterial({
+        color: c,
+        transparent: true,
+        opacity: 0.62,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+  );
+  for (let i = 0; i < 14; i++) {
+    const puff = new THREE.Mesh(frostCloudGeom, mistMats[i % mistMats.length]);
+    const t = i / 13;
+    const spread = 0.10 + t * 0.78;
+    const side = Math.sin(i * 2.3) * spread * 0.68;
+    const up = Math.cos(i * 1.9) * (0.06 + t * 0.24);
+    puff.position.set(side, up, 0.28 + t * 3.25);
+    const baseScale = 0.45 + t * 1.05;
     puff.scale.setScalar(baseScale);
     puff.userData = { baseZ: puff.position.z, baseX: puff.position.x, baseY: puff.position.y, baseScale };
     mistGroup.add(puff);
@@ -196,25 +282,37 @@ export function createBorealisFrostMesh(): THREE.Group {
 
   const shardGroup = new THREE.Group();
   shardGroup.name = 'frostShardGroup';
-  for (let s = 0; s < 10; s++) {
-    const sMat = new THREE.MeshBasicMaterial({
-      color: s % 2 === 0 ? 0x7dd3fc : 0xffffff,
+  const shardMats = [
+    new THREE.MeshBasicMaterial({
+      color: 0x79e9ff,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.90,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
-    });
-    const shard = new THREE.Mesh(frostShardGeom, sMat);
-    const t = (s + 0.5) / 10;
-    shard.rotation.x = Math.PI / 2;
+    }),
+    new THREE.MeshBasicMaterial({
+      color: 0xe9ffff,
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  ];
+  for (let s = 0; s < 14; s++) {
+    const shard = new THREE.Mesh(frostShardGeom, shardMats[s % 2]);
+    const t = (s + 0.4) / 14;
+    shard.rotation.set(Math.PI / 2 + Math.sin(s * 1.7) * 0.14, 0, Math.cos(s * 2.1) * 0.22);
     shard.position.set(
-      Math.sin(s * 2.1) * (0.18 + t * 0.72),
-      Math.cos(s * 1.7) * 0.22,
-      0.45 + t * 2.95
+      Math.sin(s * 2.4) * (0.10 + t * 0.66),
+      Math.cos(s * 1.8) * (0.08 + t * 0.24),
+      0.32 + t * 3.15
     );
     shardGroup.add(shard);
   }
   root.add(shardGroup);
+  root.userData.mistMats = mistMats;
+  root.userData.shardMats = shardMats;
+  root.userData.beamMats = [coreConeMat, outerConeMat];
 
   return root;
 }
@@ -277,6 +375,21 @@ const bhSparkGeom = markShared(new THREE.OctahedronGeometry(0.065, 0));
 const bhCoreMat = markShared(new THREE.MeshBasicMaterial({
   color: 0x05020d,
 }));
+const bhHaloMat = markShared(new THREE.MeshBasicMaterial({
+  color: 0xa855f7,
+  transparent: true,
+  opacity: 0.92,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+}));
+const bhDiscMat = markShared(new THREE.MeshBasicMaterial({
+  color: 0x9333ea,
+  transparent: true,
+  opacity: 0.72,
+  blending: THREE.AdditiveBlending,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+}));
 const bhSparkMats = [0x9333ea, 0xd946ef, 0xa855f7, 0xf0abfc].map((c) =>
   markShared(new THREE.MeshBasicMaterial({
     color: c,
@@ -295,31 +408,12 @@ export function createUmbraBlackHoleMesh(): THREE.Group {
   core.name = 'bhCore';
   root.add(core);
 
-  const halo = new THREE.Mesh(
-    bhHaloGeom,
-    new THREE.MeshBasicMaterial({
-      color: 0xa855f7,
-      transparent: true,
-      opacity: 0.92,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
+  const halo = new THREE.Mesh(bhHaloGeom, bhHaloMat);
   halo.rotation.x = Math.PI / 2;
   halo.name = 'bhHalo';
   root.add(halo);
 
-  const disc = new THREE.Mesh(
-    bhDiscGeom,
-    new THREE.MeshBasicMaterial({
-      color: 0x9333ea,
-      transparent: true,
-      opacity: 0.72,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    })
-  );
+  const disc = new THREE.Mesh(bhDiscGeom, bhDiscMat);
   disc.rotation.x = -Math.PI / 2;
   disc.name = 'bhDisc';
   root.add(disc);
@@ -350,16 +444,12 @@ export function createIceEncaseMesh(): THREE.Group {
   const root = new THREE.Group();
   root.name = 'ice_encase';
 
-  const iceMat = new THREE.MeshPhysicalMaterial({
+  const iceMat = createStylizedMaterial('crystal', {
     color: 0x7dd3fc,
     emissive: 0x0284c7,
     emissiveIntensity: 0.55,
     normalMap: getCrystalNormalTex(),
     normalScale: new THREE.Vector2(0.65, 0.65),
-    roughness: 0.08,
-    metalness: 0.12,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
     transparent: true,
     opacity: 0.62,
     side: THREE.DoubleSide,
@@ -380,5 +470,99 @@ export function createIceEncaseMesh(): THREE.Group {
     root.add(shard);
   }
 
+  root.userData.iceMat = iceMat;
   return root;
 }
+
+// ---------------------------------------------------------------------------
+// 7. AEGIS SHIELD EXPIRY 2-BLOCK ARCANE MAGIC BURST
+// ---------------------------------------------------------------------------
+const aegisBurstDomeGeom = markShared(new THREE.SphereGeometry(1.0, 24, 16));
+const aegisBurstCoreGeom = markShared(new THREE.SphereGeometry(0.58, 16, 12));
+const aegisBurstShockRingGeom = markShared(new THREE.TorusGeometry(0.96, 0.052, 8, 36));
+const aegisBurstFloorRingGeom = markShared(new THREE.RingGeometry(0.66, 1.0, 32));
+const aegisBurstShardGeom = markShared(new THREE.OctahedronGeometry(0.11, 0));
+
+export function createAegisBurstMesh(): THREE.Group {
+  const root = new THREE.Group();
+  root.name = 'aegis_burst';
+
+  const domeMat = new THREE.MeshBasicMaterial({
+    color: 0x14b8a6,
+    transparent: true,
+    opacity: 0.45,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0x7dd3fc,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0xfacc15,
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const floorMat = new THREE.MeshBasicMaterial({
+    color: 0x00f0ff,
+    transparent: true,
+    opacity: 0.65,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const shardMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    transparent: true,
+    opacity: 0.95,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
+  const dome = new THREE.Mesh(aegisBurstDomeGeom, domeMat);
+  dome.name = 'burstDome';
+  dome.position.y = 0.48;
+  root.add(dome);
+
+  const core = new THREE.Mesh(aegisBurstCoreGeom, coreMat);
+  core.name = 'burstCore';
+  core.position.y = 0.48;
+  root.add(core);
+
+  const shockRing = new THREE.Mesh(aegisBurstShockRingGeom, ringMat);
+  shockRing.name = 'burstShockRing';
+  shockRing.rotation.x = Math.PI / 2;
+  shockRing.position.y = 0.38;
+  root.add(shockRing);
+
+  const floorRing = new THREE.Mesh(aegisBurstFloorRingGeom, floorMat);
+  floorRing.name = 'burstFloorRing';
+  floorRing.rotation.x = -Math.PI / 2;
+  floorRing.position.y = 0.03;
+  root.add(floorRing);
+
+  const shardGroup = new THREE.Group();
+  shardGroup.name = 'burstShards';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const shard = new THREE.Mesh(aegisBurstShardGeom, i % 2 === 0 ? shardMat : ringMat);
+    shard.userData = {
+      dirX: Math.cos(a),
+      dirZ: Math.sin(a),
+      baseY: 0.25 + (i % 3) * 0.22,
+    };
+    shardGroup.add(shard);
+  }
+  root.add(shardGroup);
+
+  root.userData.burstMats = [domeMat, coreMat, ringMat, floorMat, shardMat];
+  return root;
+}
+

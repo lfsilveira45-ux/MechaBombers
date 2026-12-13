@@ -8,6 +8,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArenaTheme, GameSettings, PowerUpType, DEFAULT_CUSTOM_ITEMS } from '../game/types';
 import { ARENAS } from '../game/constants';
 import { inputManager } from '../game/inputManager';
+import { appResourceManager } from '../graphics/appResourceManager';
 import { sound } from '../audio/soundEngine';
 import {
   ChevronLeft,
@@ -116,8 +117,43 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
   const [showBattleSettings, setShowBattleSettings] = useState(false);
   const [showItemEditor, setShowItemEditor] = useState(false);
 
+  useEffect(() => {
+    if (!showBattleSettings && !showItemEditor) return;
+    return appResourceManager.acquireBlockingModal();
+  }, [showBattleSettings, showItemEditor]);
+
   const themeIndex = THEME_LIST.indexOf(selectedTheme);
   const safeThemeIndex = themeIndex >= 0 ? themeIndex : 0;
+
+  // Smart bounded preloading of active theme + immediate prev/next carousel candidates
+  useEffect(() => {
+    void appResourceManager.preloadArenaAssets(selectedTheme);
+    const nextTheme = THEME_LIST[(safeThemeIndex + 1) % THEME_LIST.length];
+    const prevTheme = THEME_LIST[(safeThemeIndex - 1 + THEME_LIST.length) % THEME_LIST.length];
+    const idleWin = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let idleId: number | null = null;
+    let timerId: number | null = null;
+    const queueNeighbors = () => {
+      if (nextTheme) void appResourceManager.preloadArenaAssets(nextTheme);
+      if (prevTheme) void appResourceManager.preloadArenaAssets(prevTheme);
+    };
+    if (typeof idleWin.requestIdleCallback === 'function') {
+      idleId = idleWin.requestIdleCallback(queueNeighbors, { timeout: 900 });
+    } else {
+      timerId = window.setTimeout(queueNeighbors, 320);
+    }
+    return () => {
+      if (idleId !== null && typeof idleWin.cancelIdleCallback === 'function') {
+        idleWin.cancelIdleCallback(idleId);
+      }
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
+    };
+  }, [selectedTheme, safeThemeIndex]);
 
   const cycleTheme = (dir: -1 | 1) => {
     sound.playMenuMove();
@@ -239,7 +275,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
   };
 
   return (
-    <div className="relative w-full h-[100dvh] flex flex-col select-none overflow-hidden mb-bg-ice text-[#0A1D3B]">
+    <div className="relative w-full h-[100dvh] flex flex-col select-none overflow-hidden mb-bg-ice text-[#0A1D3B] dark:text-slate-100">
       {/* 1. TOP GLOSSY HEADER BAR */}
       <header className="mb-header-bar w-full px-3 sm:px-5 py-2 flex items-center justify-between gap-2 shrink-0 z-20">
         <div className="flex items-center gap-2 min-w-0">
@@ -252,7 +288,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
             className="w-9 h-9 rounded-xl mb-btn-ice flex items-center justify-center cursor-pointer shrink-0"
             title={isPt ? 'Voltar' : 'Back'}
           >
-            <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A1D3B] stroke-[2.75]" />
+            <ArrowLeft className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A1D3B] dark:text-slate-100 stroke-[2.75]" />
           </button>
 
           <button
@@ -265,9 +301,9 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
             {isPt ? 'VOLTAR' : 'BACK'}
           </button>
 
-          <div className="hidden sm:block h-7 w-[2px] bg-[#94A3B8]/60 mx-0.5 shrink-0" />
+          <div className="hidden sm:block h-7 w-[2px] bg-[#94A3B8]/60 dark:bg-slate-600/70 mx-0.5 shrink-0" />
 
-          <h1 className="font-ui font-black text-base sm:text-xl md:text-2xl tracking-tight text-[#0A1D3B] uppercase truncate">
+          <h1 className="font-ui font-black text-base sm:text-xl md:text-2xl tracking-tight text-[#0A1D3B] dark:text-slate-100 uppercase truncate">
             {isPt ? 'SELEÇÃO DE CENÁRIO' : 'STAGE SELECT'}
           </h1>
 
@@ -304,20 +340,30 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
 
       {/* 2. FULL-HEIGHT FRAMED 3D STAGE VIEWPORT */}
       <div className="flex-1 min-h-0 w-full px-3 sm:px-5 py-2.5 sm:py-3.5 flex">
-        <div className="relative w-full h-full rounded-[20px] overflow-hidden border-[3px] border-[#0D2E6E] bg-[#0F172A] shadow-[0_6px_18px_rgba(10,29,59,0.22),inset_0_0_0_2px_rgba(255,255,255,0.45)]">
+        <div className="relative w-full h-full rounded-[20px] overflow-hidden border-[3px] border-[#0D2E6E] dark:border-[#254885] bg-[#0F172A] shadow-[0_6px_18px_rgba(10,29,59,0.22),inset_0_0_0_2px_rgba(255,255,255,0.45)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.55),inset_0_0_0_1px_rgba(56,189,248,0.25)]">
           {/* Real 3D Game Scenario Display */}
           <ArenaPreview3D
             theme={selectedTheme}
             arenaSize={arenaSize}
+            language={isPt ? 'pt' : 'en'}
             className="w-full h-full"
           />
 
-          {/* Top-Right Stage Nameplate Capsule Pill */}
-          <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20 flex items-center gap-2 px-4 sm:px-5 py-1.5 sm:py-2 rounded-full bg-white/95 border-2 border-[#0E4A8A] shadow-[0_4px_12px_rgba(10,29,59,0.25)] pointer-events-none">
-            {THEME_ICONS[selectedTheme]}
-            <span className="font-ui font-black text-sm sm:text-base text-[#0A1D3B] tracking-tight whitespace-nowrap">
-              {isPt ? currentArena.namePt : currentArena.nameEn}
-            </span>
+          {/* Top-Right Stage Nameplate + Compact Match Summary */}
+          <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20 flex flex-col items-end gap-1.5 pointer-events-none">
+            <div className="flex items-center gap-2 px-4 sm:px-5 py-1.5 sm:py-2 rounded-full bg-white/95 dark:bg-[#0f172a]/95 border-2 border-[#0E4A8A] dark:border-[#38bdf8]/70 shadow-[0_4px_12px_rgba(10,29,59,0.25)]">
+              {THEME_ICONS[selectedTheme]}
+              <span className="font-ui font-black text-sm sm:text-base text-[#0A1D3B] dark:text-slate-100 tracking-tight whitespace-nowrap">
+                {isPt ? currentArena.namePt : currentArena.nameEn}
+              </span>
+            </div>
+            <div className="px-3 py-1 rounded-xl bg-[#07132c]/88 border border-[#38bdf8]/65 text-[10px] sm:text-[11px] font-ui font-bold text-[#e0f2fe] flex items-center gap-2 shadow-[0_3px_10px_rgba(2,6,23,0.4)]">
+              <span className="tabular-nums text-[#facc15]">{arenaSize}×{arenaSize}</span>
+              <span className="opacity-50">•</span>
+              <span>{arenaMode === 'clean' ? (isPt ? 'Limpa' : 'Clean') : (isPt ? 'Blocos' : 'Standard')}</span>
+              <span className="opacity-50">•</span>
+              <span className="tabular-nums">{settings.roundsToWin} {isPt ? 'Vitórias' : 'Wins'}</span>
+            </div>
           </div>
 
           {/* Left Golden Arrow Button */}
@@ -367,13 +413,13 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
       {/* MODAL: CONFIGURAR BATALHA                                    */}
       {/* ============================================================ */}
       {showBattleSettings && (
-        <div className="fixed inset-0 z-50 bg-[#0A1D3B]/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 select-none">
+        <div className="fixed inset-0 z-50 bg-[#0A1D3B]/80 dark:bg-black/80 flex items-center justify-center p-3 sm:p-6 select-none">
           <div className="mb-panel max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden">
             {/* Header */}
-            <div className="p-4 border-b-2 border-[#0F2B5B] flex items-center justify-between bg-gradient-to-b from-[#FFFFFF] to-[#E2EEFF]">
+            <div className="p-4 border-b-2 border-[#0F2B5B] dark:border-[#254885] flex items-center justify-between bg-gradient-to-b from-[#FFFFFF] to-[#E2EEFF] dark:from-[#16223b] dark:to-[#0d1628]">
               <div className="flex items-center gap-2.5">
                 <Settings className="w-5 h-5 text-[#1668F0]" />
-                <h3 className="font-ui font-black text-sm sm:text-base text-[#0A1D3B] uppercase">
+                <h3 className="font-ui font-black text-sm sm:text-base text-[#0A1D3B] dark:text-slate-100 uppercase">
                   {isPt ? 'CONFIGURAR BATALHA' : 'MATCH SETTINGS'}
                 </h3>
               </div>
@@ -390,15 +436,15 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
             </div>
 
             {/* Clean Hairline-Divided Settings Body */}
-            <div className="px-4 sm:px-6 py-2 overflow-y-auto divide-y divide-[#CBD5E1] flex-1 text-xs text-[#0A1D3B] bg-white">
+            <div className="px-4 sm:px-6 py-2 overflow-y-auto divide-y divide-[#CBD5E1] dark:divide-slate-700/80 flex-1 text-xs text-[#0A1D3B] dark:text-slate-100 bg-white dark:bg-[#0f172a]">
               {/* 1. Vitórias para vencer */}
               <div className="py-4 flex flex-col gap-2.5">
-                <div className="flex items-center justify-between text-xs font-ui font-extrabold text-[#0A1D3B]">
+                <div className="flex items-center justify-between text-xs font-ui font-extrabold text-[#0A1D3B] dark:text-slate-100">
                   <span className="flex items-center gap-2">
                     <Trophy className="w-4 h-4 text-[#D97706]" />
                     <span>{isPt ? 'Vitórias para Vencer a Batalha' : 'Victories to Win Match'}</span>
                   </span>
-                  <span className="font-accent tabular-nums text-sm font-black text-[#D97706]">
+                  <span className="font-accent tabular-nums text-sm font-black text-[#D97706] dark:text-amber-400">
                     {settings.roundsToWin} {isPt ? 'VITÓRIAS' : 'WINS'}
                   </span>
                 </div>
@@ -415,7 +461,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                         className={`py-2.5 rounded-xl font-ui font-black text-xs flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
                           isSelected
                             ? 'mb-btn-gold'
-                            : 'bg-[#EFF6FF] border-2 border-[#93C5FD] text-[#1E3A8A] hover:border-[#0F2B5B]'
+                            : 'bg-[#EFF6FF] dark:bg-[#172542] border-2 border-[#93C5FD] dark:border-[#2c4e8a] text-[#1E3A8A] dark:text-sky-200 hover:border-[#0F2B5B] dark:hover:border-sky-400'
                         }`}
                       >
                         <Trophy className={`w-4 h-4 ${isSelected ? 'text-[#0A1D3B]' : 'text-[#D97706]'}`} />
@@ -429,12 +475,12 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
               {/* 2. Tempo & Morte Súbita */}
               <div className="py-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between text-xs font-ui font-extrabold text-[#0A1D3B]">
+                  <div className="flex items-center justify-between text-xs font-ui font-extrabold text-[#0A1D3B] dark:text-slate-100">
                     <span className="flex items-center gap-1.5">
                       <Clock className="w-4 h-4 text-[#1668F0]" />
                       <span>{isPt ? 'Duração da Partida' : 'Match Duration'}</span>
                     </span>
-                    <span className="font-accent tabular-nums text-sm font-black text-[#1668F0]">
+                    <span className="font-accent tabular-nums text-sm font-black text-[#1668F0] dark:text-sky-400">
                       {Math.floor(settings.roundDuration / 60)}:{String(settings.roundDuration % 60).padStart(2, '0')}
                     </span>
                   </div>
@@ -449,13 +495,13 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                       sound.playMenuMove();
                       onUpdateSettings({ roundDuration: mins * 60 });
                     }}
-                    className="w-full accent-[#1668F0] cursor-pointer h-2.5 bg-[#DBEAFE] rounded-lg border border-[#93C5FD]"
+                    className="w-full accent-[#1668F0] cursor-pointer h-2.5 bg-[#DBEAFE] dark:bg-slate-800 rounded-lg border border-[#93C5FD] dark:border-slate-700"
                   />
-                  <div className="flex items-center justify-between text-[10px] font-ui font-black text-[#475569] tabular-nums px-0.5">
+                  <div className="flex items-center justify-between text-[10px] font-ui font-black text-[#475569] dark:text-slate-400 tabular-nums px-0.5">
                     {[1, 2, 3, 4, 5, 6].map((m) => {
                       const isActive = Math.round((settings.roundDuration || 180) / 60) === m;
                       return (
-                        <span key={m} className={isActive ? 'text-[#1668F0] font-black' : ''}>
+                        <span key={m} className={isActive ? 'text-[#1668F0] dark:text-sky-400 font-black' : ''}>
                           {m} min
                         </span>
                       );
@@ -463,8 +509,8 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between sm:pl-4 sm:border-l sm:border-[#CBD5E1] gap-2">
-                  <span className="flex items-center gap-1.5 text-xs font-ui font-extrabold text-[#0A1D3B]">
+                <div className="flex items-center justify-between sm:pl-4 sm:border-l sm:border-[#CBD5E1] dark:sm:border-slate-700 gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-ui font-extrabold text-[#0A1D3B] dark:text-slate-100">
                     <Skull className="w-4 h-4 text-[#DC2626] shrink-0" />
                     <span>{isPt ? 'Morte Súbita (Espiral)' : 'Sudden Death (Spiral)'}</span>
                   </span>
@@ -476,7 +522,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                     className={`px-4 py-2 rounded-xl font-ui font-black text-xs cursor-pointer whitespace-nowrap ${
                       settings.suddenDeath
                         ? 'mb-btn-red'
-                        : 'bg-[#EFF6FF] border-2 border-[#93C5FD] text-[#1E3A8A] hover:border-[#0F2B5B]'
+                        : 'bg-[#EFF6FF] dark:bg-[#172542] border-2 border-[#93C5FD] dark:border-[#2c4e8a] text-[#1E3A8A] dark:text-sky-200 hover:border-[#0F2B5B] dark:hover:border-sky-400'
                     }`}
                   >
                     {settings.suddenDeath ? (isPt ? 'SIM' : 'YES') : (isPt ? 'NÃO' : 'NO')}
@@ -487,7 +533,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
               {/* 3. Modo de Arena & Tamanho */}
               <div className="py-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="flex flex-col gap-2.5">
-                  <span className="flex items-center gap-1.5 text-xs font-ui font-extrabold text-[#0A1D3B]">
+                  <span className="flex items-center gap-1.5 text-xs font-ui font-extrabold text-[#0A1D3B] dark:text-slate-100">
                     <LayoutGrid className="w-4 h-4 text-[#D97706]" />
                     <span>{isPt ? 'Modo de Arena' : 'Arena Mode'}</span>
                   </span>
@@ -500,7 +546,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                       className={`py-2 rounded-xl font-ui font-black text-xs cursor-pointer whitespace-nowrap ${
                         arenaMode === 'standard'
                           ? 'mb-btn-gold'
-                          : 'bg-[#EFF6FF] border-2 border-[#93C5FD] text-[#1E3A8A] hover:border-[#0F2B5B]'
+                          : 'bg-[#EFF6FF] dark:bg-[#172542] border-2 border-[#93C5FD] dark:border-[#2c4e8a] text-[#1E3A8A] dark:text-sky-200 hover:border-[#0F2B5B] dark:hover:border-sky-400'
                       }`}
                     >
                       {isPt ? 'Com Blocos' : 'Standard'}
@@ -513,7 +559,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                       className={`py-2 rounded-xl font-ui font-black text-xs cursor-pointer whitespace-nowrap ${
                         arenaMode === 'clean'
                           ? 'mb-btn-blue'
-                          : 'bg-[#EFF6FF] border-2 border-[#93C5FD] text-[#1E3A8A] hover:border-[#0F2B5B]'
+                          : 'bg-[#EFF6FF] dark:bg-[#172542] border-2 border-[#93C5FD] dark:border-[#2c4e8a] text-[#1E3A8A] dark:text-sky-200 hover:border-[#0F2B5B] dark:hover:border-sky-400'
                       }`}
                     >
                       {isPt ? 'Arena Limpa' : 'Clean Arena'}
@@ -521,13 +567,13 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-2.5 sm:pl-4 sm:border-l sm:border-[#CBD5E1]">
-                  <div className="flex items-center justify-between text-xs font-ui font-extrabold text-[#0A1D3B]">
+                <div className="flex flex-col gap-2.5 sm:pl-4 sm:border-l sm:border-[#CBD5E1] dark:sm:border-slate-700">
+                  <div className="flex items-center justify-between text-xs font-ui font-extrabold text-[#0A1D3B] dark:text-slate-100">
                     <span className="flex items-center gap-1.5">
                       <Maximize2 className="w-4 h-4 text-[#1668F0]" />
                       <span>{isPt ? 'Dimensão da Grade' : 'Dimensions'}</span>
                     </span>
-                    <span className="font-accent tabular-nums text-sm font-black text-[#1668F0]">
+                    <span className="font-accent tabular-nums text-sm font-black text-[#1668F0] dark:text-sky-400">
                       {arenaSize}x{arenaSize}
                     </span>
                   </div>
@@ -542,7 +588,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                         className={`py-2 rounded-xl font-ui font-black text-xs cursor-pointer tabular-nums ${
                           arenaSize === sz
                             ? 'mb-btn-blue'
-                            : 'bg-[#EFF6FF] border-2 border-[#93C5FD] text-[#1E3A8A] hover:border-[#0F2B5B]'
+                            : 'bg-[#EFF6FF] dark:bg-[#172542] border-2 border-[#93C5FD] dark:border-[#2c4e8a] text-[#1E3A8A] dark:text-sky-200 hover:border-[#0F2B5B] dark:hover:border-sky-400'
                         }`}
                       >
                         {sz}x{sz}
@@ -559,10 +605,10 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                     <Package className="w-5 h-5" />
                   </div>
                   <div>
-                    <div className="font-ui font-black text-[#0A1D3B] text-xs uppercase">
+                    <div className="font-ui font-black text-[#0A1D3B] dark:text-slate-100 text-xs uppercase">
                       {isPt ? 'POOL DE ITENS DA ARENA' : 'ITEM POOL'}
                     </div>
-                    <div className="font-accent tabular-nums text-xs font-bold text-[#475569]">
+                    <div className="font-accent tabular-nums text-xs font-bold text-[#475569] dark:text-slate-400">
                       {totalItemsCount} / 30 {isPt ? 'itens configurados' : 'configured items'}
                     </div>
                   </div>
@@ -579,10 +625,43 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                   <span>{isPt ? 'EDITAR ITENS' : 'EDIT ITEMS'}</span>
                 </button>
               </div>
+
+              {/* 5. Explosões Destroem Itens e Ovos */}
+              <div className="py-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 rounded-xl bg-[#FEE2E2] dark:bg-red-950/60 border-2 border-[#0F2B5B] dark:border-red-700 text-[#DC2626] dark:text-red-400">
+                    <Flame className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="font-ui font-black text-[#0A1D3B] dark:text-slate-100 text-xs uppercase">
+                      {isPt ? 'Bombas Destroem Itens e Ovos' : 'Bombs Destroy Items & Eggs'}
+                    </div>
+                    <div className="text-[11px] font-ui font-semibold text-[#475569] dark:text-slate-400">
+                      {isPt
+                        ? 'Explosões destroem itens e ovos expostos no chão.'
+                        : 'Explosions destroy exposed items and mount eggs on the floor.'}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => {
+                    sound.playMenuSelect();
+                    onUpdateSettings({ bombsDestroyItems: settings.bombsDestroyItems === false });
+                  }}
+                  className={`px-4 py-2 rounded-xl font-ui font-black text-xs cursor-pointer whitespace-nowrap ${
+                    settings.bombsDestroyItems !== false
+                      ? 'mb-btn-red'
+                      : 'bg-[#EFF6FF] dark:bg-[#172542] border-2 border-[#93C5FD] dark:border-[#2c4e8a] text-[#1E3A8A] dark:text-sky-200 hover:border-[#0F2B5B] dark:hover:border-sky-400'
+                  }`}
+                >
+                  {settings.bombsDestroyItems !== false ? (isPt ? 'ATIVADO' : 'ENABLED') : (isPt ? 'DESATIVADO' : 'DISABLED')}
+                </button>
+              </div>
             </div>
 
             {/* Footer */}
-            <div className="p-4 border-t-2 border-[#0F2B5B] bg-gradient-to-b from-[#F1F6FF] to-[#DFECFF] flex justify-end">
+            <div className="p-4 border-t-2 border-[#0F2B5B] dark:border-[#254885] bg-gradient-to-b from-[#F1F6FF] to-[#DFECFF] dark:from-[#131e36] dark:to-[#0c1426] flex justify-end">
               <button
                 onClick={() => {
                   sound.playMenuSelect();
@@ -601,17 +680,17 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
       {/* MODAL: ITEM POOL EDITOR                                      */}
       {/* ============================================================ */}
       {showItemEditor && (
-        <div className="fixed inset-0 z-60 bg-[#0A1D3B]/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 select-none">
+        <div className="fixed inset-0 z-60 bg-[#0A1D3B]/80 dark:bg-black/80 flex items-center justify-center p-3 sm:p-6 select-none">
           <div className="mb-panel max-w-xl w-full max-h-[90dvh] flex flex-col overflow-hidden">
-            <div className="p-4 border-b-2 border-[#0F2B5B] flex items-center justify-between bg-gradient-to-b from-[#FFFFFF] to-[#E2EEFF]">
+            <div className="p-4 border-b-2 border-[#0F2B5B] dark:border-[#254885] flex items-center justify-between bg-gradient-to-b from-[#FFFFFF] to-[#E2EEFF] dark:from-[#16223b] dark:to-[#0d1628]">
               <div className="flex items-center gap-2.5">
                 <Package className="w-5 h-5 text-[#1668F0]" />
-                <h3 className="font-ui font-black text-sm text-[#0A1D3B] uppercase">
+                <h3 className="font-ui font-black text-sm text-[#0A1D3B] dark:text-slate-100 uppercase">
                   {isPt ? 'POOL DE ITENS (MÁX 30)' : 'ITEM POOL (MAX 30)'}
                 </h3>
               </div>
               <div className="flex items-center gap-3">
-                <span className={`font-accent tabular-nums text-sm font-black ${totalItemsCount >= 30 ? 'text-[#D97706]' : 'text-[#1668F0]'}`}>
+                <span className={`font-accent tabular-nums text-sm font-black ${totalItemsCount >= 30 ? 'text-[#D97706] dark:text-amber-400' : 'text-[#1668F0] dark:text-sky-400'}`}>
                   {totalItemsCount} / 30
                 </span>
                 <button
@@ -625,10 +704,10 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
             </div>
 
             {/* Presets */}
-            <div className="px-4 py-2.5 bg-[#EAF2FF] border-b border-[#CBD5E1] flex items-center justify-between gap-2 overflow-x-auto text-xs font-ui font-bold">
-              <span className="text-[#475569] shrink-0">PRESETS:</span>
+            <div className="px-4 py-2.5 bg-[#EAF2FF] dark:bg-[#0b1324] border-b border-[#CBD5E1] dark:border-slate-700 flex items-center justify-between gap-2 overflow-x-auto text-xs font-ui font-bold">
+              <span className="text-[#475569] dark:text-slate-400 shrink-0">PRESETS:</span>
               <div className="flex gap-1.5 shrink-0">
-                <button onClick={() => applyItemPreset('balanced')} className="px-2.5 py-1 rounded-lg bg-white hover:bg-[#FEF08A] text-[#0A1D3B] border-2 border-[#0F2B5B] cursor-pointer whitespace-nowrap">
+                <button onClick={() => applyItemPreset('balanced')} className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#172542] hover:bg-[#FEF08A] dark:hover:bg-[#1e325a] text-[#0A1D3B] dark:text-slate-100 border-2 border-[#0F2B5B] dark:border-[#335596] cursor-pointer whitespace-nowrap">
                   {isPt ? 'Padrão (18)' : 'Default (18)'}
                 </button>
                 <button onClick={() => applyItemPreset('max_chaos')} className="px-2.5 py-1 rounded-lg bg-[#FEF08A] hover:bg-[#FDE047] text-[#0A1D3B] border-2 border-[#0F2B5B] cursor-pointer whitespace-nowrap">
@@ -645,7 +724,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
             </div>
 
             {/* Clean Hairline-Divided Item List */}
-            <div className="px-4 py-2 overflow-y-auto divide-y divide-[#E2E8F0] flex-1 bg-white">
+            <div className="px-4 py-2 overflow-y-auto divide-y divide-[#E2E8F0] dark:divide-slate-700/80 flex-1 bg-white dark:bg-[#0f172a]">
               {POWERUP_CATALOG.map((meta) => {
                 const count = currentItems[meta.type] || 0;
                 const canAdd = totalItemsCount < 30;
@@ -655,10 +734,10 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                     className="py-2.5 flex items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-3">
-                      <div className={`w-9 h-9 rounded-xl ${meta.iconBg} border-2 border-[#0F2B5B] flex items-center justify-center text-sm shrink-0`}>
+                      <div className={`w-9 h-9 rounded-xl ${meta.iconBg} border-2 border-[#0F2B5B] dark:border-[#335596] flex items-center justify-center text-sm shrink-0`}>
                         {meta.badge}
                       </div>
-                      <span className="font-ui font-extrabold text-xs sm:text-sm text-[#0A1D3B]">
+                      <span className="font-ui font-extrabold text-xs sm:text-sm text-[#0A1D3B] dark:text-slate-100">
                         {isPt ? meta.namePt : meta.nameEn}
                       </span>
                     </div>
@@ -669,13 +748,13 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                         disabled={count <= 0}
                         className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs transition-colors ${
                           count <= 0
-                            ? 'bg-[#E2E8F0] text-[#94A3B8] border border-[#CBD5E1] cursor-not-allowed'
+                            ? 'bg-[#E2E8F0] dark:bg-slate-800 text-[#94A3B8] dark:text-slate-600 border border-[#CBD5E1] dark:border-slate-700 cursor-not-allowed'
                             : 'mb-btn-ice cursor-pointer'
                         }`}
                       >
                         <Minus className="w-3.5 h-3.5" />
                       </button>
-                      <span className={`w-8 text-center font-accent tabular-nums font-bold text-base ${count > 0 ? 'text-[#0A1D3B]' : 'text-[#94A3B8]'}`}>
+                      <span className={`w-8 text-center font-accent tabular-nums font-bold text-base ${count > 0 ? 'text-[#0A1D3B] dark:text-slate-100' : 'text-[#94A3B8] dark:text-slate-500'}`}>
                         {count}
                       </span>
                       <button
@@ -683,7 +762,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                         disabled={!canAdd}
                         className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs transition-colors ${
                           !canAdd
-                            ? 'bg-[#E2E8F0] text-[#94A3B8] border border-[#CBD5E1] cursor-not-allowed'
+                            ? 'bg-[#E2E8F0] dark:bg-slate-800 text-[#94A3B8] dark:text-slate-600 border border-[#CBD5E1] dark:border-slate-700 cursor-not-allowed'
                             : 'mb-btn-gold cursor-pointer'
                         }`}
                       >
@@ -695,7 +774,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
               })}
             </div>
 
-            <div className="p-3.5 border-t-2 border-[#0F2B5B] bg-gradient-to-b from-[#F1F6FF] to-[#DFECFF] flex justify-end">
+            <div className="p-3.5 border-t-2 border-[#0F2B5B] dark:border-[#254885] bg-gradient-to-b from-[#F1F6FF] to-[#DFECFF] dark:from-[#131e36] dark:to-[#0c1426] flex justify-end">
               <button
                 onClick={() => setShowItemEditor(false)}
                 className="px-6 py-2 mb-btn-blue font-ui font-black text-xs cursor-pointer flex items-center gap-2 whitespace-nowrap"

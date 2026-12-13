@@ -140,7 +140,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
     if (mountType) {
       p.mountMaxCooldown =
         mountType === 'blue_raptor' || mountType === 'pink_digger' ? 1.0 : 30.0;
-      p.mountingTimer = 0.45;
+      p.mountingTimer = 0.55;
       sound.playMountPickup();
     } else {
       sound.playMenuMove();
@@ -281,7 +281,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
     if (mountType) {
       bot.mountMaxCooldown =
         mountType === 'blue_raptor' || mountType === 'pink_digger' ? 1.0 : 30.0;
-      bot.mountingTimer = 0.45;
+      bot.mountingTimer = 0.55;
       sound.playMountPickup();
     } else {
       sound.playMenuMove();
@@ -358,15 +358,15 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
 
       {/* Collapsible Studio Workbench Drawer */}
       {isOpen && (
-        <div className="mt-2 w-full mb-panel rounded-2xl p-3 bg-white/95 border-2 border-[#0F2B5B] shadow-[0_6px_0_#0F2B5B] text-[#0A1D3B] max-h-[65dvh] overflow-y-auto">
+        <div className="mt-2 w-full mb-panel rounded-2xl p-3 bg-white/95 dark:bg-[#0f172a]/95 border-2 border-[#0F2B5B] dark:border-[#254885] shadow-[0_6px_0_#0F2B5B] dark:shadow-[0_6px_0_#040812] text-[#0A1D3B] dark:text-slate-100 max-h-[65dvh] overflow-y-auto">
           {/* Section Tabs */}
-          <div className="flex items-center gap-1.5 mb-2.5 border-b border-slate-200 pb-2">
+          <div className="flex items-center gap-1.5 mb-2.5 border-b border-slate-200 dark:border-slate-700 pb-2">
             <button
               onClick={() => setActiveTab('characters')}
               className={`flex-1 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg font-ui font-black text-[11px] uppercase cursor-pointer transition-colors whitespace-nowrap ${
                 activeTab === 'characters'
                   ? 'bg-[#1668F0] text-white'
-                  : 'bg-slate-100 text-[#0A1D3B] hover:bg-slate-200'
+                  : 'bg-slate-100 dark:bg-[#172542] text-[#0A1D3B] dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#1e325a]'
               }`}
             >
               <User className="w-3.5 h-3.5" />
@@ -378,7 +378,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
               className={`flex-1 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg font-ui font-black text-[11px] uppercase cursor-pointer transition-colors whitespace-nowrap ${
                 activeTab === 'mounts'
                   ? 'bg-[#1668F0] text-white'
-                  : 'bg-slate-100 text-[#0A1D3B] hover:bg-slate-200'
+                  : 'bg-slate-100 dark:bg-[#172542] text-[#0A1D3B] dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#1e325a]'
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
@@ -390,7 +390,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
               className={`flex-1 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg font-ui font-black text-[11px] uppercase cursor-pointer transition-colors whitespace-nowrap ${
                 activeTab === 'items'
                   ? 'bg-[#1668F0] text-white'
-                  : 'bg-slate-100 text-[#0A1D3B] hover:bg-slate-200'
+                  : 'bg-slate-100 dark:bg-[#172542] text-[#0A1D3B] dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#1e325a]'
               }`}
             >
               <Package className="w-3.5 h-3.5" />
@@ -402,7 +402,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
               className={`flex-1 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg font-ui font-black text-[11px] uppercase cursor-pointer transition-colors whitespace-nowrap ${
                 activeTab === 'bots'
                   ? 'bg-[#1668F0] text-white'
-                  : 'bg-slate-100 text-[#0A1D3B] hover:bg-slate-200'
+                  : 'bg-slate-100 dark:bg-[#172542] text-[#0A1D3B] dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-[#1e325a]'
               }`}
             >
               <Bot className="w-3.5 h-3.5" />
@@ -422,8 +422,8 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
                       onClick={() => handleSelectCharacter(char.id)}
                       className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-left font-ui font-black text-[11px] uppercase cursor-pointer transition-all whitespace-nowrap truncate ${
                         selected
-                          ? 'bg-[#0A1D3B] text-[#FFD014] border-[#0A1D3B] shadow-xs'
-                          : 'bg-slate-50 text-[#0A1D3B] border-slate-200 hover:border-[#1668F0]'
+                          ? 'bg-[#0A1D3B] dark:bg-[#1d4ed8] text-[#FFD014] border-[#0A1D3B] dark:border-[#60a5fa] shadow-xs'
+                          : 'bg-slate-50 dark:bg-[#131e36] text-[#0A1D3B] dark:text-slate-100 border-slate-200 dark:border-slate-700 hover:border-[#1668F0] dark:hover:border-sky-400'
                       }`}
                     >
                       <span
@@ -435,9 +435,9 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
                   );
                 })}
               </div>
-              <p className="mt-2 text-[11px] font-semibold text-slate-600 text-center">
+              <p className="mt-2 text-[11px] font-semibold text-slate-600 dark:text-slate-400 text-center">
                 {isPt ? 'Habilidade:' : 'Ability:'}{' '}
-                <strong className="text-[#0A1D3B]">
+                <strong className="text-[#0A1D3B] dark:text-slate-100">
                   {isPt
                     ? CHARACTERS[hudPlayer.character].abilityNamePt
                     : CHARACTERS[hudPlayer.character].abilityNameEn}
@@ -456,8 +456,8 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
                   onClick={() => handleSelectMount(null)}
                   className={`flex items-center justify-center px-2.5 py-1.5 rounded-lg border font-ui font-black text-[11px] uppercase cursor-pointer transition-all whitespace-nowrap ${
                     hudPlayer.mount === null
-                      ? 'bg-[#0A1D3B] text-[#FFD014] border-[#0A1D3B]'
-                      : 'bg-slate-50 text-[#0A1D3B] border-slate-200 hover:border-[#1668F0]'
+                      ? 'bg-[#0A1D3B] dark:bg-[#1d4ed8] text-[#FFD014] border-[#0A1D3B] dark:border-[#60a5fa]'
+                      : 'bg-slate-50 dark:bg-[#131e36] text-[#0A1D3B] dark:text-slate-100 border-slate-200 dark:border-slate-700 hover:border-[#1668F0] dark:hover:border-sky-400'
                   }`}
                 >
                   {isPt ? 'Nenhum' : 'None'}
@@ -472,8 +472,8 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
                       onClick={() => handleSelectMount(mType)}
                       className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-left font-ui font-black text-[11px] uppercase cursor-pointer transition-all whitespace-nowrap truncate ${
                         selected
-                          ? 'bg-[#0A1D3B] text-[#FFD014] border-[#0A1D3B]'
-                          : 'bg-slate-50 text-[#0A1D3B] border-slate-200 hover:border-[#1668F0]'
+                          ? 'bg-[#0A1D3B] dark:bg-[#1d4ed8] text-[#FFD014] border-[#0A1D3B] dark:border-[#60a5fa]'
+                          : 'bg-slate-50 dark:bg-[#131e36] text-[#0A1D3B] dark:text-slate-100 border-slate-200 dark:border-slate-700 hover:border-[#1668F0] dark:hover:border-sky-400'
                       }`}
                     >
                       <span
@@ -486,8 +486,8 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
                 })}
               </div>
               {hudPlayer.mount && (
-                <p className="mt-2 text-[11px] font-semibold text-slate-600 text-center">
-                  <strong className="text-[#0A1D3B]">
+                <p className="mt-2 text-[11px] font-semibold text-slate-600 dark:text-slate-400 text-center">
+                  <strong className="text-[#0A1D3B] dark:text-slate-100">
                     {isPt ? MOUNTS[hudPlayer.mount].abilityNamePt : MOUNTS[hudPlayer.mount].abilityNameEn}
                   </strong>
                   {' · '}
@@ -509,8 +509,8 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
                       onClick={() => handleGiveItem(item.type)}
                       className={`flex items-center gap-1 px-2 py-1.5 rounded-lg border font-ui font-bold text-[11px] cursor-pointer transition-all whitespace-nowrap truncate ${
                         active
-                          ? 'bg-[#1668F0] text-white border-[#0F2B5B]'
-                          : 'bg-slate-50 text-[#0A1D3B] border-slate-200 hover:border-[#1668F0]'
+                          ? 'bg-[#1668F0] text-white border-[#0F2B5B] dark:border-sky-400'
+                          : 'bg-slate-50 dark:bg-[#131e36] text-[#0A1D3B] dark:text-slate-100 border-slate-200 dark:border-slate-700 hover:border-[#1668F0] dark:hover:border-sky-400'
                       }`}
                     >
                       <span className="shrink-0">{item.badge}</span>
@@ -520,24 +520,24 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
                 })}
                 <button
                   onClick={handleResetPlayerStats}
-                  className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 font-ui font-black text-[11px] uppercase cursor-pointer whitespace-nowrap"
+                  className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border border-rose-300 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 font-ui font-black text-[11px] uppercase cursor-pointer whitespace-nowrap"
                 >
                   <RefreshCw className="w-3 h-3 shrink-0" />
                   <span>{isPt ? 'Limpar' : 'Clear'}</span>
                 </button>
               </div>
-              <div className="mt-2 flex items-center justify-center gap-3 text-[11px] font-semibold text-slate-600 tabular-nums">
+              <div className="mt-2 flex items-center justify-center gap-3 text-[11px] font-semibold text-slate-600 dark:text-slate-400 tabular-nums">
                 <span>
-                  {isPt ? 'Bombas:' : 'Bombs:'} <strong className="text-[#0A1D3B]">{hudPlayer.maxBombs}</strong>
+                  {isPt ? 'Bombas:' : 'Bombs:'} <strong className="text-[#0A1D3B] dark:text-slate-100">{hudPlayer.maxBombs}</strong>
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  {isPt ? 'Fogo:' : 'Fire:'} <strong className="text-[#0A1D3B]">{hudPlayer.fireRadius}</strong>
+                  {isPt ? 'Fogo:' : 'Fire:'} <strong className="text-[#0A1D3B] dark:text-slate-100">{hudPlayer.fireRadius}</strong>
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>
                   {isPt ? 'Veloc.:' : 'Speed:'}{' '}
-                  <strong className="text-[#0A1D3B]">{hudPlayer.speed.toFixed(1)}</strong>
+                  <strong className="text-[#0A1D3B] dark:text-slate-100">{hudPlayer.speed.toFixed(1)}</strong>
                 </span>
               </div>
             </div>
@@ -553,7 +553,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
                   disabled={bots.length >= MAX_TEST_BOTS}
                   className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-ui font-black text-[11px] uppercase whitespace-nowrap ${
                     bots.length >= MAX_TEST_BOTS
-                      ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                      ? 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-600 cursor-not-allowed'
                       : 'mb-btn-gold cursor-pointer'
                   }`}
                 >
@@ -564,20 +564,20 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
                 <div className="flex items-center gap-1">
                   <button
                     onClick={() => handleSetAllBotsBehavior(false)}
-                    className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 font-ui font-bold text-[10px] uppercase cursor-pointer whitespace-nowrap"
+                    className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-[#172542] hover:bg-slate-200 dark:hover:bg-[#1e325a] border border-slate-300 dark:border-slate-700 text-[#0A1D3B] dark:text-slate-100 font-ui font-bold text-[10px] uppercase cursor-pointer whitespace-nowrap"
                   >
                     {isPt ? 'Todos Alvos' : 'All Dummies'}
                   </button>
                   <button
                     onClick={() => handleSetAllBotsBehavior(true)}
-                    className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-300 text-rose-800 font-ui font-bold text-[10px] uppercase cursor-pointer whitespace-nowrap"
+                    className="px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-300 font-ui font-bold text-[10px] uppercase cursor-pointer whitespace-nowrap"
                   >
                     {isPt ? 'Todos Batalha' : 'All Battle'}
                   </button>
                 </div>
               </div>
 
-              {/* Bot Selector Pills */}
+              {/* Bot Selector Chips */}
               <div className="flex flex-wrap gap-1.5">
                 {bots.map((bot, idx) => {
                   const isSelected = activeBot?.id === bot.id;
@@ -591,8 +591,8 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
                       }}
                       className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border font-ui font-black text-[11px] cursor-pointer transition-all ${
                         isSelected
-                          ? 'bg-[#0A1D3B] text-[#FFD014] border-[#0A1D3B]'
-                          : 'bg-slate-50 text-[#0A1D3B] border-slate-300 hover:border-[#1668F0]'
+                          ? 'bg-[#0A1D3B] dark:bg-[#1d4ed8] text-[#FFD014] border-[#0A1D3B] dark:border-[#60a5fa]'
+                          : 'bg-slate-50 dark:bg-[#131e36] text-[#0A1D3B] dark:text-slate-100 border-slate-300 dark:border-slate-700 hover:border-[#1668F0] dark:hover:border-sky-400'
                       }`}
                     >
                       <span
@@ -604,7 +604,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
                         className={`text-[9px] px-1 rounded ${
                           isBattleAi
                             ? 'bg-rose-500 text-white'
-                            : 'bg-sky-100 text-[#0F2B5B]'
+                            : 'bg-sky-100 dark:bg-sky-900 text-[#0F2B5B] dark:text-sky-200'
                         }`}
                       >
                         {isBattleAi ? 'IA' : isPt ? 'Alvo' : 'Idle'}
@@ -629,10 +629,10 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
 
               {/* Selected Bot Individual Behavior + Per-Bot Item Quantities */}
               {activeBot && (
-                <div className="p-2.5 rounded-xl bg-[#F1F6FF] border border-[#93C5FD] space-y-2.5">
+                <div className="p-2.5 rounded-xl bg-[#F1F6FF] dark:bg-[#132242] border border-[#93C5FD] dark:border-[#2c4e8a] space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="font-ui font-black text-xs text-[#0A1D3B]">
+                      <span className="font-ui font-black text-xs text-[#0A1D3B] dark:text-slate-100">
                         {activeBot.name} ({CHARACTERS[activeBot.character]?.name})
                       </span>
                     </div>
@@ -659,7 +659,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
 
                       <button
                         onClick={() => handleResetBotItems(activeBot)}
-                        className="px-2 py-1 rounded-lg bg-white border border-slate-300 text-rose-700 hover:bg-rose-50 font-ui font-black text-[10px] uppercase cursor-pointer"
+                        className="px-2 py-1 rounded-lg bg-white dark:bg-[#172542] border border-slate-300 dark:border-rose-700/70 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/60 font-ui font-black text-[10px] uppercase cursor-pointer"
                       >
                         {isPt ? 'Zerar Itens' : 'Clear'}
                       </button>
@@ -693,24 +693,24 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
                     ].map((s) => (
                       <div
                         key={s.stat}
-                        className="bg-white rounded-lg border border-slate-300 p-1.5 flex flex-col items-center gap-1"
+                        className="bg-white dark:bg-[#0f172a] rounded-lg border border-slate-300 dark:border-slate-700 p-1.5 flex flex-col items-center gap-1"
                       >
-                        <span className="text-[10px] font-ui font-black text-[#0A1D3B]">{s.label}</span>
+                        <span className="text-[10px] font-ui font-black text-[#0A1D3B] dark:text-slate-100">{s.label}</span>
                         <div className="flex items-center gap-1.5">
                           <button
                             onClick={() => adjustBotNumberStat(activeBot, s.stat, -1)}
                             disabled={s.val <= s.min}
-                            className="w-5 h-5 rounded bg-slate-100 border border-slate-300 flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                            className="w-5 h-5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[#0A1D3B] dark:text-slate-100 flex items-center justify-center disabled:opacity-40 cursor-pointer"
                           >
                             <Minus className="w-3 h-3" />
                           </button>
-                          <span className="font-accent font-black text-xs w-5 text-center tabular-nums">
+                          <span className="font-accent font-black text-xs w-5 text-center tabular-nums text-[#0A1D3B] dark:text-slate-100">
                             {s.val}
                           </span>
                           <button
                             onClick={() => adjustBotNumberStat(activeBot, s.stat, 1)}
                             disabled={s.val >= s.max}
-                            className="w-5 h-5 rounded bg-[#FEF08A] border border-[#0F2B5B] flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                            className="w-5 h-5 rounded bg-[#FEF08A] border border-[#0F2B5B] text-[#0A1D3B] flex items-center justify-center disabled:opacity-40 cursor-pointer"
                           >
                             <Plus className="w-3 h-3" />
                           </button>
@@ -729,8 +729,8 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
                           onClick={() => toggleBotGear(activeBot, gear.key)}
                           className={`flex items-center justify-between gap-1 px-1.5 py-1 rounded-md border font-ui font-bold text-[10px] cursor-pointer whitespace-nowrap ${
                             active
-                              ? 'bg-[#1668F0] text-white border-[#0F2B5B]'
-                              : 'bg-white text-[#0A1D3B] border-slate-300'
+                              ? 'bg-[#1668F0] text-white border-[#0F2B5B] dark:border-sky-400'
+                              : 'bg-white dark:bg-[#0f172a] text-[#0A1D3B] dark:text-slate-200 border-slate-300 dark:border-slate-700'
                           }`}
                         >
                           <span className="truncate">
@@ -755,7 +755,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
                         sound.playMenuSelect();
                         onSyncHud();
                       }}
-                      className="bg-white border border-[#0F2B5B] rounded-lg px-2 py-1 text-[11px] font-ui font-bold text-[#0A1D3B] cursor-pointer"
+                      className="bg-white dark:bg-[#172542] border border-[#0F2B5B] dark:border-[#335596] rounded-lg px-2 py-1 text-[11px] font-ui font-bold text-[#0A1D3B] dark:text-slate-100 cursor-pointer"
                     >
                       {CHARACTER_LIST.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -772,7 +772,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
                           e.target.value ? (e.target.value as MountType) : null
                         )
                       }
-                      className="bg-white border border-[#0F2B5B] rounded-lg px-2 py-1 text-[11px] font-ui font-bold text-[#0A1D3B] cursor-pointer"
+                      className="bg-white dark:bg-[#172542] border border-[#0F2B5B] dark:border-[#335596] rounded-lg px-2 py-1 text-[11px] font-ui font-bold text-[#0A1D3B] dark:text-slate-100 cursor-pointer"
                     >
                       <option value="">{isPt ? 'Sem Montável' : 'No Mount'}</option>
                       {MOUNT_TYPES.map((mType) => (

@@ -11,6 +11,7 @@
 
 import * as THREE from 'three';
 import { createSobelNormalMapCanvas } from '../textures/normalMapHelper';
+import { createStylizedMaterial } from '../stylizedLighting';
 
 // ---------------------------------------------------------------------------
 // 1. CACHED PROCEDURAL TEXTURES
@@ -32,33 +33,58 @@ function createCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRendering
 
 export function getMountArmorNormalTex(): THREE.CanvasTexture {
   if (_armorNormalTex) return _armorNormalTex;
-  const [hc, ctx] = createCanvas(256, 256);
+  const [hc, ctx] = createCanvas(512, 512);
   ctx.fillStyle = '#929292';
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, 512, 512);
 
-  ctx.strokeStyle = '#3c3c3c';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(10, 10, 236, 236);
+  // Subtle brushed metal surface micro-variation
+  for (let y = 0; y < 512; y += 6) {
+    ctx.fillStyle = y % 12 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.025)';
+    ctx.fillRect(0, y, 512, 3);
+  }
+
+  // Main CNC mecha plate groove + inner bevel frame
+  ctx.strokeStyle = '#383838';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(18, 18, 476, 476);
+
+  ctx.strokeStyle = '#c4c4c4';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(24, 24, 464, 464);
+
+  // Cross-subdivision seam lines + angled corner chamfers
+  ctx.strokeStyle = '#404040';
+  ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.moveTo(10, 128);
-  ctx.lineTo(246, 128);
-  ctx.moveTo(128, 10);
-  ctx.lineTo(128, 246);
+  ctx.moveTo(18, 256);
+  ctx.lineTo(494, 256);
+  ctx.moveTo(256, 18);
+  ctx.lineTo(256, 494);
+  ctx.moveTo(24, 88);
+  ctx.lineTo(88, 24);
+  ctx.moveTo(424, 24);
+  ctx.lineTo(488, 88);
   ctx.stroke();
 
-  ctx.fillStyle = '#dcdcdc';
+  // Machined hex bolts / flush rivets
   const rivets = [
-    [24, 24], [232, 24], [24, 114], [232, 114],
-    [24, 142], [232, 142], [24, 232], [232, 232],
+    [46, 46], [466, 46], [46, 234], [234, 46], [278, 46], [466, 234],
+    [46, 278], [234, 234], [278, 234], [466, 278], [46, 466], [234, 466],
+    [278, 466], [466, 466],
   ];
   for (const [rx, ry] of rivets) {
+    ctx.fillStyle = '#505050';
     ctx.beginPath();
-    ctx.arc(rx, ry, 4, 0, Math.PI * 2);
+    ctx.arc(rx, ry, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#e0e0e0';
+    ctx.beginPath();
+    ctx.arc(rx, ry, 4.5, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  const srcData = ctx.getImageData(0, 0, 256, 256).data;
-  _armorNormalTex = new THREE.CanvasTexture(createSobelNormalMapCanvas(srcData, 256, 256, 0.7));
+  const srcData = ctx.getImageData(0, 0, 512, 512).data;
+  _armorNormalTex = new THREE.CanvasTexture(createSobelNormalMapCanvas(srcData, 512, 512, 0.85));
   _armorNormalTex.colorSpace = THREE.NoColorSpace;
   _armorNormalTex.wrapS = THREE.RepeatWrapping;
   _armorNormalTex.wrapT = THREE.RepeatWrapping;
@@ -69,15 +95,17 @@ export function getMountArmorNormalTex(): THREE.CanvasTexture {
 
 export function getMountArmorRoughnessTex(): THREE.CanvasTexture {
   if (_armorRoughnessTex) return _armorRoughnessTex;
-  const [c, ctx] = createCanvas(256, 256);
-  ctx.fillStyle = '#303030';
-  ctx.fillRect(0, 0, 256, 256);
+  const [c, ctx] = createCanvas(512, 512);
+  ctx.fillStyle = '#323232';
+  ctx.fillRect(0, 0, 512, 512);
   ctx.strokeStyle = '#989898';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(10, 10, 236, 236);
+  ctx.lineWidth = 6;
+  ctx.strokeRect(18, 18, 476, 476);
   ctx.beginPath();
-  ctx.moveTo(10, 128);
-  ctx.lineTo(246, 128);
+  ctx.moveTo(18, 256);
+  ctx.lineTo(494, 256);
+  ctx.moveTo(256, 18);
+  ctx.lineTo(256, 494);
   ctx.stroke();
 
   _armorRoughnessTex = new THREE.CanvasTexture(c);
@@ -115,20 +143,29 @@ export function getMountTreadTex(): THREE.CanvasTexture {
 
 export function getMountDrillTex(): THREE.CanvasTexture {
   if (_drillTex) return _drillTex;
-  const [c, ctx] = createCanvas(256, 256);
-  const grad = ctx.createLinearGradient(0, 0, 256, 256);
-  grad.addColorStop(0, '#cbd5e1');
-  grad.addColorStop(0.5, '#f8fafc');
-  grad.addColorStop(1, '#64748b');
+  const [c, ctx] = createCanvas(512, 512);
+  const grad = ctx.createLinearGradient(0, 0, 512, 0);
+  grad.addColorStop(0.0, '#64748b');
+  grad.addColorStop(0.28, '#cbd5e1');
+  grad.addColorStop(0.50, '#f8fafc');
+  grad.addColorStop(0.74, '#94a3b8');
+  grad.addColorStop(1.0, '#475569');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, 512, 512);
 
-  ctx.strokeStyle = 'rgba(15, 23, 42, 0.25)';
+  // Fine radial CNC lathe brushed steel lines
+  for (let y = 0; y < 512; y += 4) {
+    ctx.fillStyle = y % 8 === 0 ? 'rgba(255, 255, 255, 0.14)' : 'rgba(15, 23, 42, 0.14)';
+    ctx.fillRect(0, y, 512, 2);
+  }
+
+  // Helical steel edge machining highlight grooves
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.30)';
   ctx.lineWidth = 4;
-  for (let i = -256; i < 512; i += 22) {
+  for (let i = -512; i < 1024; i += 44) {
     ctx.beginPath();
     ctx.moveTo(i, 0);
-    ctx.lineTo(i + 256, 256);
+    ctx.lineTo(i + 512, 512);
     ctx.stroke();
   }
   _drillTex = new THREE.CanvasTexture(c);
@@ -142,22 +179,22 @@ export function getMountDrillTex(): THREE.CanvasTexture {
 
 export function getCrystalNormalTex(): THREE.CanvasTexture {
   if (_crystalNormalTex) return _crystalNormalTex;
-  const [hc, ctx] = createCanvas(256, 256);
+  const [hc, ctx] = createCanvas(512, 512);
   ctx.fillStyle = '#808080';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 28; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#c4c4c4' : '#444444';
+  ctx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 42; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#d8d8d8' : '#383838';
     ctx.beginPath();
-    const x = (i * 73) % 256;
-    const y = (i * 137) % 256;
+    const x = (i * 113) % 512;
+    const y = (i * 211) % 512;
     ctx.moveTo(x, y);
-    ctx.lineTo(x + 48, y + 18);
-    ctx.lineTo(x + 20, y + 66);
+    ctx.lineTo(x + 86, y + 32);
+    ctx.lineTo(x + 36, y + 116);
     ctx.closePath();
     ctx.fill();
   }
-  const srcData = ctx.getImageData(0, 0, 256, 256).data;
-  _crystalNormalTex = new THREE.CanvasTexture(createSobelNormalMapCanvas(srcData, 256, 256, 0.85));
+  const srcData = ctx.getImageData(0, 0, 512, 512).data;
+  _crystalNormalTex = new THREE.CanvasTexture(createSobelNormalMapCanvas(srcData, 512, 512, 1.05));
   _crystalNormalTex.colorSpace = THREE.NoColorSpace;
   _crystalNormalTex.wrapS = THREE.RepeatWrapping;
   _crystalNormalTex.wrapT = THREE.RepeatWrapping;
@@ -167,14 +204,105 @@ export function getCrystalNormalTex(): THREE.CanvasTexture {
 }
 
 // ---------------------------------------------------------------------------
-// 2. SHARED GLOSSY PBR MATERIAL SET
+// 2. SHARED LED & GLOSSY PBR MATERIAL TOOLKIT
 // ---------------------------------------------------------------------------
 
+/**
+ * Saturated LED emitter material calibrated for ACESFilmicToneMapping:
+ * dark rich base + intense saturated emissive + low roughness glass lens finish.
+ */
+export function createLedMaterial(
+  baseHex: number,
+  emissiveHex: number,
+  emissiveIntensity = 1.65
+): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({
+    color: baseHex,
+    emissive: emissiveHex,
+    emissiveIntensity,
+    roughness: 0.14,
+    metalness: 0.08,
+  });
+  mat.userData.isSharedCache = true;
+  return mat;
+}
+
+/**
+ * Translucent AdditiveBlending LED Bloom Halo Material (zero outline, depthWrite: false).
+ */
+export function createLedHaloMaterial(
+  haloHex: number,
+  opacity = 0.24
+): THREE.MeshBasicMaterial {
+  const mat = new THREE.MeshBasicMaterial({
+    color: haloHex,
+    transparent: true,
+    opacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  mat.userData.isSharedCache = true;
+  return mat;
+}
+
+/**
+ * Builds a recessed 3-layer LED strip module:
+ * dark steel housing -> vivid saturated outer LED bar -> crisp bright inner filament core (+ optional halo).
+ */
+export function createLedBar(opts: {
+  width: number;
+  height: number;
+  depth: number;
+  frameMat: THREE.Material;
+  ledMat: THREE.Material;
+  hotMat: THREE.Material;
+  haloMat?: THREE.Material;
+  partName?: string;
+}): THREE.Group {
+  const g = new THREE.Group();
+  const { width, height, depth, frameMat, ledMat, hotMat, haloMat, partName } = opts;
+
+  const frame = new THREE.Mesh(
+    new THREE.BoxGeometry(width + 0.008, height + 0.008, depth * 0.85),
+    frameMat
+  );
+  frame.userData.noOutline = true;
+  g.add(frame);
+
+  const ledOuter = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), ledMat);
+  ledOuter.position.z = depth * 0.16;
+  ledOuter.userData.noOutline = true;
+  if (partName) ledOuter.name = partName;
+  g.add(ledOuter);
+
+  const filament = new THREE.Mesh(
+    new THREE.BoxGeometry(width * 0.78, height * 0.42, depth * 0.55),
+    hotMat
+  );
+  filament.position.z = depth * 0.36;
+  filament.userData.noOutline = true;
+  if (partName) filament.name = partName;
+  g.add(filament);
+
+  if (haloMat) {
+    const halo = new THREE.Mesh(
+      new THREE.BoxGeometry(width * 1.24, height * 1.65, depth * 1.35),
+      haloMat
+    );
+    halo.position.z = depth * 0.28;
+    halo.userData.noOutline = true;
+    g.add(halo);
+  }
+
+  return g;
+}
+
 export interface MountMaterialSet {
-  primary: THREE.MeshPhysicalMaterial;
-  secondary: THREE.MeshPhysicalMaterial;
-  accent: THREE.MeshPhysicalMaterial;
-  ivory: THREE.MeshPhysicalMaterial;
+  primary: THREE.MeshStandardMaterial;
+  secondary: THREE.MeshStandardMaterial;
+  accent: THREE.MeshStandardMaterial;
+  ivory: THREE.MeshStandardMaterial;
   graphite: THREE.MeshStandardMaterial;
   darkSteel: THREE.MeshStandardMaterial;
   chrome: THREE.MeshStandardMaterial;
@@ -183,6 +311,13 @@ export interface MountMaterialSet {
   eyeGlow: THREE.MeshStandardMaterial;
   energyGlow: THREE.MeshStandardMaterial;
   eyeFrame: THREE.MeshStandardMaterial;
+}
+
+const mountMaterialSetCache = new Map<string, MountMaterialSet>();
+
+function markMatShared<T extends THREE.Material>(m: T): T {
+  m.userData.isSharedCache = true;
+  return m;
 }
 
 export function createMountMaterialSet(opts: {
@@ -200,102 +335,92 @@ export function createMountMaterialSet(opts: {
   secondaryRoughness?: number;
   clearcoat?: number;
 }): MountMaterialSet {
-  const norm = getMountArmorNormalTex();
-  const rough = getMountArmorRoughnessTex();
-  const cc = opts.clearcoat ?? 0.88;
+  const key = [
+    opts.primaryColor,
+    opts.secondaryColor,
+    opts.accentColor,
+    opts.eyeColor,
+    opts.energyColor,
+    opts.ivoryColor ?? 0xf4f7fb,
+    opts.goldColor ?? 0xf59e0b,
+    opts.eyeFrameColor ?? 0x0a1120,
+    opts.primaryMetalness ?? 0.34,
+    opts.primaryRoughness ?? 0.18,
+    opts.secondaryMetalness ?? 0.42,
+    opts.secondaryRoughness ?? 0.20,
+    opts.clearcoat ?? 0.88,
+  ].join('_');
 
-  return {
-    primary: new THREE.MeshPhysicalMaterial({
+  const cached = mountMaterialSetCache.get(key);
+  if (cached) return cached;
+
+  const norm = getMountArmorNormalTex();
+
+  const matSet: MountMaterialSet = {
+    primary: markMatShared(createStylizedMaterial('painted_armor', {
       color: opts.primaryColor,
       normalMap: norm,
       normalScale: new THREE.Vector2(0.26, 0.26),
-      roughnessMap: rough,
       roughness: opts.primaryRoughness ?? 0.18,
       metalness: opts.primaryMetalness ?? 0.34,
-      clearcoat: cc,
-      clearcoatRoughness: 0.12,
-      envMapIntensity: 1.4,
-    }),
-    secondary: new THREE.MeshPhysicalMaterial({
+    })),
+    secondary: markMatShared(createStylizedMaterial('painted_armor', {
       color: opts.secondaryColor,
       normalMap: norm,
       normalScale: new THREE.Vector2(0.24, 0.24),
-      roughnessMap: rough,
       roughness: opts.secondaryRoughness ?? 0.20,
       metalness: opts.secondaryMetalness ?? 0.42,
-      clearcoat: cc,
-      clearcoatRoughness: 0.13,
-      envMapIntensity: 1.4,
-    }),
-    accent: new THREE.MeshPhysicalMaterial({
+    })),
+    accent: markMatShared(createStylizedMaterial('chrome_gold', {
       color: opts.accentColor,
-      roughness: 0.16,
+      roughness: 0.14,
       metalness: 0.56,
-      clearcoat: 0.92,
-      clearcoatRoughness: 0.10,
-      envMapIntensity: 1.45,
-    }),
-    ivory: new THREE.MeshPhysicalMaterial({
+    })),
+    ivory: markMatShared(createStylizedMaterial('painted_armor', {
       color: opts.ivoryColor ?? 0xf4f7fb,
       normalMap: norm,
       normalScale: new THREE.Vector2(0.16, 0.16),
-      roughness: 0.16,
-      metalness: 0.20,
-      clearcoat: 0.92,
-      clearcoatRoughness: 0.11,
-      envMapIntensity: 1.35,
-    }),
-    graphite: new THREE.MeshStandardMaterial({
+      roughness: 0.14,
+      metalness: 0.22,
+    })),
+    graphite: markMatShared(createStylizedMaterial('metal', {
       color: 0x1b2230,
       roughness: 0.42,
       metalness: 0.74,
-      envMapIntensity: 1.15,
-    }),
-    darkSteel: new THREE.MeshStandardMaterial({
+    })),
+    darkSteel: markMatShared(createStylizedMaterial('metal', {
       color: 0x0d1320,
       roughness: 0.34,
       metalness: 0.86,
-      envMapIntensity: 1.25,
-    }),
-    chrome: new THREE.MeshStandardMaterial({
+    })),
+    chrome: markMatShared(createStylizedMaterial('chrome_gold', {
       color: 0xe2e8f0,
       map: getMountDrillTex(),
       roughness: 0.12,
       metalness: 0.94,
-      envMapIntensity: 1.65,
-    }),
-    gold: new THREE.MeshStandardMaterial({
+    })),
+    gold: markMatShared(createStylizedMaterial('chrome_gold', {
       color: opts.goldColor ?? 0xf59e0b,
       roughness: 0.15,
       metalness: 0.90,
-      envMapIntensity: 1.55,
-    }),
-    tread: new THREE.MeshStandardMaterial({
+    })),
+    tread: markMatShared(createStylizedMaterial('matte', {
       color: 0x262f3f,
       map: getMountTreadTex(),
       roughness: 0.76,
       metalness: 0.20,
-    }),
-    eyeGlow: new THREE.MeshStandardMaterial({
-      color: opts.eyeColor,
-      emissive: opts.eyeColor,
-      emissiveIntensity: 2.2,
-      roughness: 0.08,
-      metalness: 0.10,
-    }),
-    energyGlow: new THREE.MeshStandardMaterial({
-      color: opts.energyColor,
-      emissive: opts.energyColor,
-      emissiveIntensity: 2.3,
-      roughness: 0.08,
-      metalness: 0.14,
-    }),
-    eyeFrame: new THREE.MeshStandardMaterial({
+    })),
+    eyeGlow: markMatShared(createLedMaterial(0x0c1a30, opts.eyeColor, 1.85)),
+    energyGlow: markMatShared(createLedMaterial(0x0c1a30, opts.energyColor, 1.80)),
+    eyeFrame: markMatShared(createStylizedMaterial('metal', {
       color: opts.eyeFrameColor ?? 0x0a1120,
       roughness: 0.28,
-      metalness: 0.82,
-    }),
+      metalness: 0.62,
+    })),
   };
+
+  mountMaterialSetCache.set(key, matSet);
+  return matSet;
 }
 
 // ---------------------------------------------------------------------------
@@ -322,7 +447,8 @@ export function createBeveledPlateGeom(
     bevelEnabled: bevelSize > 0,
     bevelThickness: bevelSize,
     bevelSize,
-    bevelSegments: 2,
+    bevelSegments: 1,
+    curveSegments: 6,
   });
   geom.center();
   geom.computeVertexNormals();
@@ -349,7 +475,8 @@ export function createSculptedBladeGeom(
     bevelEnabled: true,
     bevelThickness: thickness * 0.45,
     bevelSize: Math.min(width, thickness) * 0.22,
-    bevelSegments: 2,
+    bevelSegments: 1,
+    curveSegments: 6,
   });
   geom.translate(0, 0, -thickness * 0.5);
   geom.computeVertexNormals();
@@ -521,11 +648,11 @@ export function createContinuousSplineTail(opts: {
     ringMatA,
     ringMatB,
     glowBandMat,
-    radialSegs = 12,
+    radialSegs = 8,
   } = opts;
 
   const curve = new THREE.CatmullRomCurve3(points);
-  const tubularSegs = 28;
+  const tubularSegs = 18;
   const tubeGeom = new THREE.TubeGeometry(curve, tubularSegs, 1, radialSegs, false);
 
   // Taper TubeGeometry vertices continuously from baseRadius -> tipRadius along curve!
@@ -555,7 +682,7 @@ export function createContinuousSplineTail(opts: {
     const r = (baseRadius * (1 - t) + tipRadius * t) * 1.24;
     const segLen = (curve.getLength() / ringCount) * 0.62;
 
-    const cuffGeom = new THREE.CylinderGeometry(r * 0.90, r * 1.06, segLen, 12);
+    const cuffGeom = new THREE.CylinderGeometry(r * 0.90, r * 1.06, segLen, 8);
     const mat = ringMatB && i % 2 === 1 ? ringMatB : ringMatA;
     const cuff = new THREE.Mesh(cuffGeom, mat);
     cuff.position.copy(pt);
@@ -565,7 +692,7 @@ export function createContinuousSplineTail(opts: {
     if (glowBandMat && i < ringCount - 1) {
       const bandPt = curve.getPointAt(Math.min(0.98, t + 0.04));
       const band = new THREE.Mesh(
-        new THREE.TorusGeometry(r * 0.92, r * 0.15, 8, 16),
+        new THREE.TorusGeometry(r * 0.92, r * 0.15, 6, 12),
         glowBandMat
       );
       band.position.copy(bandPt);
@@ -584,8 +711,8 @@ export function createHelicalDrillGeometry(
   baseRadius: number,
   length: number,
   turns = 4.5,
-  radialSegs = 44,
-  heightSegs = 46
+  radialSegs = 26,
+  heightSegs = 24
 ): THREE.BufferGeometry {
   const geom = new THREE.CylinderGeometry(0.005, baseRadius, length, radialSegs, heightSegs, false);
   const pos = geom.attributes.position;
@@ -619,7 +746,7 @@ export function createHelicalDrillGeometry(
  */
 export function createLoftedHullGeom(
   stations: Array<{ z: number; y: number; rx: number; ry: number }>,
-  radialSegs = 18
+  radialSegs = 12
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
@@ -698,14 +825,14 @@ export function createJointHub(
 ): THREE.Group {
   const g = new THREE.Group();
   const drum = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius, radius, thickness, 18),
+    new THREE.CylinderGeometry(radius, radius, thickness, 12),
     drumMat
   );
   drum.rotation.z = Math.PI / 2;
   g.add(drum);
 
   const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(radius * 0.92, radius * 0.16, 10, 20),
+    new THREE.TorusGeometry(radius * 0.92, radius * 0.16, 6, 14),
     ringMat
   );
   ring.rotation.y = Math.PI / 2;
@@ -717,7 +844,7 @@ export function createJointHub(
   g.add(ringOpp);
 
   if (coreMat) {
-    const stud = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.48, 12, 12), coreMat);
+    const stud = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.48, 8, 6), coreMat);
     stud.scale.set(0.45, 1, 1);
     stud.position.x = thickness * 0.48;
     g.add(stud);
@@ -743,7 +870,7 @@ export function createDetailedCannonAssembly(opts: {
   const { length, baseRadius, muzzleRadius, bodyMat, ringMat, darkMat, glowMat, rings = 3 } = opts;
 
   const breech = new THREE.Mesh(
-    new THREE.CylinderGeometry(baseRadius * 1.18, baseRadius * 1.18, length * 0.28, 18),
+    new THREE.CylinderGeometry(baseRadius * 1.18, baseRadius * 1.18, length * 0.28, 12),
     darkMat
   );
   breech.rotation.x = Math.PI / 2;
@@ -751,7 +878,7 @@ export function createDetailedCannonAssembly(opts: {
   g.add(breech);
 
   const tube = new THREE.Mesh(
-    new THREE.CylinderGeometry(baseRadius * 0.88, baseRadius * 0.96, length * 0.72, 22),
+    new THREE.CylinderGeometry(baseRadius * 0.88, baseRadius * 0.96, length * 0.72, 14),
     bodyMat
   );
   tube.rotation.x = Math.PI / 2;
@@ -761,7 +888,7 @@ export function createDetailedCannonAssembly(opts: {
   for (let i = 0; i < rings; i++) {
     const t = 0.24 + (i / Math.max(1, rings)) * 0.44;
     const collar = new THREE.Mesh(
-      new THREE.CylinderGeometry(baseRadius * 1.14, baseRadius * 1.14, length * 0.075, 22),
+      new THREE.CylinderGeometry(baseRadius * 1.14, baseRadius * 1.14, length * 0.075, 14),
       i % 2 === 0 ? ringMat : darkMat
     );
     collar.rotation.x = Math.PI / 2;
@@ -770,7 +897,7 @@ export function createDetailedCannonAssembly(opts: {
   }
 
   const muzzleOuter = new THREE.Mesh(
-    new THREE.CylinderGeometry(muzzleRadius * 1.18, baseRadius * 0.98, length * 0.22, 24),
+    new THREE.CylinderGeometry(muzzleRadius * 1.18, baseRadius * 0.98, length * 0.22, 14),
     ringMat
   );
   muzzleOuter.rotation.x = Math.PI / 2;
@@ -778,14 +905,14 @@ export function createDetailedCannonAssembly(opts: {
   g.add(muzzleOuter);
 
   const muzzleLip = new THREE.Mesh(
-    new THREE.TorusGeometry(muzzleRadius * 0.98, muzzleRadius * 0.22, 12, 24),
+    new THREE.TorusGeometry(muzzleRadius * 0.98, muzzleRadius * 0.22, 8, 14),
     ringMat
   );
   muzzleLip.position.z = -length * 0.99;
   g.add(muzzleLip);
 
   const innerRim = new THREE.Mesh(
-    new THREE.CylinderGeometry(muzzleRadius * 0.78, muzzleRadius * 0.78, length * 0.08, 20),
+    new THREE.CylinderGeometry(muzzleRadius * 0.78, muzzleRadius * 0.78, length * 0.08, 14),
     darkMat
   );
   innerRim.rotation.x = Math.PI / 2;
@@ -793,7 +920,7 @@ export function createDetailedCannonAssembly(opts: {
   g.add(innerRim);
 
   const core = new THREE.Mesh(
-    new THREE.SphereGeometry(muzzleRadius * 0.65, 16, 16),
+    new THREE.SphereGeometry(muzzleRadius * 0.65, 10, 8),
     glowMat
   );
   core.scale.set(1, 1, 0.55);
@@ -816,7 +943,7 @@ export function createClawedFoot(opts: {
 
   // Heavy dark rubber grip pad resting strictly flush on ground y = 0
   const sole = new THREE.Mesh(
-    new THREE.CylinderGeometry(width * 0.50, width * 0.56, 0.030, 16),
+    new THREE.CylinderGeometry(width * 0.50, width * 0.56, 0.030, 10),
     soleMat
   );
   sole.scale.set(1, 1, (length / width) * 0.80);
@@ -825,7 +952,7 @@ export function createClawedFoot(opts: {
 
   // Sculpted armored instep bridge
   const bridge = new THREE.Mesh(
-    new THREE.SphereGeometry(width * 0.48, 16, 12),
+    new THREE.SphereGeometry(width * 0.48, 10, 8),
     armorMat
   );
   bridge.scale.set(1.04, 0.68, (length / width) * 0.78);
@@ -842,7 +969,7 @@ export function createClawedFoot(opts: {
     new THREE.Vector2(clawBaseR * 0.36, clawLen * 0.84),
     new THREE.Vector2(0, clawLen),
   ];
-  const clawGeom = new THREE.LatheGeometry(clawPts, 10);
+  const clawGeom = new THREE.LatheGeometry(clawPts, 7);
   clawGeom.rotateX(-Math.PI * 0.52);
 
   // Chunky separated toes + curved metallic claws
@@ -856,7 +983,7 @@ export function createClawedFoot(opts: {
     toeGroup.rotation.y = angleY;
 
     const knuckle = new THREE.Mesh(
-      new THREE.SphereGeometry(width * 0.178, 12, 10),
+      new THREE.SphereGeometry(width * 0.178, 8, 6),
       armorMat
     );
     knuckle.scale.set(0.96, 0.82, 1.52);
@@ -940,7 +1067,7 @@ export function createSculptedBeastLeg(opts: {
     new THREE.Vector2(upperRadius * 0.90, upperLen * 0.80),
     new THREE.Vector2(lowerRadius * 1.08, upperLen),
   ];
-  const thighGeom = new THREE.LatheGeometry(thighPts, 16);
+  const thighGeom = new THREE.LatheGeometry(thighPts, 11);
   thighGeom.rotateX(Math.PI); // Extend downward along -Y from 0 to -upperLen
   thighGeom.computeVertexNormals();
 
@@ -954,7 +1081,7 @@ export function createSculptedBeastLeg(opts: {
 
   // Curved outer armor shield / shoulder pauldron hugging the upper limb
   const armorGuard = new THREE.Mesh(
-    new THREE.CylinderGeometry(upperRadius * 1.10, lowerRadius * 1.16, upperLen * 0.76, 12, 1, false, -0.88, 1.76),
+    new THREE.CylinderGeometry(upperRadius * 1.10, lowerRadius * 1.16, upperLen * 0.76, 8, 1, false, -0.88, 1.76),
     shieldMat
   );
   armorGuard.position.set(sideSign * upperRadius * 0.18, -upperLen * 0.44, 0);
@@ -979,7 +1106,7 @@ export function createSculptedBeastLeg(opts: {
   // 4. Trig-Compensated Lower Forearm / Shin down to Ankle (zero gap regardless of tilt!)
   const verticalSpan = Math.max(0.04, hipHeight + kneeY - 0.032);
   const lowerLen = verticalSpan / Math.max(0.58, Math.cos(lowerTiltX));
-  const shinGeom = new THREE.CylinderGeometry(lowerRadius * 1.08, lowerRadius * 0.94, lowerLen, 14);
+  const shinGeom = new THREE.CylinderGeometry(lowerRadius * 1.08, lowerRadius * 0.94, lowerLen, 10);
   const lowerPivot = new THREE.Group();
   lowerPivot.position.set(0, kneeY, kneeZ);
   lowerPivot.rotation.x = lowerTiltX;
@@ -1000,7 +1127,7 @@ export function createSculptedBeastLeg(opts: {
   // Ankle armor cuff
   const ankleZ = kneeZ - Math.sin(lowerTiltX) * lowerLen;
   const cuff = new THREE.Mesh(
-    new THREE.TorusGeometry(lowerRadius * 1.08, lowerRadius * 0.26, 8, 16),
+    new THREE.TorusGeometry(lowerRadius * 1.08, lowerRadius * 0.26, 6, 12),
     jointRingMat
   );
   cuff.rotation.x = Math.PI / 2;
@@ -1069,7 +1196,8 @@ export function createTankTreadAssembly(opts: {
     bevelEnabled: true,
     bevelThickness: 0.008,
     bevelSize: 0.008,
-    bevelSegments: 2,
+    bevelSegments: 1,
+    curveSegments: 8,
   });
   trackGeom.center();
   trackGeom.rotateY(Math.PI / 2);
@@ -1079,7 +1207,7 @@ export function createTankTreadAssembly(opts: {
 
   // 3D Tread cleats wrapping continuously around ALL of the perimeter (top, bottom, front & back arcs)
   const cleatGeom = new THREE.BoxGeometry(width + 0.018, 0.013, 0.022);
-  const perimCount = 24;
+  const perimCount = 16;
   const halfSpan = span * 0.5;
   const straightLen = span;
   const arcLen = Math.PI * r;
@@ -1144,14 +1272,14 @@ export function createTankTreadAssembly(opts: {
     wheelGroup.position.set(sideSign * (width * 0.5 + 0.006), r + 0.008, wz);
 
     const tire = new THREE.Mesh(
-      new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.02, 18),
+      new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.02, 12),
       darkMat
     );
     tire.rotation.z = Math.PI / 2;
     wheelGroup.add(tire);
 
     const rim = new THREE.Mesh(
-      new THREE.TorusGeometry(wheelRadius * 0.76, 0.011, 8, 18),
+      new THREE.TorusGeometry(wheelRadius * 0.76, 0.011, 6, 12),
       wheelRingMat
     );
     rim.rotation.y = Math.PI / 2;
@@ -1159,7 +1287,7 @@ export function createTankTreadAssembly(opts: {
     wheelGroup.add(rim);
 
     const glowRing = new THREE.Mesh(
-      new THREE.TorusGeometry(wheelRadius * 0.48, 0.009, 8, 16),
+      new THREE.TorusGeometry(wheelRadius * 0.48, 0.009, 6, 12),
       wheelGlowMat
     );
     glowRing.rotation.y = Math.PI / 2;
@@ -1167,7 +1295,7 @@ export function createTankTreadAssembly(opts: {
     wheelGroup.add(glowRing);
 
     const hub = new THREE.Mesh(
-      new THREE.CylinderGeometry(wheelRadius * 0.30, wheelRadius * 0.30, 0.024, 12),
+      new THREE.CylinderGeometry(wheelRadius * 0.30, wheelRadius * 0.30, 0.024, 8),
       wheelGlowMat
     );
     hub.rotation.z = Math.PI / 2;
@@ -1199,6 +1327,50 @@ export interface SaddleOptions {
  * - Includes wide bucket cushion, thigh bolsters, front grab handles, low lumbar support,
  *   and cantilevered armored footrest stirrups aligned to the seated robot's boots.
  */
+let _saddleLeatherMat: THREE.MeshStandardMaterial | null = null;
+let _saddlePadMat: THREE.MeshStandardMaterial | null = null;
+let _saddleFrameMat: THREE.MeshStandardMaterial | null = null;
+const saddleTrimMatCache = new Map<number, THREE.MeshStandardMaterial>();
+
+function getSaddleMats(accentColor: number) {
+  if (!_saddleLeatherMat) {
+    _saddleLeatherMat = markMatShared(createStylizedMaterial('matte', {
+      color: 0x1e293b,
+      roughness: 0.40,
+      metalness: 0.14,
+    }));
+  }
+  if (!_saddlePadMat) {
+    _saddlePadMat = markMatShared(createStylizedMaterial('matte', {
+      color: 0x334155,
+      roughness: 0.56,
+      metalness: 0.10,
+    }));
+  }
+  if (!_saddleFrameMat) {
+    _saddleFrameMat = markMatShared(createStylizedMaterial('metal', {
+      color: 0x0f172a,
+      roughness: 0.32,
+      metalness: 0.82,
+    }));
+  }
+  let trimMat = saddleTrimMatCache.get(accentColor);
+  if (!trimMat) {
+    trimMat = markMatShared(createStylizedMaterial('chrome_gold', {
+      color: accentColor,
+      roughness: 0.16,
+      metalness: 0.72,
+    }));
+    saddleTrimMatCache.set(accentColor, trimMat);
+  }
+  return {
+    leatherMat: _saddleLeatherMat,
+    padMat: _saddlePadMat,
+    frameMat: _saddleFrameMat,
+    trimMat,
+  };
+}
+
 export function createSculptedSaddle(accentColor: number, opts?: SaddleOptions): THREE.Group {
   const g = new THREE.Group();
   const s = opts?.scale ?? 1.0;
@@ -1206,28 +1378,7 @@ export function createSculptedSaddle(accentColor: number, opts?: SaddleOptions):
   const stirrupY = -(opts?.stirrupDropY ?? 0.128) / s + 0.016;
   const stirrupZ = (opts?.stirrupForwardZ ?? -0.165) / s;
 
-  const leatherMat = new THREE.MeshPhysicalMaterial({
-    color: 0x1e293b,
-    roughness: 0.42,
-    metalness: 0.14,
-    clearcoat: 0.35,
-  });
-  const padMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    roughness: 0.56,
-    metalness: 0.10,
-  });
-  const frameMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    roughness: 0.32,
-    metalness: 0.82,
-  });
-  const trimMat = new THREE.MeshPhysicalMaterial({
-    color: accentColor,
-    roughness: 0.18,
-    metalness: 0.72,
-    clearcoat: 0.9,
-  });
+  const { leatherMat, padMat, frameMat, trimMat } = getSaddleMats(accentColor);
 
   // 1. Optional Twin Side Arch Pylons (straddling Pakupaku's cannon or high mount spine)
   if (opts?.archClearanceHeight && opts.archClearanceHeight > 0) {

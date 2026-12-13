@@ -11,6 +11,7 @@ import { buildEchoModel } from './characters/echoModel';
 import { buildClampModel } from './characters/clampModel';
 import { buildNovaModel } from './characters/novaModel';
 export { setRobotVisorExpression } from './characters/robotShared';
+export { updateFuseLightningArcs } from './characters/fuseModel';
 
 export function createBombermanMesh(charDef: CharacterDef): THREE.Group {
   switch (charDef.id) {

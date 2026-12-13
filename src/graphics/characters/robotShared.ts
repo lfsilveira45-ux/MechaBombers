@@ -1,11 +1,17 @@
 import * as THREE from 'three';
 import { attachInvertedHullOutline, mergeStaticGroupMeshes } from '../outlineUtils';
 import {
+  createStylizedMaterial,
+  stampMeshSolidVertexColor,
+  cleanupMergedVertexClones,
+  type MaterialTypology,
+} from '../stylizedLighting';
+import {
   getRobotVisorTexture,
   getRobotArmorNormalTexture,
-  getRobotArmorRoughnessTexture,
   getMemberArmorTexture,
   getBastionLavaEmissiveTexture,
+  getBastionArmorNormalTexture,
   VisorExpression,
   getCharacterVisorEyeColor,
   getBootTreadSoleTexture,
@@ -18,6 +24,35 @@ export const BASE_ARM_X = 0.32;
 export const BASE_ARM_Y = 0.56;
 export const BASE_LEG_X = 0.16;
 export const BASE_LEG_Y = 0.34;
+export const HOPPER_SPRING_HEIGHT = 0.112;
+export const HOPPER_SPRING_TOP_Y = -0.144;
+
+/**
+ * Compresses or extends Hopper's exposed 3D helical coil spring cleanly
+ * without distorting the boot or thigh geometry.
+ * - s < 1 compresses the spring & lifts the lower leg/boot relative to hip
+ *   (so dropping the pelvis by (1 - s) * HOPPER_SPRING_HEIGHT keeps soles planted at y = 0).
+ * - s > 1 stretches the helical coil downward during flight.
+ */
+export function applyHopperSpringLeg(
+  leg: THREE.Object3D | null | undefined,
+  springScaleY: number
+): void {
+  if (!leg) return;
+  leg.scale.set(1, 1, 1);
+  const s = THREE.MathUtils.clamp(springScaleY, 0.42, 1.55);
+  const isLeft = leg.name === 'leftLeg';
+  const spring = leg.getObjectByName(isLeft ? 'leftSpring' : 'rightSpring');
+  const lowerLeg = leg.getObjectByName(isLeft ? 'leftLowerLeg' : 'rightLowerLeg');
+  if (spring && lowerLeg) {
+    const radialBulge = 1 + (1 - s) * 0.08;
+    spring.scale.set(radialBulge, s, radialBulge);
+    spring.position.y = HOPPER_SPRING_TOP_Y - HOPPER_SPRING_HEIGHT * 0.5 * s;
+    lowerLeg.position.y = (1 - s) * HOPPER_SPRING_HEIGHT;
+  } else {
+    leg.scale.set(1, s, 1);
+  }
+}
 
 export function createSpringGeometry(
   radius: number,
@@ -248,13 +283,13 @@ export interface MechaMaterials {
   gold: THREE.MeshStandardMaterial;
   rubberJoint: THREE.MeshStandardMaterial;
   treadSole: THREE.MeshStandardMaterial;
-  visor: THREE.MeshStandardMaterial;
+  visor: THREE.MeshLambertMaterial;
   visorBezel: THREE.MeshStandardMaterial;
-  coreEmissive: THREE.MeshStandardMaterial;
+  coreEmissive: THREE.MeshLambertMaterial;
   torsoArmor: THREE.MeshStandardMaterial;
   helmetArmor: THREE.MeshStandardMaterial;
   gauntletArmor: THREE.MeshStandardMaterial;
-  specialEnergy: THREE.MeshStandardMaterial;
+  specialEnergy: THREE.MeshLambertMaterial;
 }
 
 export function createVisorScreen(
@@ -329,97 +364,100 @@ export function createMechaMaterials(
     coreIntensity?: number;
     energyColor?: number;
     bezelColor?: number;
+    darkMetalColor?: number;
+    chassisColor?: number;
   }
 ): MechaMaterials {
   const armorNormalTex = getRobotArmorNormalTexture();
-  const armorRoughnessTex = getRobotArmorRoughnessTexture();
   const soleTex = getBootTreadSoleTexture();
   const pistonTex = getHydraulicPistonTexture();
-  const bastionLavaEmissive = charId === 'bastion' ? getBastionLavaEmissiveTexture() : null;
+  const isBastion = charId === 'bastion';
+  const bastionTorsoEmissive = isBastion ? getBastionLavaEmissiveTexture('torso') : null;
+  const bastionHelmetEmissive = isBastion ? getBastionLavaEmissiveTexture('helmet') : null;
+  const bastionGauntletEmissive = isBastion ? getBastionLavaEmissiveTexture('gauntlet') : null;
+  const bastionTorsoNormal = isBastion ? getBastionArmorNormalTexture('torso') : null;
+  const bastionHelmetNormal = isBastion ? getBastionArmorNormalTexture('helmet') : null;
+  const bastionGauntletNormal = isBastion ? getBastionArmorNormalTexture('gauntlet') : null;
 
   const pMetal = options?.primaryMetalness ?? 0.32;
   const pRough = options?.primaryRoughness ?? 0.22;
   const sMetal = options?.secondaryMetalness ?? 0.30;
   const sRough = options?.secondaryRoughness ?? 0.24;
 
-  const primary = new THREE.MeshStandardMaterial({
-    color: primaryColor,
-    normalMap: armorNormalTex,
-    normalScale: new THREE.Vector2(0.30, 0.30),
-    roughnessMap: armorRoughnessTex,
+  const primary = createStylizedMaterial('painted_armor', {
+    color: isBastion ? 0xffffff : primaryColor,
+    normalMap: isBastion && bastionGauntletNormal ? bastionGauntletNormal : armorNormalTex,
+    normalScale: new THREE.Vector2(isBastion ? 0.50 : 0.30, isBastion ? 0.50 : 0.30),
     roughness: pRough,
     metalness: pMetal,
-    ...(bastionLavaEmissive
+    ...(bastionGauntletEmissive
       ? {
           map: getMemberArmorTexture('bastion', 'gauntlet', primaryColor),
-          emissiveMap: bastionLavaEmissive,
-          emissive: 0xff6a00,
-          emissiveIntensity: 1.55,
+          emissiveMap: bastionGauntletEmissive,
+          emissive: 0xffffff,
+          emissiveIntensity: 1.50,
         }
       : {}),
   });
 
-  const secondary = new THREE.MeshStandardMaterial({
+  const secondary = createStylizedMaterial('painted_armor', {
     color: secondaryColor,
     normalMap: armorNormalTex,
     normalScale: new THREE.Vector2(0.24, 0.24),
-    roughnessMap: armorRoughnessTex,
     roughness: sRough,
     metalness: sMetal,
   });
 
-  const accent = new THREE.MeshStandardMaterial({
+  const accent = createStylizedMaterial('chrome_gold', {
     color: accentColor,
     roughness: 0.20,
     metalness: 0.52,
   });
 
-  const chassis = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
+  const chassis = createStylizedMaterial('metal', {
+    color: options?.chassisColor ?? 0x1e293b,
     roughness: 0.40,
     metalness: 0.72,
   });
 
-  const darkMetal = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
+  const darkMetal = createStylizedMaterial('metal', {
+    color: options?.darkMetalColor ?? 0x0f172a,
     roughness: 0.44,
     metalness: 0.80,
   });
 
-  const chrome = new THREE.MeshStandardMaterial({
+  const chrome = createStylizedMaterial('metal', {
     color: 0xf1f5f9,
     map: pistonTex,
     roughness: 0.12,
     metalness: 0.92,
   });
 
-  const gold = new THREE.MeshStandardMaterial({
+  const gold = createStylizedMaterial('chrome_gold', {
     color: options?.goldColor ?? 0xfacc15,
     roughness: 0.18,
     metalness: 0.88,
   });
 
-  const rubberJoint = new THREE.MeshStandardMaterial({
+  const rubberJoint = createStylizedMaterial('matte', {
     color: 0x0b0f19,
     roughness: 0.82,
     metalness: 0.08,
   });
 
-  const treadSole = new THREE.MeshStandardMaterial({
+  const treadSole = createStylizedMaterial('matte', {
     map: soleTex,
     roughness: 0.78,
     metalness: 0.10,
   });
 
   const visorTexture = getRobotVisorTexture(charId, 'idle');
-  const visor = new THREE.MeshStandardMaterial({
+  const visor = new THREE.MeshLambertMaterial({
     map: visorTexture,
     emissiveMap: visorTexture,
     emissive: 0xffffff,
     emissiveIntensity: 3.1,
     color: 0x02040a,
-    roughness: 0.06,
-    metalness: 0.12,
     side: THREE.DoubleSide,
     toneMapped: false,
     polygonOffset: true,
@@ -427,7 +465,7 @@ export function createMechaMaterials(
     polygonOffsetUnits: -3,
   });
 
-  const visorBezel = new THREE.MeshStandardMaterial({
+  const visorBezel = createStylizedMaterial('metal', {
     color: options?.bezelColor ?? 0x0f172a,
     roughness: 0.28,
     metalness: 0.82,
@@ -435,22 +473,18 @@ export function createMechaMaterials(
 
   const defaultEyeHex = parseInt(getCharacterVisorEyeColor(charId).replace('#', '0x'), 16);
   const coreHex = options?.coreColor ?? defaultEyeHex;
-  const coreEmissive = new THREE.MeshStandardMaterial({
+  const coreEmissive = new THREE.MeshLambertMaterial({
     color: coreHex,
     emissive: coreHex,
     emissiveIntensity: options?.coreIntensity ?? 2.8,
-    roughness: 0.10,
-    metalness: 0.20,
     toneMapped: false,
   });
 
   const energyHex = options?.energyColor ?? coreHex;
-  const specialEnergy = new THREE.MeshStandardMaterial({
+  const specialEnergy = new THREE.MeshLambertMaterial({
     color: energyHex,
     emissive: energyHex,
     emissiveIntensity: 1.85,
-    roughness: 0.08,
-    metalness: 0.22,
     transparent: true,
     opacity: 0.84,
     side: THREE.DoubleSide,
@@ -460,39 +494,36 @@ export function createMechaMaterials(
   const helmetTex = getMemberArmorTexture(charId, 'helmet', primaryColor);
   const gauntletTex = getMemberArmorTexture(charId, 'gauntlet', primaryColor);
 
-  const torsoArmor = new THREE.MeshStandardMaterial({
+  const torsoArmor = createStylizedMaterial('painted_armor', {
     map: torsoTex,
-    normalMap: armorNormalTex,
-    normalScale: new THREE.Vector2(0.28, 0.28),
-    roughnessMap: armorRoughnessTex,
+    normalMap: isBastion && bastionTorsoNormal ? bastionTorsoNormal : armorNormalTex,
+    normalScale: new THREE.Vector2(isBastion ? 0.55 : 0.28, isBastion ? 0.55 : 0.28),
     roughness: pRough,
     metalness: pMetal,
-    ...(bastionLavaEmissive
-      ? { emissiveMap: bastionLavaEmissive, emissive: 0xff6a00, emissiveIntensity: 1.6 }
+    ...(bastionTorsoEmissive
+      ? { emissiveMap: bastionTorsoEmissive, emissive: 0xffffff, emissiveIntensity: 1.55 }
       : {}),
   });
 
-  const helmetArmor = new THREE.MeshStandardMaterial({
+  const helmetArmor = createStylizedMaterial('painted_armor', {
     map: helmetTex,
-    normalMap: armorNormalTex,
-    normalScale: new THREE.Vector2(0.24, 0.24),
-    roughnessMap: armorRoughnessTex,
+    normalMap: isBastion && bastionHelmetNormal ? bastionHelmetNormal : armorNormalTex,
+    normalScale: new THREE.Vector2(isBastion ? 0.45 : 0.24, isBastion ? 0.45 : 0.24),
     roughness: pRough,
     metalness: pMetal,
-    ...(bastionLavaEmissive
-      ? { emissiveMap: bastionLavaEmissive, emissive: 0xff6a00, emissiveIntensity: 1.55 }
+    ...(bastionHelmetEmissive
+      ? { emissiveMap: bastionHelmetEmissive, emissive: 0xffffff, emissiveIntensity: 1.45 }
       : {}),
   });
 
-  const gauntletArmor = new THREE.MeshStandardMaterial({
+  const gauntletArmor = createStylizedMaterial('painted_armor', {
     map: gauntletTex,
-    normalMap: armorNormalTex,
-    normalScale: new THREE.Vector2(0.28, 0.28),
-    roughnessMap: armorRoughnessTex,
+    normalMap: isBastion && bastionGauntletNormal ? bastionGauntletNormal : armorNormalTex,
+    normalScale: new THREE.Vector2(isBastion ? 0.50 : 0.28, isBastion ? 0.50 : 0.28),
     roughness: pRough,
     metalness: pMetal,
-    ...(bastionLavaEmissive
-      ? { emissiveMap: bastionLavaEmissive, emissive: 0xff6a00, emissiveIntensity: 1.55 }
+    ...(bastionGauntletEmissive
+      ? { emissiveMap: bastionGauntletEmissive, emissive: 0xffffff, emissiveIntensity: 1.50 }
       : {}),
   });
 
@@ -552,17 +583,83 @@ export function finalizeCharacterModel(
 
   attachInvertedHullOutline(root, 1.036, 0x05050b);
 
+  // Per-character vertex-colored stylized materials (intentionally NOT global isSharedCache
+  // so CharacterAnimator dissolve opacity & skull curse glow continue working per player).
+  let charMetalVertexMat: THREE.MeshStandardMaterial | null = null;
+  let charTrimVertexMat: THREE.MeshStandardMaterial | null = null;
+
   for (const l of limbs) {
+    const trackedClones: Array<{ mesh: THREE.Mesh; geom: THREE.BufferGeometry }> = [];
+    l.group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || (mesh as THREE.InstancedMesh).isInstancedMesh) return;
+      if (!mesh.visible || mesh.userData?.isOutline) return;
+      let cur: THREE.Object3D | null = mesh;
+      while (cur) {
+        if (l.exclude.has(cur)) return;
+        if (cur === l.group) break;
+        cur = cur.parent;
+      }
+      const mat = mesh.material as (THREE.MeshStandardMaterial & Record<string, any>) | undefined;
+      if (!mat || Array.isArray(mat) || mat.transparent || mat.vertexColors) return;
+      if (mat.map || mat.normalMap || mat.emissiveMap) return;
+      if (mat.emissive && (mat.emissive.r + mat.emissive.g + mat.emissive.b) > 0.002) return;
+      if (mat.side !== THREE.FrontSide) return;
+
+      const typ = mat.userData?.stylizedTypology as MaterialTypology | undefined;
+      if (typ === 'metal' || typ === 'matte') {
+        if (!charMetalVertexMat) {
+          charMetalVertexMat = createStylizedMaterial('metal', {
+            color: 0xffffff,
+            vertexColors: true,
+          });
+        }
+        const prevG = mesh.geometry;
+        stampMeshSolidVertexColor(mesh, mat.color, charMetalVertexMat);
+        if (mesh.geometry !== prevG) trackedClones.push({ mesh, geom: mesh.geometry });
+      } else if (typ === 'chrome_gold') {
+        if (!charTrimVertexMat) {
+          charTrimVertexMat = createStylizedMaterial('chrome_gold', {
+            color: 0xffffff,
+            vertexColors: true,
+          });
+        }
+        const prevG = mesh.geometry;
+        stampMeshSolidVertexColor(mesh, mat.color, charTrimVertexMat);
+        if (mesh.geometry !== prevG) trackedClones.push({ mesh, geom: mesh.geometry });
+      }
+    });
+
     mergeStaticGroupMeshes(l.group, l.exclude);
+    cleanupMergedVertexClones(trackedClones);
   }
 
   const dynamicRobotParts = new Set([
     'torso', 'head', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg',
+    'leftSpring', 'rightSpring', 'leftLowerLeg', 'rightLowerLeg', 'leftPistonLower', 'rightPistonLower',
+    'leftEar', 'rightEar', 'leftHorn', 'rightHorn', 'dishGroup', 'aegisKiteShield',
+    'SatelliteBase', 'SatelliteDish', 'SatelliteSupports', 'SatelliteReceiver',
+    'echoTransmissionCable', 'echoSonarWaveGroup', 'echoSonarGroundRing', 'echoSonarChestWave',
+    'sproutTop', 'leafStem', 'leftLeaf', 'rightLeaf',
+    'fuseLightningArcs', 'leftBackCoil', 'rightBackCoil',
+    'aegisShield',
     'clamp_scorpion_crane', 'clamp_claw', 'clawProng_0', 'clawProng_1', 'clawProng_2',
+    'ClawBase', 'ClawBaseRotation', 'ClawArmSegmentA', 'ClawJoint', 'ClawArmSegmentB',
+    'ClawHydraulicPistons', 'ClawPistonRodB', 'ClawHead', 'LeftJaw', 'RightJaw',
+    'LeftMissileLauncher', 'RightMissileLauncher', 'LeftLauncherDoor', 'RightLauncherDoor',
+    'LeftMissile01', 'LeftMissile02', 'LeftMissile03',
+    'RightMissile01', 'RightMissile02', 'RightMissile03',
+    'LeftAntenna', 'RightAntenna', 'LeftHeadModule', 'RightHeadModule',
+    'SolarChestCore', 'WaistEnergyPanel',
   ]);
   root.updateMatrixWorld(true);
   root.traverse((obj) => {
-    if (obj !== root && !dynamicRobotParts.has(obj.name)) {
+    if (
+      obj !== root &&
+      !dynamicRobotParts.has(obj.name) &&
+      !obj.name.startsWith('aegisShield') &&
+      !obj.name.startsWith('fuseArc_')
+    ) {
       obj.matrixAutoUpdate = false;
       obj.updateMatrix();
     }
@@ -593,10 +690,13 @@ export function setRobotVisorExpression(
       screenMesh.material = (screenMesh.material as THREE.Material).clone();
       screenMesh.userData.isInstanceUnique = true;
     }
-    const mat = screenMesh.material as THREE.MeshStandardMaterial;
+    const mat = screenMesh.material as THREE.MeshLambertMaterial;
+    const hadNullMap = !mat.map || !mat.emissiveMap;
     const newTex = getRobotVisorTexture(charId, expression);
     mat.map = newTex;
     mat.emissiveMap = newTex;
-    mat.needsUpdate = true;
+    if (hadNullMap) {
+      mat.needsUpdate = true;
+    }
   }
 }

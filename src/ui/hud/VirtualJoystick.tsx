@@ -150,7 +150,7 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = React.memo(({
       }}
       className={`relative rounded-full flex items-center justify-center select-none ${
         disabledInteraction ? 'pointer-events-none' : 'pointer-events-auto cursor-grab active:cursor-grabbing'
-      } bg-[#061838]/30 backdrop-blur-[3px] border-[1.5px] border-[#38bdf8]/80 shadow-[0_0_22px_rgba(34,211,238,0.26),inset_0_0_26px_rgba(56,189,248,0.16)]`}
+      } bg-[#061838]/55 border-[1.5px] border-[#38bdf8]/80 shadow-[0_0_22px_rgba(34,211,238,0.26),inset_0_0_26px_rgba(56,189,248,0.16)]`}
     >
       {/* Inner Dashed Ring Guide */}
       <div
@@ -165,14 +165,9 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = React.memo(({
       {/* Up Chevron */}
       <svg
         viewBox="0 0 24 14"
-        className={`absolute top-3.5 left-1/2 -translate-x-1/2 w-5 h-3 pointer-events-none transition-all duration-75 ${
+        className={`absolute top-3.5 left-1/2 -translate-x-1/2 w-5 h-3 pointer-events-none transition-transform duration-75 ${
           upLit ? 'text-[#e0f2fe] scale-115' : 'text-[#22d3ee]/90'
         }`}
-        style={{
-          filter: upLit
-            ? 'drop-shadow(0 0 8px rgba(125,211,252,1))'
-            : 'drop-shadow(0 0 4px rgba(34,211,238,0.65))',
-        }}
         fill="none"
       >
         <path d="M4 11L12 3L20 11" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
@@ -181,14 +176,9 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = React.memo(({
       {/* Down Chevron */}
       <svg
         viewBox="0 0 24 14"
-        className={`absolute bottom-3.5 left-1/2 -translate-x-1/2 w-5 h-3 pointer-events-none transition-all duration-75 ${
+        className={`absolute bottom-3.5 left-1/2 -translate-x-1/2 w-5 h-3 pointer-events-none transition-transform duration-75 ${
           downLit ? 'text-[#e0f2fe] scale-115' : 'text-[#22d3ee]/90'
         }`}
-        style={{
-          filter: downLit
-            ? 'drop-shadow(0 0 8px rgba(125,211,252,1))'
-            : 'drop-shadow(0 0 4px rgba(34,211,238,0.65))',
-        }}
         fill="none"
       >
         <path d="M4 3L12 11L20 3" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
@@ -197,14 +187,9 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = React.memo(({
       {/* Left Chevron */}
       <svg
         viewBox="0 0 14 24"
-        className={`absolute left-3.5 top-1/2 -translate-y-1/2 w-3 h-5 pointer-events-none transition-all duration-75 ${
+        className={`absolute left-3.5 top-1/2 -translate-y-1/2 w-3 h-5 pointer-events-none transition-transform duration-75 ${
           leftLit ? 'text-[#e0f2fe] scale-115' : 'text-[#22d3ee]/90'
         }`}
-        style={{
-          filter: leftLit
-            ? 'drop-shadow(0 0 8px rgba(125,211,252,1))'
-            : 'drop-shadow(0 0 4px rgba(34,211,238,0.65))',
-        }}
         fill="none"
       >
         <path d="M11 4L3 12L11 20" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
@@ -213,14 +198,9 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = React.memo(({
       {/* Right Chevron */}
       <svg
         viewBox="0 0 14 24"
-        className={`absolute right-3.5 top-1/2 -translate-y-1/2 w-3 h-5 pointer-events-none transition-all duration-75 ${
+        className={`absolute right-3.5 top-1/2 -translate-y-1/2 w-3 h-5 pointer-events-none transition-transform duration-75 ${
           rightLit ? 'text-[#e0f2fe] scale-115' : 'text-[#22d3ee]/90'
         }`}
-        style={{
-          filter: rightLit
-            ? 'drop-shadow(0 0 8px rgba(125,211,252,1))'
-            : 'drop-shadow(0 0 4px rgba(34,211,238,0.65))',
-        }}
         fill="none"
       >
         <path d="M3 4L11 12L3 20" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />

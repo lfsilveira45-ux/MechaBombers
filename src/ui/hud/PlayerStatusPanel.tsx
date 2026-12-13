@@ -136,7 +136,7 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = React.memo(({
       }}
       className={`rounded-2xl px-2 ${
         isDense ? 'py-1.5 gap-1' : 'py-2 gap-1.5'
-      } bg-[#07132c]/78 backdrop-blur-md border border-[#38bdf8]/75 shadow-[0_0_20px_rgba(34,211,238,0.22),inset_0_1px_0_rgba(186,230,253,0.18)] flex flex-col pointer-events-none select-none`}
+      } bg-[#07132c]/92 border border-[#38bdf8]/75 shadow-[0_0_20px_rgba(34,211,238,0.22),inset_0_1px_0_rgba(186,230,253,0.18)] flex flex-col pointer-events-none select-none`}
     >
       {players.map((p) => {
         const portraitUrl = renderHudPortraitUrl(p.character, p.accentColor, p.isAlive);
@@ -146,10 +146,10 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = React.memo(({
             style={{
               borderColor: p.isAlive ? 'rgba(56, 189, 248, 0.28)' : 'rgba(100, 116, 139, 0.16)',
             }}
-            className={`${isDense ? 'h-[23px]' : 'h-[29px]'} px-1.5 rounded-full border flex items-center justify-between gap-2 transition-colors ${
+            className={`${isDense ? 'h-[23px]' : 'h-[29px]'} px-1.5 rounded-full border flex items-center justify-between gap-2 ${
               p.isAlive
-                ? 'bg-[#0b1d42]/70'
-                : 'bg-[#091224]/45 opacity-55'
+                ? 'bg-[#0b1d42]/75'
+                : 'bg-[#091224]/55 opacity-55'
             }`}
           >
             {/* Portrait + Name */}
@@ -191,7 +191,7 @@ export const PlayerStatusPanel: React.FC<PlayerStatusPanelProps> = React.memo(({
                   return (
                     <span
                       key={idx}
-                      className={`w-[11px] h-[11px] rounded-full transition-all ${
+                      className={`w-[11px] h-[11px] rounded-full ${
                         active
                           ? 'bg-gradient-to-b from-[#a5f3fc] via-[#22d3ee] to-[#0284c7] border border-[#cffafe] shadow-[0_0_8px_rgba(34,211,238,0.85)]'
                           : 'bg-[#040b18]/80 border border-[#64748b]/45'

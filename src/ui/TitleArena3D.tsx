@@ -1,202 +1,207 @@
 /**
  * MechaBombers - TitleArena3D
  * Live 3D Diorama for the Title Screen featuring the ACTUAL in-game 3D character models
- * (Vektor, Bastion, Sprout, Hopper, Fuse, Clamp, Nova) inside the authentic battle arena,
- * complete with in-game 3D bombs, power-ups, and cinematic lighting.
- * 100% authentic models — zero generic/hallucinated AI characters!
+ * (Vektor, Bastion, Sprout, Hopper, Fuse, Clamp, Nova), all 7 mounts, and bombs
+ * staged inside the Grand Floating Sky-Citadel Colosseum Arena.
  */
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { CHARACTERS } from '../game/constants';
-import { CharacterId } from '../game/types';
+import { CHARACTERS, getCharacterBombColor } from '../game/constants';
+import { CharacterId, MountType } from '../game/types';
 import {
   createBombermanMesh,
   setRobotVisorExpression,
   createBombMesh,
-  createPowerUpMesh,
-  getSharedPillarMaterials,
-  getHighDefPillarGeometry,
-  getHighDefPillarOutlineGeometry,
-  getOutlineMaterial,
+  createMountMesh,
+  animateMountMesh,
 } from '../graphics/models';
 import { disposeObjectSafely } from '../graphics/outlineUtils';
-import { getArenaFloorMaps } from '../graphics/textureGenerator';
+import { buildTitleArenaStage, type TitleArenaStageHandle } from '../graphics/titleArenaStage';
+import {
+  getUiViewerDpr,
+  isRendererContextLost,
+  readViewerGraphicsPrefs,
+  resolveUiViewerTargetFps,
+  shouldUseUiViewerAntialias,
+  startViewerRenderLoop,
+} from '../graphics/uiViewerUtils';
 
 interface TitleArena3DProps {
   className?: string;
+  isDark?: boolean;
 }
 
-export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '' }) => {
+export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '', isDark = false }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const isDarkRef = useRef(isDark);
+  isDarkRef.current = isDark;
+  const [webglLost, setWebglLost] = useState(false);
+
+  const themeRefs = useRef<{
+    scene: THREE.Scene;
+    stage: TitleArenaStageHandle;
+    hemiLight: THREE.HemisphereLight;
+    dirLight: THREE.DirectionalLight;
+    rimLight: THREE.DirectionalLight;
+    warmAccentLight: THREE.PointLight;
+    requestRender: () => void;
+  } | null>(null);
 
   useEffect(() => {
-    if (!containerRef.current) return;
     const container = containerRef.current;
+    if (!container) return;
 
-    const width = container.clientWidth || window.innerWidth || 1280;
-    const height = container.clientHeight || window.innerHeight || 720;
+    const width = Math.max(1, container.clientWidth || window.innerWidth || 1280);
+    const height = Math.max(1, container.clientHeight || window.innerHeight || 720);
+    const darkInitial = isDarkRef.current;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x7dd3fc);
-    scene.fog = new THREE.Fog(0xbae6fd, 18, 42);
+    scene.background = new THREE.Color(darkInitial ? 0x0b152b : 0xdbeafe);
+    scene.fog = new THREE.FogExp2(darkInitial ? 0x1e3a8a : 0xdbeafe, 0.013);
 
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 100);
-    // Dynamic slightly elevated angle focused on the central hero group
-    camera.position.set(0, 4.2, 9.5);
-    camera.lookAt(0, 1.2, 0);
+    const vFovDeg = 40;
+    const halfTanV = Math.tan(THREE.MathUtils.degToRad(vFovDeg * 0.5));
+    const camera = new THREE.PerspectiveCamera(vFovDeg, width / Math.max(1, height), 0.1, 120);
 
+    let baseCamY = 4.05;
+    let baseCamZ = 9.7;
+
+    const updateCameraFraming = (w: number, h: number) => {
+      const aspect = Math.max(0.45, w / Math.max(1, h));
+      camera.aspect = w / Math.max(1, h);
+
+      // Keep the entire 7-character + 7-mount formation cleanly inside mobile & desktop viewports
+      const neededHalfWidth = 5.35;
+      const distH = neededHalfWidth / (halfTanV * aspect);
+      const camDist = Math.max(9.65, distH);
+
+      baseCamZ = camDist;
+      baseCamY = 4.05 + (camDist - 9.65) * 0.24;
+      camera.position.set(0, baseCamY, baseCamZ);
+      camera.lookAt(0, 1.28, -0.55);
+      camera.updateProjectionMatrix();
+    };
+
+    updateCameraFraming(width, height);
+
+    const prefs = readViewerGraphicsPrefs();
+    const useRealShadows = !prefs.isSoftwareGl && prefs.preset !== 'performance';
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: shouldUseUiViewerAntialias(prefs),
       alpha: false,
+      stencil: false,
       powerPreference: 'high-performance',
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.0));
+    renderer.setPixelRatio(getUiViewerDpr(prefs, 1.25));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.2;
-
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envMapTexture = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envMapTexture;
-    pmremGenerator.dispose();
-
+    renderer.toneMappingExposure = 1.1;
+    renderer.shadowMap.enabled = useRealShadows;
+    if (useRealShadows) {
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
     container.appendChild(renderer.domElement);
 
-    // 1. Bright Classic Daylight Lighting
-    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x86efac, 1.0);
+    // Studio IBL environment for metallic gold trims, steel turrets & Borealis crystal wings
+    let envRenderTarget: THREE.WebGLRenderTarget | null = null;
+    try {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
+      scene.environment = envRenderTarget.texture;
+      roomEnv.dispose();
+      pmrem.dispose();
+    } catch {
+      envRenderTarget = null;
+    }
+
+    // 1. Streamlined High-Contrast 3-Point Arena Lighting + Real Directional Shadows
+    const hemiLight = new THREE.HemisphereLight(
+      darkInitial ? 0x60a5fa : 0xe0f2fe,
+      darkInitial ? 0x0f172a : 0x64748b,
+      darkInitial ? 0.96 : 1.16
+    );
     scene.add(hemiLight);
 
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
-    scene.add(ambientLight);
-
-    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.9);
-    dirLight.position.set(16, 28, 20);
+    const dirLight = new THREE.DirectionalLight(
+      darkInitial ? 0xe0f2fe : 0xfff8e7,
+      darkInitial ? 2.05 : 2.35
+    );
+    dirLight.position.set(12, 22, 15);
+    dirLight.castShadow = useRealShadows;
+    if (useRealShadows) {
+      dirLight.shadow.mapSize.set(1024, 1024);
+      dirLight.shadow.camera.left = -9.5;
+      dirLight.shadow.camera.right = 9.5;
+      dirLight.shadow.camera.top = 8.5;
+      dirLight.shadow.camera.bottom = -8.5;
+      dirLight.shadow.camera.near = 4;
+      dirLight.shadow.camera.far = 48;
+      dirLight.shadow.bias = -0.0004;
+      dirLight.shadow.normalBias = 0.025;
+    }
     scene.add(dirLight);
 
-    const rimLight = new THREE.DirectionalLight(0x60a5fa, 1.05);
-    rimLight.position.set(-16, 18, -14);
+    const rimLight = new THREE.DirectionalLight(
+      darkInitial ? 0x38bdf8 : 0x60a5fa,
+      darkInitial ? 1.65 : 1.25
+    );
+    rimLight.position.set(-15, 15, -13);
     scene.add(rimLight);
 
-    const warmAccentLight = new THREE.PointLight(0xfde047, 1.4, 18);
-    warmAccentLight.position.set(0, 2.5, 3.5);
+    const warmAccentLight = new THREE.PointLight(0xfde047, darkInitial ? 1.65 : 1.35, 22);
+    warmAccentLight.position.set(0, 3.0, 3.4);
     scene.add(warmAccentLight);
 
-    // 2. Authentic Meadow Battle Arena (Floor + Stadium Curb + Pillars)
-    const arenaCols = 15;
-    const arenaRows = 13;
-    const centerX = 0;
-    const centerZ = 0;
+    // 2. Grand Floating Sky-Citadel & Colosseum Stage
+    const stage = buildTitleArenaStage(scene, renderer, darkInitial);
+    const contactShadowTex = stage.getContactShadowTexture();
+    const shadowDiscGeo = new THREE.PlaneGeometry(1.1, 1.1);
 
-    // Floor with authentic in-game meadow checkered turf PBR maps
-    const groundGeom = new THREE.PlaneGeometry(arenaCols, arenaRows);
-    const floorMaps = getArenaFloorMaps('meadow');
-    floorMaps.map.wrapS = THREE.RepeatWrapping;
-    floorMaps.map.wrapT = THREE.RepeatWrapping;
-    floorMaps.map.repeat.set(arenaCols / 2, arenaRows / 2);
-    floorMaps.normalMap.wrapS = THREE.RepeatWrapping;
-    floorMaps.normalMap.wrapT = THREE.RepeatWrapping;
-    floorMaps.normalMap.repeat.set(arenaCols / 2, arenaRows / 2);
-    floorMaps.roughnessMap.wrapS = THREE.RepeatWrapping;
-    floorMaps.roughnessMap.wrapT = THREE.RepeatWrapping;
-    floorMaps.roughnessMap.repeat.set(arenaCols / 2, arenaRows / 2);
+    const createShadowDisc = (
+      x: number,
+      z: number,
+      scale: number,
+      opacity: number,
+      isStatic = false
+    ) => {
+      const mat = new THREE.MeshBasicMaterial({
+        map: contactShadowTex,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+      });
+      const disc = new THREE.Mesh(shadowDiscGeo, mat);
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.set(x, 0.016, z);
+      disc.scale.setScalar(scale);
+      if (isStatic) {
+        disc.matrixAutoUpdate = false;
+        disc.updateMatrix();
+      }
+      scene.add(disc);
+      return disc;
+    };
 
-    const groundMat = new THREE.MeshStandardMaterial({
-      map: floorMaps.map,
-      normalMap: floorMaps.normalMap,
-      normalScale: new THREE.Vector2(0.35, 0.35),
-      roughnessMap: floorMaps.roughnessMap,
-      roughness: 0.55,
-      metalness: 0.06,
-    });
-    const groundPlane = new THREE.Mesh(groundGeom, groundMat);
-    groundPlane.rotation.x = -Math.PI / 2;
-    groundPlane.position.set(centerX, 0, centerZ);
-    scene.add(groundPlane);
+    const enableCastShadow = (obj: THREE.Object3D) => {
+      if (!useRealShadows) return;
+      obj.traverse((child) => {
+        if (child instanceof THREE.Mesh && !child.userData.isOutline) {
+          const mat = child.material as THREE.Material | THREE.Material[] | undefined;
+          const isTransp = Array.isArray(mat)
+            ? mat.some((m) => m.transparent)
+            : Boolean(mat?.transparent);
+          if (!isTransp) {
+            child.castShadow = true;
+          }
+        }
+      });
+    };
 
-    // Stadium Perimeter Curb Walls
-    const curbMat = new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0,
-      roughness: 0.45,
-      metalness: 0.15,
-    });
-    const curbGeomH = new THREE.BoxGeometry(arenaCols + 2, 0.7, 0.6);
-    const curbNorth = new THREE.Mesh(curbGeomH, curbMat);
-    curbNorth.position.set(centerX, 0.35, -arenaRows / 2 - 0.5);
-    scene.add(curbNorth);
-
-    const curbSouth = new THREE.Mesh(curbGeomH, curbMat);
-    curbSouth.position.set(centerX, 0.35, arenaRows / 2 + 0.5);
-    scene.add(curbSouth);
-
-    const curbGeomV = new THREE.BoxGeometry(0.6, 0.7, arenaRows + 2);
-    const curbWest = new THREE.Mesh(curbGeomV, curbMat);
-    curbWest.position.set(-arenaCols / 2 - 0.5, 0.35, centerZ);
-    scene.add(curbWest);
-
-    const curbEast = new THREE.Mesh(curbGeomV, curbMat);
-    curbEast.position.set(arenaCols / 2 + 0.5, 0.35, centerZ);
-    scene.add(curbEast);
-
-    // Corner Light Pylons with Glowing Neon Beacons
-    const pylonPoleGeom = new THREE.CylinderGeometry(0.2, 0.28, 2.4, 12);
-    const pylonPoleMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7, roughness: 0.2 });
-    const beaconGeom = new THREE.SphereGeometry(0.24, 12, 12);
-    const beaconMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-
-    const cornerCoords = [
-      { x: -arenaCols / 2 - 0.5, z: -arenaRows / 2 - 0.5 },
-      { x: arenaCols / 2 + 0.5, z: -arenaRows / 2 - 0.5 },
-      { x: -arenaCols / 2 - 0.5, z: arenaRows / 2 + 0.5 },
-      { x: arenaCols / 2 + 0.5, z: arenaRows / 2 + 0.5 },
-    ];
-    for (const c of cornerCoords) {
-      const pylon = new THREE.Group();
-      pylon.position.set(c.x, 0, c.z);
-      const pole = new THREE.Mesh(pylonPoleGeom, pylonPoleMat);
-      pole.position.y = 1.2;
-      pylon.add(pole);
-      const beacon = new THREE.Mesh(beaconGeom, beaconMat);
-      beacon.position.y = 2.5;
-      pylon.add(beacon);
-      scene.add(pylon);
-    }
-
-    // Indestructible Stone Pillars in the background
-    const pillarPositions = [
-      { x: -4.5, z: -3.5 },
-      { x: -1.5, z: -3.5 },
-      { x: 1.5, z: -3.5 },
-      { x: 4.5, z: -3.5 },
-      { x: -4.5, z: -0.5 },
-      { x: 4.5, z: -0.5 },
-      { x: -4.5, z: 2.5 },
-      { x: 4.5, z: 2.5 },
-    ];
-    const pillarMats = getSharedPillarMaterials('meadow');
-    const pillarGeom = getHighDefPillarGeometry();
-    const pillarOutlineGeom = getHighDefPillarOutlineGeometry();
-    const outlineMat = getOutlineMaterial(0x05050b);
-
-    const hardPillarsOutlineMesh = new THREE.InstancedMesh(pillarOutlineGeom, outlineMat, pillarPositions.length);
-    const hardPillarsMesh = new THREE.InstancedMesh(pillarGeom, pillarMats.mat, pillarPositions.length);
-    const pDummy = new THREE.Object3D();
-    for (let i = 0; i < pillarPositions.length; i++) {
-      const p = pillarPositions[i];
-      pDummy.position.set(p.x, 0.47, p.z);
-      pDummy.scale.set(1, 1, 1);
-      pDummy.updateMatrix();
-      hardPillarsMesh.setMatrixAt(i, pDummy.matrix);
-      hardPillarsOutlineMesh.setMatrixAt(i, pDummy.matrix);
-    }
-    hardPillarsMesh.instanceMatrix.needsUpdate = true;
-    hardPillarsOutlineMesh.instanceMatrix.needsUpdate = true;
-    scene.add(hardPillarsOutlineMesh);
-    scene.add(hardPillarsMesh);
-
-    // 3. ACTUAL IN-GAME 3D CHARACTER MODELS IN ACTION POSES!
+    // 3. ACTUAL IN-GAME 3D CHARACTER MODELS IN ACTION POSES
     const charactersGroup = new THREE.Group();
     scene.add(charactersGroup);
 
@@ -212,7 +217,6 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '' }) =>
     }
 
     const placements: CharacterPlacement[] = [
-      // VEKTOR - Hero Front & Center
       {
         id: 'vektor',
         x: 0,
@@ -223,7 +227,6 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '' }) =>
         expression: 'victory',
         armPose: 'loweredArms',
       },
-      // BASTION - Powerful Demon Magma Warrior on Left
       {
         id: 'bastion',
         x: -2.7,
@@ -234,7 +237,6 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '' }) =>
         expression: 'attacking',
         armPose: 'powerFlex',
       },
-      // SPROUT - Emerald Green Bio Engineer on Right
       {
         id: 'sprout',
         x: 2.7,
@@ -245,7 +247,6 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '' }) =>
         expression: 'special',
         armPose: 'normal',
       },
-      // HOPPER - Leaping High in the Air on Upper Right with Spring Ears
       {
         id: 'hopper',
         x: 4.4,
@@ -256,7 +257,6 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '' }) =>
         expression: 'victory',
         armPose: 'leapSprint',
       },
-      // FUSE - Tactical Hazard Mecha on Upper Left
       {
         id: 'fuse',
         x: -4.4,
@@ -267,7 +267,6 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '' }) =>
         expression: 'special',
         armPose: 'normal',
       },
-      // CLAMP - Weathered Bronze Robot with Giant Manipulator Claw
       {
         id: 'clamp',
         x: -1.8,
@@ -278,7 +277,6 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '' }) =>
         expression: 'attacking',
         armPose: 'clawForward',
       },
-      // NOVA - Solar Winged Crest Robot
       {
         id: 'nova',
         x: 1.8,
@@ -299,6 +297,7 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '' }) =>
       rightArm?: THREE.Object3D;
       head?: THREE.Object3D;
       speed: number;
+      shadowDisc: THREE.Mesh;
     }> = [];
 
     placements.forEach((p) => {
@@ -314,9 +313,7 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '' }) =>
       const rightArm = mesh.getObjectByName('rightArm') || undefined;
       const head = mesh.getObjectByName('head') || undefined;
 
-      // Custom heroic combat arm poses
       if (p.armPose === 'loweredArms') {
-        // Lower arms naturally at sides in a confident standing pose (no bomb)
         if (leftArm) {
           leftArm.rotation.set(0.12, 0, -0.15);
           leftArm.position.set(-0.28, 0.50, 0);
@@ -334,7 +331,7 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '' }) =>
           rightArm.rotation.set(-Math.PI * 0.45, -0.4, -0.2);
           rightArm.position.set(0.24, 0.56, 0.22);
         }
-        const heldBomb = createBombMesh();
+        const heldBomb = createBombMesh(getCharacterBombColor(p.id), p.id);
         heldBomb.scale.set(0.9, 0.9, 0.9);
         heldBomb.position.set(0, 0.58, 0.38);
         mesh.add(heldBomb);
@@ -349,6 +346,16 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '' }) =>
         if (rightArm) rightArm.rotation.set(0.6, 0, 0.3);
       }
 
+      enableCastShadow(mesh);
+
+      const shadowDisc = createShadowDisc(
+        p.x,
+        p.z,
+        p.scale * (p.id === 'hopper' ? 0.85 : 1.05),
+        p.id === 'hopper' ? 0.38 : 0.82,
+        p.id !== 'hopper'
+      );
+
       charactersGroup.add(mesh);
       animatedMeshes.push({
         mesh,
@@ -358,114 +365,360 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '' }) =>
         rightArm,
         head,
         speed: 1.5 + Math.random() * 0.5,
+        shadowDisc,
       });
     });
 
-    // 4. Authentic 3D Game Bombs with Sparkling Burning Fuses on the Arena Floor
-    const bombCoords = [
-      { x: -1.2, z: 2.2, scale: 0.95 },
-      { x: 1.4, z: 2.4, scale: 0.95 },
-      { x: -3.8, z: -0.2, scale: 0.85 },
-      { x: 3.8, z: -0.2, scale: 0.85 },
+    // 3b. AUTHENTIC 3D MOUNT MODELS IN VARIED SIGNATURE POSES
+    const mountsGroup = new THREE.Group();
+    scene.add(mountsGroup);
+
+    type MountTitlePose =
+      | 'prowl'
+      | 'regal_look'
+      | 'hover_glide'
+      | 'drill_charge'
+      | 'raptor_pounce'
+      | 'cannon_ready'
+      | 'jet_cannon_hop';
+
+    interface MountPlacement {
+      type: MountType;
+      x: number;
+      y: number;
+      z: number;
+      rotY: number;
+      scale: number;
+      pose: MountTitlePose;
+    }
+
+    const mountPlacements: MountPlacement[] = [
+      {
+        type: 'shadow_panther',
+        x: -1.45,
+        y: 0,
+        z: 0.25,
+        rotY: 0.36,
+        scale: 1.05,
+        pose: 'prowl',
+      },
+      {
+        type: 'golden_lion',
+        x: 1.45,
+        y: 0,
+        z: 0.25,
+        rotY: -0.36,
+        scale: 1.06,
+        pose: 'regal_look',
+      },
+      {
+        type: 'frost_dragon',
+        x: 0,
+        y: 1.02,
+        z: -1.75,
+        rotY: 0,
+        scale: 1.06,
+        pose: 'hover_glide',
+      },
+      {
+        type: 'pink_digger',
+        x: -2.95,
+        y: 0,
+        z: -0.95,
+        rotY: 0.48,
+        scale: 1.04,
+        pose: 'drill_charge',
+      },
+      {
+        type: 'blue_raptor',
+        x: 2.95,
+        y: 0.28,
+        z: -0.95,
+        rotY: -0.45,
+        scale: 1.05,
+        pose: 'raptor_pounce',
+      },
+      {
+        type: 'green_turtle',
+        x: -3.55,
+        y: 0,
+        z: 1.75,
+        rotY: 0.42,
+        scale: 1.0,
+        pose: 'cannon_ready',
+      },
+      {
+        type: 'red_flyer',
+        x: 3.55,
+        y: 0.32,
+        z: 1.65,
+        rotY: -0.42,
+        scale: 1.0,
+        pose: 'jet_cannon_hop',
+      },
+    ];
+
+    const animatedMounts: Array<{
+      mesh: THREE.Group;
+      type: MountType;
+      baseY: number;
+      pose: MountTitlePose;
+      phase: number;
+      frontLeftLeg?: THREE.Object3D;
+      frontRightLeg?: THREE.Object3D;
+      backLeftLeg?: THREE.Object3D;
+      backRightLeg?: THREE.Object3D;
+      torso?: THREE.Object3D;
+      head?: THREE.Object3D;
+      shadowDisc: THREE.Mesh;
+    }> = [];
+
+    mountPlacements.forEach((mp, idx) => {
+      const mMesh = createMountMesh(mp.type);
+      mMesh.position.set(mp.x, mp.y, mp.z);
+      mMesh.rotation.y = mp.rotY;
+      mMesh.scale.setScalar(mp.scale);
+      enableCastShadow(mMesh);
+      mountsGroup.add(mMesh);
+
+      const isAirborne = mp.y > 0.1;
+      const shadowDisc = createShadowDisc(
+        mp.x,
+        mp.z,
+        mp.type === 'frost_dragon' ? 1.32 : mp.scale * 1.1,
+        isAirborne ? 0.45 : 0.85,
+        mp.type !== 'frost_dragon'
+      );
+
+      animatedMounts.push({
+        mesh: mMesh,
+        type: mp.type,
+        baseY: mp.y,
+        pose: mp.pose,
+        phase: idx * 0.85,
+        frontLeftLeg: mMesh.getObjectByName('frontLeftLeg') || undefined,
+        frontRightLeg: mMesh.getObjectByName('frontRightLeg') || undefined,
+        backLeftLeg: mMesh.getObjectByName('backLeftLeg') || undefined,
+        backRightLeg: mMesh.getObjectByName('backRightLeg') || undefined,
+        torso: mMesh.getObjectByName('torso') || undefined,
+        head: mMesh.getObjectByName('head') || undefined,
+        shadowDisc,
+      });
+    });
+
+    // 4. Authentic 3D Game Bombs with Sparkling Burning Fuses & Contact Shadows
+    const bombCoords: Array<{ x: number; z: number; scale: number; charId: CharacterId }> = [
+      { x: -0.95, z: 2.15, scale: 0.95, charId: 'vektor' },
+      { x: 0.95, z: 2.15, scale: 0.95, charId: 'bastion' },
+      { x: -2.2, z: -1.65, scale: 0.85, charId: 'fuse' },
+      { x: 2.2, z: -1.65, scale: 0.85, charId: 'sprout' },
     ];
     const bombEntries: Array<{ mesh: THREE.Group; spark: THREE.Object3D | null }> = [];
     bombCoords.forEach((b) => {
-      const bombMesh = createBombMesh();
+      const bombMesh = createBombMesh(getCharacterBombColor(b.charId), b.charId);
       bombMesh.position.set(b.x, 0, b.z);
       bombMesh.scale.set(b.scale, b.scale, b.scale);
+      bombMesh.matrixAutoUpdate = false;
+      bombMesh.updateMatrix();
+      enableCastShadow(bombMesh);
       scene.add(bombMesh);
+      createShadowDisc(b.x, b.z, b.scale * 0.82, 0.72, true);
       const spark = bombMesh.getObjectByName('spark') || null;
       bombEntries.push({ mesh: bombMesh, spark });
     });
 
-    // 5. Floating In-Game 3D Power-Up Items
-    const itemCoords: Array<{ type: 'bomb_up' | 'fire_up' | 'speed_up' | 'heart'; x: number; z: number }> = [
-      { type: 'fire_up', x: -3.5, z: 1.8 },
-      { type: 'bomb_up', x: 3.5, z: 1.8 },
-      { type: 'speed_up', x: 0, z: -1.2 },
-      { type: 'heart', x: -2.8, z: -1.8 },
-    ];
-    const itemMeshes: THREE.Group[] = [];
-    itemCoords.forEach((item) => {
-      const mesh = createPowerUpMesh(item.type);
-      mesh.position.set(item.x, 0.35, item.z);
-      mesh.scale.set(1.15, 1.15, 1.15);
-      scene.add(mesh);
-      itemMeshes.push(mesh);
-    });
+    // 5. Throttled & visibility-aware Animation Loop
+    const renderFrame = (dt: number, time: number) => {
+      stage.update(dt, time);
 
-    // 6. 60FPS Animation Loop with Living Idle & Smooth Camera Float
-    let animId: number;
-    const clock = new THREE.Clock();
-
-    const animate = () => {
-      const time = clock.getElapsedTime();
-
-      // Subtle living idle breathing for characters
-      animatedMeshes.forEach((item, idx) => {
-        const breath = Math.sin(time * item.speed + idx * 0.9) * 0.025;
+      // Living idle breathing for characters
+      for (let idx = 0; idx < animatedMeshes.length; idx++) {
+        const item = animatedMeshes[idx];
+        const breath = Math.sin(time * item.speed + idx * 0.9) * 0.024;
         if (item.charId === 'hopper') {
-          // Hopper bobs mid-air
-          item.mesh.position.y = item.baseY + Math.sin(time * 2.2) * 0.12;
+          const hopY = Math.sin(time * 2.2) * 0.12;
+          item.mesh.position.y = item.baseY + hopY;
+          item.shadowDisc.scale.setScalar(1.05 - hopY * 0.9);
         } else {
           item.mesh.position.y = item.baseY + breath;
         }
         if (item.head) {
           item.head.rotation.y = Math.sin(time * 0.8 + idx) * 0.06;
         }
-      });
+      }
 
-      // Floating items bob and rotate
-      itemMeshes.forEach((itemMesh, idx) => {
-        itemMesh.rotation.y = time * 0.9 + idx;
-        itemMesh.position.y = 0.35 + Math.sin(time * 2.5 + idx * 1.2) * 0.06;
-      });
+      // Signature mount poses + biomechanically distinct motion (Borealis legs slow & synced with wings)
+      for (let idx = 0; idx < animatedMounts.length; idx++) {
+        const m = animatedMounts[idx];
+        const t = time + m.phase;
+        if (m.pose === 'prowl') {
+          animateMountMesh(m.mesh, m.type, false, t);
+          m.mesh.position.y = m.baseY;
+          if (m.torso) m.torso.rotation.x = -0.14 + Math.sin(t * 2.2) * 0.02;
+          if (m.frontLeftLeg) m.frontLeftLeg.rotation.x = -0.42 + Math.sin(t * 2.0) * 0.05;
+          if (m.frontRightLeg) m.frontRightLeg.rotation.x = 0.24;
+          if (m.backLeftLeg) m.backLeftLeg.rotation.x = 0.28;
+          if (m.backRightLeg) m.backRightLeg.rotation.x = -0.32;
+        } else if (m.pose === 'regal_look') {
+          const motion = animateMountMesh(m.mesh, m.type, false, t, { attackActive: false });
+          m.mesh.position.y = m.baseY + motion.bounceY * 0.5;
+          if (m.frontLeftLeg) m.frontLeftLeg.rotation.x = -0.30;
+          if (m.frontRightLeg) m.frontRightLeg.rotation.x = 0.10;
+        } else if (m.pose === 'hover_glide') {
+          // Borealis majestic slow glide: calm wingbeat + slow leg sway synced to wings
+          const motion = animateMountMesh(m.mesh, m.type, true, t * 0.72, { attackActive: false });
+          const hoverOffset = motion.bounceY * 1.25 + Math.sin(t * 1.65) * 0.085;
+          m.mesh.position.y = m.baseY + hoverOffset;
+          m.shadowDisc.scale.setScalar(1.32 - hoverOffset * 0.65);
+        } else if (m.pose === 'drill_charge') {
+          const motion = animateMountMesh(m.mesh, m.type, true, t * 0.8, { attackActive: true });
+          m.mesh.position.y = m.baseY + motion.bounceY;
+        } else if (m.pose === 'raptor_pounce') {
+          animateMountMesh(m.mesh, m.type, true, t, {
+            jumpProgress: 0.44 + Math.sin(t * 2.2) * 0.12,
+          });
+          m.mesh.position.y = m.baseY + Math.sin(t * 2.4) * 0.09;
+        } else if (m.pose === 'cannon_ready') {
+          const motion = animateMountMesh(m.mesh, m.type, false, t, { attackActive: true });
+          m.mesh.position.y = m.baseY + motion.bounceY;
+          if (m.head) m.head.rotation.y = Math.sin(t * 1.5) * 0.12;
+        } else if (m.pose === 'jet_cannon_hop') {
+          animateMountMesh(m.mesh, m.type, false, t, { attackActive: true });
+          m.mesh.position.y = m.baseY + Math.sin(t * 2.8) * 0.11;
+          if (m.torso) m.torso.rotation.x = 0.14 + Math.cos(t * 2.8) * 0.05;
+          if (m.frontLeftLeg) m.frontLeftLeg.rotation.set(-0.34, 0, -0.15);
+          if (m.frontRightLeg) m.frontRightLeg.rotation.set(-0.34, 0, 0.15);
+          if (m.backLeftLeg) m.backLeftLeg.rotation.set(0.46, 0, -0.16);
+          if (m.backRightLeg) m.backRightLeg.rotation.set(0.46, 0, 0.16);
+        }
+      }
 
-      // Pulsing burning bomb fuses (using cached spark nodes)
-      bombEntries.forEach((entry, idx) => {
+      // Pulsing burning bomb fuses
+      for (let idx = 0; idx < bombEntries.length; idx++) {
+        const entry = bombEntries[idx];
         if (entry.spark) {
           const s = 0.8 + Math.sin(time * 25 + idx * 4) * 0.35;
           entry.spark.scale.set(s, s, s);
         }
-      });
+      }
 
-      // Gentle cinematic camera drift
-      const camDriftX = Math.sin(time * 0.22) * 0.55;
+      // Gentle cinematic camera drift around responsive base framing
+      const camDriftX = Math.sin(time * 0.22) * 0.62;
       const camDriftY = Math.cos(time * 0.28) * 0.18;
-      camera.position.x = camDriftX;
-      camera.position.y = 4.2 + camDriftY;
-      camera.lookAt(0, 1.1, 0);
+      camera.position.set(camDriftX, baseCamY + camDriftY, baseCamZ);
+      camera.lookAt(0, 1.28, -0.55);
 
-      renderer.render(scene, camera);
-      animId = requestAnimationFrame(animate);
+      if (!isRendererContextLost(renderer)) {
+        try {
+          renderer.render(scene, camera);
+        } catch {}
+      }
     };
-    animate();
 
     const handleResize = () => {
       if (!container) return;
-      const w = container.clientWidth || window.innerWidth || 1280;
-      const h = container.clientHeight || window.innerHeight || 720;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
+      const w = Math.max(1, container.clientWidth || window.innerWidth || 1280);
+      const h = Math.max(1, container.clientHeight || window.innerHeight || 720);
+      updateCameraFraming(w, h);
+      renderer.setPixelRatio(getUiViewerDpr(prefs, 1.25));
       renderer.setSize(w, h);
     };
+
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      setWebglLost(true);
+    };
+    const handleContextRestored = () => {
+      setWebglLost(false);
+      handleResize();
+    };
+
+    const domElement = renderer.domElement;
+    domElement.addEventListener('webglcontextlost', handleContextLost, false);
+    domElement.addEventListener('webglcontextrestored', handleContextRestored, false);
     window.addEventListener('resize', handleResize);
+    const resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(container);
+
+    // Pre-compile GPU programs ahead of first animated frame to eliminate hitching
+    if (!prefs.isSoftwareGl) {
+      try {
+        renderer.compile(scene, camera);
+      } catch {}
+    }
+
+    const renderLoop = startViewerRenderLoop({
+      element: container,
+      targetFps: resolveUiViewerTargetFps(60, prefs),
+      screenGroup: 'title',
+      pauseOnModal: true,
+      onFrame: renderFrame,
+    });
+
+    themeRefs.current = {
+      scene,
+      stage,
+      hemiLight,
+      dirLight,
+      rimLight,
+      warmAccentLight,
+      requestRender: () => renderLoop.requestRender(),
+    };
+
+    // Paint initial frame synchronously so Title Screen displays cleanly right away
+    renderFrame(0.016, 0);
 
     return () => {
-      cancelAnimationFrame(animId);
+      themeRefs.current = null;
+      renderLoop.stop();
+      resizeObserver.disconnect();
       window.removeEventListener('resize', handleResize);
+      domElement.removeEventListener('webglcontextlost', handleContextLost);
+      domElement.removeEventListener('webglcontextrestored', handleContextRestored);
+      stage.dispose();
+      shadowDiscGeo.dispose();
       disposeObjectSafely(scene);
-      hardPillarsMesh.dispose();
-      envMapTexture.dispose();
+      envRenderTarget?.dispose();
       renderer.dispose();
       try {
         renderer.forceContextLoss();
       } catch {}
-      if (container.contains(renderer.domElement)) {
-        container.removeChild(renderer.domElement);
+      if (container.contains(domElement)) {
+        container.removeChild(domElement);
       }
     };
   }, []);
 
-  return <div ref={containerRef} className={`absolute inset-0 w-full h-full ${className}`} />;
+  // Update 3D Sky-Citadel atmosphere dynamically on Light / Dark switch without context teardown
+  useEffect(() => {
+    const refs = themeRefs.current;
+    if (!refs) return;
+    refs.scene.background = new THREE.Color(isDark ? 0x0b152b : 0xdbeafe);
+    refs.scene.fog = new THREE.FogExp2(isDark ? 0x1e3a8a : 0xdbeafe, 0.013);
+    refs.stage.setTheme(isDark);
+    refs.hemiLight.color.setHex(isDark ? 0x60a5fa : 0xe0f2fe);
+    refs.hemiLight.groundColor.setHex(isDark ? 0x0f172a : 0x64748b);
+    refs.hemiLight.intensity = isDark ? 0.96 : 1.16;
+    refs.dirLight.color.setHex(isDark ? 0xe0f2fe : 0xfff8e7);
+    refs.dirLight.intensity = isDark ? 2.05 : 2.35;
+    refs.rimLight.color.setHex(isDark ? 0x38bdf8 : 0x60a5fa);
+    refs.rimLight.intensity = isDark ? 1.65 : 1.25;
+    refs.warmAccentLight.intensity = isDark ? 1.65 : 1.35;
+    refs.requestRender();
+  }, [isDark]);
+
+  return (
+    <div ref={containerRef} className={`absolute inset-0 w-full h-full ${className}`}>
+      {webglLost && (
+        <div
+          className="absolute inset-0"
+          style={{
+            background: isDark
+              ? 'radial-gradient(circle at 50% 40%, #1e3a8a 0%, #091224 70%)'
+              : 'radial-gradient(circle at 50% 40%, #7dd3fc 0%, #dbeafe 70%)',
+          }}
+        />
+      )}
+    </div>
+  );
 };

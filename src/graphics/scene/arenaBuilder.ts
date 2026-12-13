@@ -11,9 +11,11 @@ import {
   getOutlineMaterial,
 } from '../models';
 import { getArenaFloorMaps, getStadiumCurbMaps, getConveyorMaps } from '../textureGenerator';
+import { cloneTextureWithRepeat } from '../textures/textureCache';
 import { ArenaBackgroundController } from '../arenaBackgrounds';
 import { OccluderBox } from '../occlusionCuller';
 import { isArenaShadowTheme } from './lightingManager';
+import { mergeStaticGroupMeshes } from '../outlineUtils';
 
 export interface ActiveConveyorTexture {
   dir: string;
@@ -43,6 +45,7 @@ export function buildArenaMeshes(params: {
   softBlockIndexMap: Map<number, number>;
   softBlockKeys: number[];
   staticArenaOccluders: OccluderBox[];
+  shadowsEnabled?: boolean;
 }): BuiltArenaAssets {
   const {
     theme,
@@ -56,6 +59,7 @@ export function buildArenaMeshes(params: {
     softBlockIndexMap,
     softBlockKeys,
     staticArenaOccluders,
+    shadowsEnabled = true,
   } = params;
 
   const isMeadow = theme === 'meadow';
@@ -67,7 +71,7 @@ export function buildArenaMeshes(params: {
   const isToxic = theme === 'toxic_sewer';
   const isCandy = theme === 'candy_park';
   const isTestRoom = theme === 'test_room';
-  const isShadowTheme = isArenaShadowTheme(theme);
+  const isShadowTheme = shadowsEnabled && isArenaShadowTheme(theme);
 
   let hardPillarsMesh: THREE.InstancedMesh | null = null;
   let hardPillarsOutlineMesh: THREE.InstancedMesh | null = null;
@@ -81,31 +85,20 @@ export function buildArenaMeshes(params: {
     const floorRepX = isMeadow || isLava || isFactory || isDesert || isCyber || isCandy ? cols / 2 : cols;
     const floorRepY = isMeadow || isLava || isFactory || isDesert || isCyber || isCandy ? rows / 2 : rows;
 
-    floorMaps.map.wrapS = THREE.RepeatWrapping;
-    floorMaps.map.wrapT = THREE.RepeatWrapping;
-    floorMaps.map.repeat.set(floorRepX, floorRepY);
-
-    floorMaps.normalMap.wrapS = THREE.RepeatWrapping;
-    floorMaps.normalMap.wrapT = THREE.RepeatWrapping;
-    floorMaps.normalMap.repeat.set(floorRepX, floorRepY);
-
-    floorMaps.roughnessMap.wrapS = THREE.RepeatWrapping;
-    floorMaps.roughnessMap.wrapT = THREE.RepeatWrapping;
-    floorMaps.roughnessMap.repeat.set(floorRepX, floorRepY);
-
-    if (floorMaps.emissiveMap) {
-      floorMaps.emissiveMap.wrapS = THREE.RepeatWrapping;
-      floorMaps.emissiveMap.wrapT = THREE.RepeatWrapping;
-      floorMaps.emissiveMap.repeat.set(floorRepX, floorRepY);
-    }
+    const floorMap = cloneTextureWithRepeat(floorMaps.map, floorRepX, floorRepY);
+    const floorNormal = cloneTextureWithRepeat(floorMaps.normalMap, floorRepX, floorRepY);
+    const floorRoughness = cloneTextureWithRepeat(floorMaps.roughnessMap, floorRepX, floorRepY);
+    const floorEmissive = floorMaps.emissiveMap
+      ? cloneTextureWithRepeat(floorMaps.emissiveMap, floorRepX, floorRepY)
+      : null;
 
     const floorNormalStrength =
       isMeadow ? 0.42 : theme === 'candy_park' ? 0.42 : isLava || isFactory || isCyber || isToxic ? 0.72 : isDesert || isIce ? 0.68 : isGraveyard ? 0.62 : 0.58;
     const groundMat = new THREE.MeshStandardMaterial({
-      map: floorMaps.map,
-      normalMap: floorMaps.normalMap,
+      map: floorMap,
+      normalMap: floorNormal,
       normalScale: new THREE.Vector2(floorNormalStrength, floorNormalStrength),
-      roughnessMap: floorMaps.roughnessMap,
+      roughnessMap: floorRoughness,
       roughness:
         isIce
           ? 0.28
@@ -130,10 +123,12 @@ export function buildArenaMeshes(params: {
           : 0.62,
       metalness: isToxic ? 0.54 : isFactory ? 0.50 : isCyber ? 0.46 : theme === 'space_station' ? 0.28 : isLava ? 0.36 : isIce ? 0.08 : isDesert ? 0.08 : isTestRoom ? 0.03 : 0.06,
       envMapIntensity: isMeadow ? 0.18 : isTestRoom ? 0.28 : isCandy ? 0.42 : isLava ? 0.44 : isFactory ? 0.48 : isToxic ? 0.52 : isCyber ? 0.56 : isIce ? 0.48 : isDesert ? 0.32 : isGraveyard ? 0.28 : 1.0,
-      emissiveMap: floorMaps.emissiveMap || null,
+      emissiveMap: floorEmissive,
       emissive: isLava ? 0xff5a0a : isIce ? 0xeaf4ff : isToxic ? 0x22c55e : isTestRoom ? 0xffffff : 0x000000,
       emissiveIntensity: isLava ? 0.78 : isToxic ? 0.72 : isIce ? 0.22 : isTestRoom ? 0.14 : 0,
     });
+    arenaDisposables.push(floorMap, floorNormal, floorRoughness);
+    if (floorEmissive) arenaDisposables.push(floorEmissive);
     arenaDisposables.push(groundGeom, groundMat);
 
     const groundPlane = new THREE.Mesh(groundGeom, groundMat);
@@ -209,8 +204,8 @@ export function buildArenaMeshes(params: {
       arenaDisposables.push(flakeTex, flakeGeom, flakeMat);
     }
 
-    // Conveyor overlays if factory theme: batched by direction into <= 4 InstancedMeshes (cut 40+ draw calls -> <= 4)
-    if (theme === 'factory') {
+    // Conveyor overlays: batched by direction into <= 4 InstancedMeshes across any arena with conveyor tiles
+    {
       const convGroups: Record<string, Array<{ x: number; y: number }>> = {
         up: [],
         down: [],
@@ -250,7 +245,7 @@ export function buildArenaMeshes(params: {
           convInstanced.renderOrder = 2;
 
           for (let i = 0; i < list.length; i++) {
-            convDummy.position.set(list[i].x, 0.015, list[i].y);
+            convDummy.position.set(list[i].x, 0.008, list[i].y);
             convDummy.rotation.set(-Math.PI / 2, 0, 0);
             convDummy.scale.set(1, 1, 1);
             convDummy.updateMatrix();
@@ -309,6 +304,8 @@ export function buildArenaMeshes(params: {
       uv.needsUpdate = true;
     };
 
+    const perimeterGroup = new THREE.Group();
+
     const stadiumCurbGeomH = new THREE.BoxGeometry(cols + 2, 0.7, 0.6);
     tileCurbUVs(stadiumCurbGeomH, (cols + 2) / 4, false);
     arenaDisposables.push(stadiumCurbGeomH);
@@ -320,7 +317,7 @@ export function buildArenaMeshes(params: {
     stadiumNorth.renderOrder = 1;
     stadiumNorth.matrixAutoUpdate = false;
     stadiumNorth.updateMatrix();
-    arenaGroup.add(stadiumNorth);
+    perimeterGroup.add(stadiumNorth);
 
     const stadiumSouth = new THREE.Mesh(stadiumCurbGeomH, stadiumBorderMat);
     stadiumSouth.position.set((cols - 1) / 2, 0.35, rows);
@@ -329,7 +326,7 @@ export function buildArenaMeshes(params: {
     stadiumSouth.renderOrder = 1;
     stadiumSouth.matrixAutoUpdate = false;
     stadiumSouth.updateMatrix();
-    arenaGroup.add(stadiumSouth);
+    perimeterGroup.add(stadiumSouth);
 
     const stadiumCurbGeomV = new THREE.BoxGeometry(0.6, 0.7, rows + 2);
     tileCurbUVs(stadiumCurbGeomV, (rows + 2) / 4, true);
@@ -342,7 +339,7 @@ export function buildArenaMeshes(params: {
     stadiumWest.renderOrder = 1;
     stadiumWest.matrixAutoUpdate = false;
     stadiumWest.updateMatrix();
-    arenaGroup.add(stadiumWest);
+    perimeterGroup.add(stadiumWest);
 
     const stadiumEast = new THREE.Mesh(stadiumCurbGeomV, stadiumBorderMat);
     stadiumEast.position.set(cols, 0.35, (rows - 1) / 2);
@@ -351,7 +348,7 @@ export function buildArenaMeshes(params: {
     stadiumEast.renderOrder = 1;
     stadiumEast.matrixAutoUpdate = false;
     stadiumEast.updateMatrix();
-    arenaGroup.add(stadiumEast);
+    perimeterGroup.add(stadiumEast);
 
     // 4 Corner Stadium Light Pylons with glowing neon beacon tops (+ sculpted molten cauldrons for Lava)
     const beaconColors: Record<string, number> = {
@@ -566,7 +563,7 @@ export function buildArenaMeshes(params: {
         ic.position.set(icicleXs[i], 0.24 - 0.12 * s, rows + 0.34);
         ic.matrixAutoUpdate = false;
         ic.updateMatrix();
-        arenaGroup.add(ic);
+        perimeterGroup.add(ic);
       }
     }
 
@@ -702,18 +699,18 @@ export function buildArenaMeshes(params: {
       } else if (isLava) {
         const lPlinth = new THREE.Mesh(lavaPlinthGeom!, lavaStoneMat!);
         lPlinth.position.y = 0.17;
-        lPlinth.castShadow = true;
-        lPlinth.receiveShadow = true;
+        lPlinth.castShadow = isShadowTheme;
+        lPlinth.receiveShadow = isShadowTheme;
 
         const lCol = new THREE.Mesh(lavaColumnGeom!, lavaStoneMat!);
         lCol.position.y = 0.78;
-        lCol.castShadow = true;
-        lCol.receiveShadow = true;
+        lCol.castShadow = isShadowTheme;
+        lCol.receiveShadow = isShadowTheme;
 
         const lBasin = new THREE.Mesh(lavaBasinGeom!, lavaBronzeMat!);
         lBasin.position.y = 1.38;
-        lBasin.castShadow = true;
-        lBasin.receiveShadow = true;
+        lBasin.castShadow = isShadowTheme;
+        lBasin.receiveShadow = isShadowTheme;
 
         const lRim = new THREE.Mesh(lavaRimGeom!, lavaBronzeMat!);
         lRim.position.y = 1.58;
@@ -726,13 +723,13 @@ export function buildArenaMeshes(params: {
       } else if (isFactory) {
         const fPlinth = new THREE.Mesh(factoryCornerPlinthGeom!, factoryCapArmorMat!);
         fPlinth.position.y = 0.36;
-        fPlinth.castShadow = true;
-        fPlinth.receiveShadow = true;
+        fPlinth.castShadow = isShadowTheme;
+        fPlinth.receiveShadow = isShadowTheme;
 
         const fTrim = new THREE.Mesh(factoryCornerTrimGeom!, factoryCapTrimMat!);
         fTrim.position.y = 0.74;
-        fTrim.castShadow = true;
-        fTrim.receiveShadow = true;
+        fTrim.castShadow = isShadowTheme;
+        fTrim.receiveShadow = isShadowTheme;
 
         const fLed = new THREE.Mesh(factoryCornerLedGeom!, factoryCornerLedMat!);
         fLed.position.y = 0.79;
@@ -741,13 +738,13 @@ export function buildArenaMeshes(params: {
       } else if (isDesert) {
         const dPlinth = new THREE.Mesh(desertPlinthGeom!, desertStoneMat!);
         dPlinth.position.y = 0.36;
-        dPlinth.castShadow = true;
-        dPlinth.receiveShadow = true;
+        dPlinth.castShadow = isShadowTheme;
+        dPlinth.receiveShadow = isShadowTheme;
 
         const dBasin = new THREE.Mesh(desertBasinGeom!, desertBronzeMat!);
         dBasin.position.y = 0.76;
-        dBasin.castShadow = true;
-        dBasin.receiveShadow = true;
+        dBasin.castShadow = isShadowTheme;
+        dBasin.receiveShadow = isShadowTheme;
 
         const dFlame = new THREE.Mesh(desertFlameGeom!, desertFlameMat!);
         dFlame.position.y = 0.98;
@@ -756,13 +753,13 @@ export function buildArenaMeshes(params: {
       } else if (isIce) {
         const iPlinth = new THREE.Mesh(icePlinthGeom!, iceStoneMat!);
         iPlinth.position.y = 0.43;
-        iPlinth.castShadow = true;
-        iPlinth.receiveShadow = true;
+        iPlinth.castShadow = isShadowTheme;
+        iPlinth.receiveShadow = isShadowTheme;
 
         const iCap = new THREE.Mesh(iceCapGeom!, iceStoneMat!);
         iCap.position.y = 0.92;
-        iCap.castShadow = true;
-        iCap.receiveShadow = true;
+        iCap.castShadow = isShadowTheme;
+        iCap.receiveShadow = isShadowTheme;
 
         pylon.add(iPlinth, iCap);
 
@@ -783,7 +780,7 @@ export function buildArenaMeshes(params: {
           // Warm fire braziers on NW/NE rear corners
           const basin = new THREE.Mesh(iceBasinGeom!, iceIronMat!);
           basin.position.y = 1.12;
-          basin.castShadow = true;
+          basin.castShadow = isShadowTheme;
           pylon.add(basin);
 
           const flameMain = new THREE.Mesh(iceFlameGeom!, iceBrazierFlameMat!);
@@ -799,13 +796,13 @@ export function buildArenaMeshes(params: {
       } else if (isGraveyard) {
         const gPlinth = new THREE.Mesh(gyPlinthGeom!, gyStoneMat!);
         gPlinth.position.y = 0.39;
-        gPlinth.castShadow = true;
-        gPlinth.receiveShadow = true;
+        gPlinth.castShadow = isShadowTheme;
+        gPlinth.receiveShadow = isShadowTheme;
 
         const gCap = new THREE.Mesh(gyCapGeom!, gyStoneMat!);
         gCap.position.y = 0.85;
-        gCap.castShadow = true;
-        gCap.receiveShadow = true;
+        gCap.castShadow = isShadowTheme;
+        gCap.receiveShadow = isShadowTheme;
 
         const gBase = new THREE.Mesh(gyLanternBaseGeom!, gyIronMat!);
         gBase.position.y = 0.96;
@@ -815,7 +812,7 @@ export function buildArenaMeshes(params: {
 
         const gRoof = new THREE.Mesh(gyLanternRoofGeom!, gyIronMat!);
         gRoof.position.y = 1.50;
-        gRoof.castShadow = true;
+        gRoof.castShadow = isShadowTheme;
 
         pylon.add(gPlinth, gCap, gBase, gGlass, gRoof);
         for (const [rx, rz] of [
@@ -831,47 +828,47 @@ export function buildArenaMeshes(params: {
       } else if (isToxic) {
         const tPlinth = new THREE.Mesh(toxicPlinthGeom!, toxicCornerSteelMat!);
         tPlinth.position.y = 0.38;
-        tPlinth.castShadow = true;
-        tPlinth.receiveShadow = true;
+        tPlinth.castShadow = isShadowTheme;
+        tPlinth.receiveShadow = isShadowTheme;
 
         const tCollar = new THREE.Mesh(toxicCollarGeom!, toxicCornerTrimMat!);
         tCollar.position.y = 0.80;
-        tCollar.castShadow = true;
+        tCollar.castShadow = isShadowTheme;
 
         const tBeacon = new THREE.Mesh(toxicBeaconGlassGeom!, toxicCornerGlowMat!);
         tBeacon.position.y = 1.07;
 
         const tCap = new THREE.Mesh(toxicBeaconCapGeom!, toxicCornerTrimMat!);
         tCap.position.y = 1.34;
-        tCap.castShadow = true;
+        tCap.castShadow = isShadowTheme;
 
         pylon.add(tPlinth, tCollar, tBeacon, tCap);
       } else if (isCandy) {
         const cBase = new THREE.Mesh(candyBaseGeom!, candyDarkCocoaMat!);
         cBase.position.y = 0.14;
-        cBase.castShadow = true;
-        cBase.receiveShadow = true;
+        cBase.castShadow = isShadowTheme;
+        cBase.receiveShadow = isShadowTheme;
 
         const cStripe = new THREE.Mesh(candyStripeGeom!, candyPinkStripeMat!);
         cStripe.position.y = 0.39;
-        cStripe.castShadow = true;
-        cStripe.receiveShadow = true;
+        cStripe.castShadow = isShadowTheme;
+        cStripe.receiveShadow = isShadowTheme;
 
         const cCollar = new THREE.Mesh(candyCollarGeom!, candyDarkCocoaMat!);
         cCollar.position.y = 0.60;
-        cCollar.castShadow = true;
-        cCollar.receiveShadow = true;
+        cCollar.castShadow = isShadowTheme;
+        cCollar.receiveShadow = isShadowTheme;
 
         const cCap = new THREE.Mesh(candyCapGeom!, candyDarkCocoaMat!);
         cCap.position.y = 0.75;
-        cCap.castShadow = true;
+        cCap.castShadow = isShadowTheme;
 
         const cLantern = new THREE.Mesh(candyLanternGeom!, candyLanternGlowMat!);
         cLantern.position.y = 0.98;
 
         const cTop = new THREE.Mesh(candyTopFrameGeom!, candyDarkCocoaMat!);
         cTop.position.y = 1.19;
-        cTop.castShadow = true;
+        cTop.castShadow = isShadowTheme;
 
         pylon.add(cBase, cStripe, cCollar, cCap, cLantern, cTop);
       } else {
@@ -896,8 +893,15 @@ export function buildArenaMeshes(params: {
         obj.matrixAutoUpdate = false;
         obj.updateMatrix();
       });
-      arenaGroup.add(pylon);
+      perimeterGroup.add(pylon);
     }
+
+    const mergedPerimeterGeoms: THREE.BufferGeometry[] = [];
+    mergeStaticGroupMeshes(perimeterGroup, undefined, mergedPerimeterGeoms);
+    if (mergedPerimeterGeoms.length > 0) {
+      arenaDisposables.push(...mergedPerimeterGeoms);
+    }
+    arenaGroup.add(perimeterGroup);
 
     // 3. High-Speed InstancedMesh for All Hard Pillars and Soft Blocks
     // Reduces draw calls from 2,500 down to 2, ensuring solid 60FPS!
@@ -921,44 +925,50 @@ export function buildArenaMeshes(params: {
     const pillarOutlineGeom = getHighDefPillarOutlineGeometry();
     const outlineMat = getOutlineMaterial(0x05050b);
 
-    if (!isIce && !isGraveyard && !isCandy) {
-      hardPillarsOutlineMesh = new THREE.InstancedMesh(pillarOutlineGeom, outlineMat, hardBlockPositions.length);
-      hardPillarsOutlineMesh.castShadow = false;
-      hardPillarsOutlineMesh.receiveShadow = false;
-      hardPillarsOutlineMesh.renderOrder = 3; // Outlines LAST: ~85%+ rejected by Early-Z against solid pillars & floor
-    } else {
-      hardPillarsOutlineMesh = null;
-    }
-
-    hardPillarsMesh = new THREE.InstancedMesh(pillarGeom, pillarMats.mat, hardBlockPositions.length);
-    hardPillarsMesh.castShadow = isShadowTheme;
-    hardPillarsMesh.receiveShadow = isShadowTheme;
-    hardPillarsMesh.renderOrder = 1; // Solid opaque occluders FIRST to populate Z-buffer
-
     const dummy = new THREE.Object3D();
-    for (let i = 0; i < hardBlockPositions.length; i++) {
-      const p = hardBlockPositions[i];
-      dummy.position.set(p.x, 0.47, p.y);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      hardPillarsMesh.setMatrixAt(i, dummy.matrix);
-      hardPillarsOutlineMesh?.setMatrixAt(i, dummy.matrix);
-    }
-    hardPillarsMesh.instanceMatrix.needsUpdate = true;
-    hardPillarsMesh.matrixAutoUpdate = false;
-    hardPillarsMesh.updateMatrix();
-    hardPillarsMesh.computeBoundingSphere();
 
-    if (hardPillarsOutlineMesh) {
-      hardPillarsOutlineMesh.instanceMatrix.needsUpdate = true;
-      hardPillarsOutlineMesh.matrixAutoUpdate = false;
-      hardPillarsOutlineMesh.updateMatrix();
-      hardPillarsOutlineMesh.computeBoundingSphere();
-    }
+    if (hardBlockPositions.length > 0) {
+      if (!isIce && !isGraveyard && !isCandy) {
+        hardPillarsOutlineMesh = new THREE.InstancedMesh(pillarOutlineGeom, outlineMat, hardBlockPositions.length);
+        hardPillarsOutlineMesh.castShadow = false;
+        hardPillarsOutlineMesh.receiveShadow = false;
+        hardPillarsOutlineMesh.renderOrder = 3; // Outlines LAST: ~85%+ rejected by Early-Z against solid pillars & floor
+      } else {
+        hardPillarsOutlineMesh = null;
+      }
 
-    arenaGroup.add(hardPillarsMesh);
-    if (hardPillarsOutlineMesh) {
-      arenaGroup.add(hardPillarsOutlineMesh);
+      hardPillarsMesh = new THREE.InstancedMesh(pillarGeom, pillarMats.mat, hardBlockPositions.length);
+      hardPillarsMesh.castShadow = isShadowTheme;
+      hardPillarsMesh.receiveShadow = isShadowTheme;
+      hardPillarsMesh.renderOrder = 1; // Solid opaque occluders FIRST to populate Z-buffer
+
+      for (let i = 0; i < hardBlockPositions.length; i++) {
+        const p = hardBlockPositions[i];
+        dummy.position.set(p.x, 0.47, p.y);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        hardPillarsMesh.setMatrixAt(i, dummy.matrix);
+        hardPillarsOutlineMesh?.setMatrixAt(i, dummy.matrix);
+      }
+      hardPillarsMesh.instanceMatrix.needsUpdate = true;
+      hardPillarsMesh.matrixAutoUpdate = false;
+      hardPillarsMesh.updateMatrix();
+      hardPillarsMesh.computeBoundingSphere();
+
+      if (hardPillarsOutlineMesh) {
+        hardPillarsOutlineMesh.instanceMatrix.needsUpdate = true;
+        hardPillarsOutlineMesh.matrixAutoUpdate = false;
+        hardPillarsOutlineMesh.updateMatrix();
+        hardPillarsOutlineMesh.computeBoundingSphere();
+      }
+
+      arenaGroup.add(hardPillarsMesh);
+      if (hardPillarsOutlineMesh) {
+        arenaGroup.add(hardPillarsOutlineMesh);
+      }
+    } else {
+      hardPillarsMesh = null;
+      hardPillarsOutlineMesh = null;
     }
 
     // 1 single InstancedMesh with 3D ribbed/reinforced container geometry for all destructible soft brick blocks
@@ -966,46 +976,51 @@ export function buildArenaMeshes(params: {
     const softGeom = getHighDefSoftBlockGeometry(true);
     const softOutlineGeom = getHighDefSoftBlockOutlineGeometry(true);
 
-    if (!isIce && !isGraveyard && !isCandy) {
-      softBlocksOutlineMesh = new THREE.InstancedMesh(softOutlineGeom, outlineMat, softBlockPositions.length);
-      softBlocksOutlineMesh.castShadow = false;
-      softBlocksOutlineMesh.receiveShadow = false;
-      softBlocksOutlineMesh.renderOrder = 3; // Outlines LAST for maximum Early-Z rejection
+    if (softBlockPositions.length > 0) {
+      if (!isIce && !isGraveyard && !isCandy) {
+        softBlocksOutlineMesh = new THREE.InstancedMesh(softOutlineGeom, outlineMat, softBlockPositions.length);
+        softBlocksOutlineMesh.castShadow = false;
+        softBlocksOutlineMesh.receiveShadow = false;
+        softBlocksOutlineMesh.renderOrder = 3; // Outlines LAST for maximum Early-Z rejection
+      } else {
+        softBlocksOutlineMesh = null;
+      }
+
+      softBlocksMesh = new THREE.InstancedMesh(softGeom, softMat, softBlockPositions.length);
+      softBlocksMesh.castShadow = isShadowTheme;
+      softBlocksMesh.receiveShadow = isShadowTheme;
+      softBlocksMesh.renderOrder = 1; // Solid blocks write Z before ground & outlines
+
+      for (let i = 0; i < softBlockPositions.length; i++) {
+        const p = softBlockPositions[i];
+        const key = p.y * 64 + p.x;
+        dummy.position.set(p.x, 0.48, p.y);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        softBlocksMesh.setMatrixAt(i, dummy.matrix);
+        softBlocksOutlineMesh?.setMatrixAt(i, dummy.matrix);
+        softBlockIndexMap.set(key, i);
+        softBlockKeys.push(key);
+      }
+      softBlocksMesh.instanceMatrix.needsUpdate = true;
+      softBlocksMesh.matrixAutoUpdate = false;
+      softBlocksMesh.updateMatrix();
+      softBlocksMesh.computeBoundingSphere();
+
+      if (softBlocksOutlineMesh) {
+        softBlocksOutlineMesh.instanceMatrix.needsUpdate = true;
+        softBlocksOutlineMesh.matrixAutoUpdate = false;
+        softBlocksOutlineMesh.updateMatrix();
+        softBlocksOutlineMesh.computeBoundingSphere();
+      }
+
+      arenaGroup.add(softBlocksMesh);
+      if (softBlocksOutlineMesh) {
+        arenaGroup.add(softBlocksOutlineMesh);
+      }
     } else {
+      softBlocksMesh = null;
       softBlocksOutlineMesh = null;
-    }
-
-    softBlocksMesh = new THREE.InstancedMesh(softGeom, softMat, softBlockPositions.length);
-    softBlocksMesh.castShadow = isShadowTheme;
-    softBlocksMesh.receiveShadow = isShadowTheme;
-    softBlocksMesh.renderOrder = 1; // Solid blocks write Z before ground & outlines
-
-    for (let i = 0; i < softBlockPositions.length; i++) {
-      const p = softBlockPositions[i];
-      const key = p.y * 64 + p.x;
-      dummy.position.set(p.x, 0.48, p.y);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      softBlocksMesh.setMatrixAt(i, dummy.matrix);
-      softBlocksOutlineMesh?.setMatrixAt(i, dummy.matrix);
-      softBlockIndexMap.set(key, i);
-      softBlockKeys.push(key);
-    }
-    softBlocksMesh.instanceMatrix.needsUpdate = true;
-    softBlocksMesh.matrixAutoUpdate = false;
-    softBlocksMesh.updateMatrix();
-    softBlocksMesh.computeBoundingSphere();
-
-    if (softBlocksOutlineMesh) {
-      softBlocksOutlineMesh.instanceMatrix.needsUpdate = true;
-      softBlocksOutlineMesh.matrixAutoUpdate = false;
-      softBlocksOutlineMesh.updateMatrix();
-      softBlocksOutlineMesh.computeBoundingSphere();
-    }
-
-    arenaGroup.add(softBlocksMesh);
-    if (softBlocksOutlineMesh) {
-      arenaGroup.add(softBlocksOutlineMesh);
     }
 
     // Register static opaque software occlusion boxes (arena slab, perimeter curbs, hard pillars, theme skyscrapers)
@@ -1070,6 +1085,5 @@ export function updateConveyorBeltScroll(
       c.map.offset.x = (c.map.offset.x - beltStep) % 1;
     }
     c.normalMap.offset.copy(c.map.offset);
-    c.roughnessMap.offset.copy(c.map.offset);
   }
 }

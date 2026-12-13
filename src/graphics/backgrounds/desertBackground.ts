@@ -1,6 +1,14 @@
 import * as THREE from 'three';
+import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mergeStaticGroupMeshes } from '../outlineUtils';
-import type { ArenaBackgroundController } from './types';
+import {
+  createStylizedMaterial,
+  consolidateSolidMaterialsForBatching,
+  bakeFakeLightsIntoGroup,
+  cleanupMergedVertexClones,
+  type FakeColoredLight,
+} from '../stylizedLighting';
+import type { ArenaBackgroundController, BackgroundBuildOptions } from './types';
 import { makeRng, createTexture, createNormalMapTexture } from './backgroundTextureUtils';
 
 export function createRuinsBackground(
@@ -8,8 +16,10 @@ export function createRuinsBackground(
   cols: number,
   rows: number,
   centerX: number,
-  centerZ: number
+  centerZ: number,
+  options?: BackgroundBuildOptions
 ): ArenaBackgroundController {
+  const shadowsEnabled = options?.shadowsEnabled ?? true;
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
   const ruinsExclude = new Set<THREE.Object3D>();
@@ -496,13 +506,12 @@ export function createRuinsBackground(
   }
   sandGeom.computeVertexNormals();
 
-  const sandMat = new THREE.MeshStandardMaterial({
+  const sandMat = createStylizedMaterial('matte', {
     map: sandTex,
     normalMap: sandNorm,
     normalScale: new THREE.Vector2(0.40, 0.40),
     roughness: 0.86,
     metalness: 0.03,
-    envMapIntensity: 0.22,
   });
   materials.push(sandMat);
 
@@ -567,139 +576,124 @@ export function createRuinsBackground(
   // ============================================================================
   // 3. STYLIZED PBR ARCHAEOLOGICAL MATERIALS
   // ============================================================================
-  const courtyardMat = new THREE.MeshStandardMaterial({
+  const courtyardMat = createStylizedMaterial('matte', {
     map: courtyardPavingTex,
     normalMap: courtyardPavingNorm,
     normalScale: new THREE.Vector2(0.62, 0.62),
     color: 0xf6e6c8,
     roughness: 0.72,
     metalness: 0.05,
-    envMapIntensity: 0.26,
   });
   materials.push(courtyardMat);
 
-  const sandstoneMat = new THREE.MeshStandardMaterial({
+  const sandstoneMat = createStylizedMaterial('matte', {
     map: sandstoneBlockTex,
     normalMap: sandstoneNorm,
     normalScale: new THREE.Vector2(0.70, 0.70),
     color: 0xf4e3c3,
     roughness: 0.68,
     metalness: 0.06,
-    envMapIntensity: 0.28,
   });
   materials.push(sandstoneMat);
 
-  const weatheredSandstoneMat = new THREE.MeshStandardMaterial({
+  const weatheredSandstoneMat = createStylizedMaterial('matte', {
     map: sandstoneBlockTex,
     normalMap: sandstoneNorm,
     normalScale: new THREE.Vector2(0.72, 0.72),
     color: 0xd9b37c,
     roughness: 0.76,
     metalness: 0.05,
-    envMapIntensity: 0.24,
   });
   materials.push(weatheredSandstoneMat);
 
-  const creamStoneMat = new THREE.MeshStandardMaterial({
+  const creamStoneMat = createStylizedMaterial('matte', {
     color: 0xebd9b8,
     roughness: 0.62,
     metalness: 0.06,
-    envMapIntensity: 0.30,
   });
   materials.push(creamStoneMat);
 
-  const hieroglyphMat = new THREE.MeshStandardMaterial({
+  const hieroglyphMat = createStylizedMaterial('matte', {
     map: hieroglyphTex,
     normalMap: hieroglyphNorm,
     normalScale: new THREE.Vector2(0.78, 0.78),
     roughness: 0.70,
     metalness: 0.05,
-    envMapIntensity: 0.28,
   });
   materials.push(hieroglyphMat);
 
-  const columnBandMat = new THREE.MeshStandardMaterial({
+  const columnBandMat = createStylizedMaterial('painted_armor', {
     map: colBandTex,
     roughness: 0.40,
     metalness: 0.26,
-    envMapIntensity: 0.40,
   });
   materials.push(columnBandMat);
 
-  const nemesMat = new THREE.MeshStandardMaterial({
+  const nemesMat = createStylizedMaterial('painted_armor', {
     map: nemesStripeTex,
     roughness: 0.36,
     metalness: 0.32,
-    envMapIntensity: 0.42,
   });
   materials.push(nemesMat);
 
-  const pharaohSkinMat = new THREE.MeshStandardMaterial({
+  const pharaohSkinMat = createStylizedMaterial('matte', {
     color: 0xe6b56c,
     roughness: 0.48,
     metalness: 0.14,
-    envMapIntensity: 0.34,
   });
   materials.push(pharaohSkinMat);
 
-  const polishedGoldMat = new THREE.MeshStandardMaterial({
+  const polishedGoldMat = createStylizedMaterial('chrome_gold', {
     color: 0xf5b82e,
     metalness: 0.85,
     roughness: 0.22,
-    envMapIntensity: 0.58,
   });
   materials.push(polishedGoldMat);
 
-  const lapisLazuliMat = new THREE.MeshStandardMaterial({
+  const lapisLazuliMat = createStylizedMaterial('painted_armor', {
     color: 0x1d4ed8,
     roughness: 0.36,
     metalness: 0.22,
-    envMapIntensity: 0.36,
   });
   materials.push(lapisLazuliMat);
 
-  const ceramicTealMat = new THREE.MeshStandardMaterial({
+  const ceramicTealMat = createStylizedMaterial('gloss_candy', {
     color: 0x0284c7,
     roughness: 0.28,
     metalness: 0.22,
-    envMapIntensity: 0.42,
   });
   materials.push(ceramicTealMat);
 
-  const obsidianGuardianMat = new THREE.MeshStandardMaterial({
+  const obsidianGuardianMat = createStylizedMaterial('painted_armor', {
     color: 0x1b1e24,
     roughness: 0.30,
     metalness: 0.28,
-    envMapIntensity: 0.50,
   });
   materials.push(obsidianGuardianMat);
 
-  const terracottaMat = new THREE.MeshStandardMaterial({
+  const terracottaMat = createStylizedMaterial('matte', {
     map: amphoraTex,
     roughness: 0.66,
     metalness: 0.08,
-    envMapIntensity: 0.26,
   });
   materials.push(terracottaMat);
 
-  const bronzeMat = new THREE.MeshStandardMaterial({
+  const bronzeMat = createStylizedMaterial('chrome_gold', {
     color: 0x9c5a25,
     metalness: 0.78,
     roughness: 0.34,
-    envMapIntensity: 0.45,
   });
   materials.push(bronzeMat);
 
-  const bannerMat = new THREE.MeshStandardMaterial({
+  const bannerMat = createStylizedMaterial('matte', {
     map: bannerClothTex,
     roughness: 0.60,
     metalness: 0.10,
     side: THREE.DoubleSide,
-    envMapIntensity: 0.30,
   });
   materials.push(bannerMat);
 
-  const sanctuaryGlowMat = new THREE.MeshStandardMaterial({
+  const sanctuaryGlowMat = createStylizedMaterial('gloss_candy', {
     color: 0xffe484,
     emissive: 0xff8c1a,
     emissiveIntensity: 2.45,
@@ -712,40 +706,35 @@ export function createRuinsBackground(
   const fireOuterMat = new THREE.MeshBasicMaterial({ color: 0xff7b14 });
   materials.push(emberMat, fireCoreMat, fireOuterMat);
 
-  const palmTrunkMat = new THREE.MeshStandardMaterial({
+  const palmTrunkMat = createStylizedMaterial('matte', {
     map: barkPalmTex,
     roughness: 0.84,
-    envMapIntensity: 0.22,
   });
-  const palmLeafMat = new THREE.MeshStandardMaterial({
+  const palmLeafMat = createStylizedMaterial('foliage', {
     color: 0x269a38,
     roughness: 0.52,
     side: THREE.DoubleSide,
-    envMapIntensity: 0.28,
   });
-  const palmLeafLightMat = new THREE.MeshStandardMaterial({
+  const palmLeafLightMat = createStylizedMaterial('foliage', {
     color: 0x4cc43f,
     roughness: 0.48,
     side: THREE.DoubleSide,
-    envMapIntensity: 0.28,
   });
-  const agaveMat = new THREE.MeshStandardMaterial({
+  const agaveMat = createStylizedMaterial('foliage', {
     color: 0x359642,
     roughness: 0.56,
-    envMapIntensity: 0.26,
   });
-  const vineLeafMat = new THREE.MeshStandardMaterial({
+  const vineLeafMat = createStylizedMaterial('foliage', {
     color: 0x3c8f2b,
     roughness: 0.58,
-    envMapIntensity: 0.26,
   });
-  const reedTipMat = new THREE.MeshStandardMaterial({
+  const reedTipMat = createStylizedMaterial('matte', {
     color: 0x925224,
     roughness: 0.78,
   });
   materials.push(palmTrunkMat, palmLeafMat, palmLeafLightMat, agaveMat, vineLeafMat, reedTipMat);
 
-  const turquoiseWaterMat = new THREE.MeshStandardMaterial({
+  const turquoiseWaterMat = createStylizedMaterial('crystal', {
     color: 0x1cd4e8,
     emissive: 0x0891b2,
     emissiveIntensity: 0.42,
@@ -754,7 +743,7 @@ export function createRuinsBackground(
     transparent: true,
     opacity: 0.92,
   });
-  const waterFoamMat = new THREE.MeshStandardMaterial({
+  const waterFoamMat = createStylizedMaterial('crystal', {
     color: 0xe0fbff,
     emissive: 0x67e8f9,
     emissiveIntensity: 0.65,
@@ -762,7 +751,7 @@ export function createRuinsBackground(
     transparent: true,
     opacity: 0.82,
   });
-  const lotusPetalMat = new THREE.MeshStandardMaterial({
+  const lotusPetalMat = createStylizedMaterial('foliage', {
     color: 0xf472b6,
     roughness: 0.42,
     emissive: 0x9d174d,
@@ -770,12 +759,11 @@ export function createRuinsBackground(
   });
   materials.push(turquoiseWaterMat, waterFoamMat, lotusPetalMat);
 
-  const pyramidMat = new THREE.MeshStandardMaterial({
+  const pyramidMat = createStylizedMaterial('matte', {
     map: sandstoneBlockTex,
     color: 0xf0c986,
     roughness: 0.76,
     metalness: 0.04,
-    envMapIntensity: 0.24,
   });
   materials.push(pyramidMat);
 
@@ -1127,7 +1115,7 @@ export function createRuinsBackground(
 
     const nGlow = new THREE.Mesh(nicheGlowGeom, sanctuaryGlowMat);
     nGlow.position.set(wxSide * 0.98, 2.75, 0.87);
-    ruinsExclude.add(nGlow);
+    nGlow.userData.noShadow = true;
     templeGroup.add(nGlow);
   }
 
@@ -1195,7 +1183,7 @@ export function createRuinsBackground(
 
   const sanctuaryDoorGlow = new THREE.Mesh(portalFireGeom, sanctuaryGlowMat);
   sanctuaryDoorGlow.position.set(0, 3.85, -0.10);
-  ruinsExclude.add(sanctuaryDoorGlow);
+  sanctuaryDoorGlow.userData.noShadow = true;
   templeGroup.add(sanctuaryDoorGlow);
 
   // 4 Grand Front Fluted Lotus Columns with Blue-Gold decorative bands
@@ -1309,14 +1297,7 @@ export function createRuinsBackground(
     templeGroup.add(ban);
   }
 
-  // Warm sanctuary firelight PointLight (front portal + interior/roof sanctum glow)
-  const sanctuaryLight = new THREE.PointLight(0xff9c2a, 3.6, 15, 1.5);
-  sanctuaryLight.position.set(0, 3.8, 2.6);
-  templeGroup.add(sanctuaryLight);
-
-  const rearSanctuaryLight = new THREE.PointLight(0xffa93a, 2.8, 18, 1.5);
-  rearSanctuaryLight.position.set(0, 10.6, -13.6);
-  templeGroup.add(rearSanctuaryLight);
+  // Sanctuary glow points baked cleanly into nearby vertex colors after geometry consolidation
 
   // ============================================================================
   // 5B. FULL BACKWARD TEMPLE EXTENSION: HYPOSTYLE HALL, CLERESTORY NAVE & INNER SANCTUM
@@ -1387,7 +1368,7 @@ export function createRuinsBackground(
       const wGlow = new THREE.Mesh(hypSideWindowGlowGeom, sanctuaryGlowMat);
       wGlow.position.set(side * 11.13, 4.45, wzOff);
       wGlow.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-      ruinsExclude.add(wGlow);
+      wGlow.userData.noShadow = true;
       templeGroup.add(wGlow);
     }
 
@@ -1454,7 +1435,7 @@ export function createRuinsBackground(
     const clGlow = new THREE.Mesh(naveClerestoryGlowGeom, sanctuaryGlowMat);
     clGlow.position.set(side * 4.67, 8.65, -6.7);
     clGlow.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-    ruinsExclude.add(clGlow);
+    clGlow.userData.noShadow = true;
     templeGroup.add(clGlow);
 
     for (const mzOff of [-4.1, -5.85, -7.55, -9.3]) {
@@ -1544,7 +1525,7 @@ export function createRuinsBackground(
   const rearPortalGlow = new THREE.Mesh(naosRearGlowGeom, sanctuaryGlowMat);
   rearPortalGlow.position.set(0, 4.10, -17.60);
   rearPortalGlow.rotation.y = Math.PI;
-  ruinsExclude.add(rearPortalGlow);
+  rearPortalGlow.userData.noShadow = true;
   templeGroup.add(rearPortalGlow);
 
   const rearSunDisc = new THREE.Mesh(sunDiscGeom, polishedGoldMat);
@@ -1669,7 +1650,7 @@ export function createRuinsBackground(
       const glow = new THREE.Mesh(sconceG, sanctuaryGlowMat);
       glow.position.set(-faceDir * 1.25, 3.2, szOff);
       glow.rotation.y = faceDir > 0 ? Math.PI / 2 : -Math.PI / 2;
-      ruinsExclude.add(glow);
+      glow.userData.noShadow = true;
       wGrp.add(glow);
     }
 
@@ -1956,14 +1937,11 @@ export function createRuinsBackground(
     spoutBowl.position.y = 1.62;
     fGrp.add(spoutBowl);
 
-    const jetGrp = new THREE.Group();
-    jetGrp.position.y = 1.98;
-    ruinsExclude.add(jetGrp);
-
-    const centerPlume = new THREE.Mesh(plumeG, waterFoamMat);
-    centerPlume.position.y = 0.42;
-    centerPlume.rotation.x = Math.PI;
-    jetGrp.add(centerPlume);
+    const jetParts: THREE.BufferGeometry[] = [];
+    const plumePart = plumeG.clone();
+    plumePart.rotateX(Math.PI);
+    plumePart.translate(0, 0.42, 0);
+    jetParts.push(plumePart);
 
     for (let j = 0; j < 4; j++) {
       const ang = (j * Math.PI * 2) / 4 + 0.4;
@@ -1972,18 +1950,22 @@ export function createRuinsBackground(
         new THREE.Vector3(Math.cos(ang) * 0.52, 0.42, Math.sin(ang) * 0.52),
         new THREE.Vector3(Math.cos(ang) * 0.90, -1.42, Math.sin(ang) * 0.90),
       ]);
-      const arcG = new THREE.TubeGeometry(arcCurve, 10, 0.08, 6, false);
-      geometries.push(arcG);
-      jetGrp.add(new THREE.Mesh(arcG, waterFoamMat));
+      jetParts.push(new THREE.TubeGeometry(arcCurve, 10, 0.08, 6, false));
     }
+    const mergedJetGeom = BufferGeometryUtils.mergeGeometries(jetParts, false)!;
+    jetParts.forEach((p) => p.dispose());
+    geometries.push(mergedJetGeom);
 
-    animatedFountainJets.push({ mesh: jetGrp, baseY: 1.98, phase: phaseOffset });
-    fGrp.add(jetGrp);
+    const jetMesh = new THREE.Mesh(mergedJetGeom, waterFoamMat);
+    jetMesh.position.y = 1.98;
+    ruinsExclude.add(jetMesh);
+    animatedFountainJets.push({ mesh: jetMesh, baseY: 1.98, phase: phaseOffset });
+    fGrp.add(jetMesh);
 
     const splash = new THREE.Mesh(splashRingG, waterFoamMat);
     splash.rotation.x = Math.PI / 2;
     splash.position.y = 0.52;
-    ruinsExclude.add(splash);
+    splash.userData.noShadow = true;
     fGrp.add(splash);
 
     // Floating Lily Pads & Pink Lotus Blossoms
@@ -2113,7 +2095,7 @@ export function createRuinsBackground(
   // 10. OUTER NILE OASIS CANALS, TALL HIEROGLYPHIC OBELISKS & MONUMENTAL PYRAMIDS
   // ============================================================================
   // Winding Nile Turquoise Oasis Canals curving behind NW and NE wings
-  const canalWaterG = new THREE.PlaneGeometry(24, 5.8, 12, 4);
+  const canalWaterG = new THREE.PlaneGeometry(24, 5.8, 2, 1);
   const canalBankG = new THREE.BoxGeometry(25, 0.32, 0.65);
   geometries.push(canalWaterG, canalBankG);
 
@@ -2187,10 +2169,12 @@ export function createRuinsBackground(
 
     const pyr = new THREE.Mesh(pyrG, pyramidMat);
     pyr.position.y = height * 0.5;
+    pyr.userData.noShadow = true;
     pGrp.add(pyr);
 
     const cap = new THREE.Mesh(capG, polishedGoldMat);
     cap.position.y = height * 0.92;
+    cap.userData.noShadow = true;
     pGrp.add(cap);
 
     ruinsModelGroup.add(pGrp);
@@ -2279,7 +2263,7 @@ export function createRuinsBackground(
     const embers = new THREE.Mesh(emberBedGeom, emberMat);
     embers.scale.set(1, 0.34, 1);
     embers.position.y = 1.76;
-    ruinsExclude.add(embers);
+    embers.userData.noShadow = true;
     brGroup.add(embers);
 
     const outerFlame = new THREE.Mesh(outerFlameGeom, fireOuterMat);
@@ -2547,20 +2531,21 @@ export function createRuinsBackground(
   // ============================================================================
   const moteCount = 65;
   const motePositions = new Float32Array(moteCount * 3);
-  const moteSeeds = new Float32Array(moteCount * 3);
+  const moteParams = new Float32Array(moteCount * 2);
   const moteRng = makeRng(4488);
   for (let i = 0; i < moteCount; i++) {
     motePositions[i * 3] = centerX + (moteRng() - 0.5) * (cols + 34);
     motePositions[i * 3 + 1] = 0.8 + moteRng() * 7.5;
     motePositions[i * 3 + 2] = centerZ + (moteRng() - 0.5) * (rows + 28);
-    moteSeeds[i * 3] = moteRng() * Math.PI * 2;
-    moteSeeds[i * 3 + 1] = 0.25 + moteRng() * 0.45;
-    moteSeeds[i * 3 + 2] = motePositions[i * 3 + 1];
+    moteParams[i * 2] = moteRng() * Math.PI * 2;
+    moteParams[i * 2 + 1] = 0.25 + moteRng() * 0.45;
   }
   const moteGeom = new THREE.BufferGeometry();
   moteGeom.setAttribute('position', new THREE.BufferAttribute(motePositions, 3));
+  moteGeom.setAttribute('aMoteData', new THREE.BufferAttribute(moteParams, 2));
   geometries.push(moteGeom);
 
+  const desertTimeUniform = { value: 0 };
   const moteMat = new THREE.PointsMaterial({
     color: 0xfef08a,
     size: 0.14,
@@ -2568,22 +2553,73 @@ export function createRuinsBackground(
     opacity: 0.42,
     depthWrite: false,
   });
+  moteMat.customProgramCacheKey = () => 'desert_motes_pts_v1';
+  moteMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = desertTimeUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        attribute vec2 aMoteData;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        transformed.y += sin(uTime * aMoteData.y + aMoteData.x) * 0.32;`
+      );
+  };
   materials.push(moteMat);
   const desertMotes = new THREE.Points(moteGeom, moteMat);
   group.add(desertMotes);
 
-  // Enable clean shadows across all solid volumetric architectural & oasis props (ZERO black outlines!)
+  // Enable clean shadows across volumetric architectural & oasis props inside shadow frustum (ZERO black outlines!)
+  ruinsModelGroup.updateMatrixWorld(true);
+  const shadowCheckPos = new THREE.Vector3();
+  const shadowCullHalfX = cols * 0.5 + 5.5;
+  const shadowCullHalfZ = rows * 0.5 + 5.5;
   ruinsModelGroup.traverse((child) => {
     if ((child as THREE.Mesh).isMesh) {
       const m = child as THREE.Mesh;
       const isExcluded = ruinsExclude.has(m) || (m.parent ? ruinsExclude.has(m.parent) : false);
-      m.castShadow = !isExcluded;
-      m.receiveShadow = !isExcluded;
+      const noShadow = Boolean(m.userData.noShadow);
+      m.getWorldPosition(shadowCheckPos);
+      const inShadowZone =
+        Math.abs(shadowCheckPos.x - centerX) <= shadowCullHalfX &&
+        Math.abs(shadowCheckPos.z - centerZ) <= shadowCullHalfZ;
+      m.castShadow = shadowsEnabled && !isExcluded && !noShadow && inShadowZone;
+      m.receiveShadow = shadowsEnabled && !isExcluded && !noShadow;
     }
   });
+  if (!shadowsEnabled) {
+    group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh || (obj as THREE.InstancedMesh).isInstancedMesh) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      }
+    });
+  }
   group.add(ruinsModelGroup);
 
+  const desertFakeLights: FakeColoredLight[] = [
+    { x: centerX, y: 3.8, z: templeZ + 2.6, color: 0xff9c2a, radius: 15, intensity: 0.72 },
+    { x: centerX, y: 10.6, z: templeZ - 13.6, color: 0xffa93a, radius: 16, intensity: 0.62 },
+    { x: centerX - 7.35, y: 2.8, z: templeZ + 1.2, color: 0xff8c1a, radius: 9, intensity: 0.45 },
+    { x: centerX + 7.35, y: 2.8, z: templeZ + 1.2, color: 0xff8c1a, radius: 9, intensity: 0.45 },
+    { x: fountWestX, y: 1.5, z: fountWestZ, color: 0x1cd4e8, radius: 9, intensity: 0.34 },
+    { x: fountEastX, y: 1.5, z: fountEastZ, color: 0x1cd4e8, radius: 9, intensity: 0.34 },
+  ];
+  const desertClones = consolidateSolidMaterialsForBatching(group, ruinsExclude);
+  bakeFakeLightsIntoGroup(group, desertFakeLights, ruinsExclude);
   mergeStaticGroupMeshes(group, ruinsExclude, geometries);
+  cleanupMergedVertexClones(desertClones, geometries);
+  group.updateMatrixWorld(true);
+  group.traverse((obj) => {
+    if (obj !== group && !ruinsExclude.has(obj)) {
+      obj.matrixAutoUpdate = false;
+      obj.updateMatrix();
+    }
+  });
 
   return {
     group,
@@ -2614,20 +2650,11 @@ export function createRuinsBackground(
         fj.mesh.scale.set(1.0, pulse, 1.0);
       }
 
-      const mAttr = moteGeom.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < moteCount; i++) {
-        const ph = moteSeeds[i * 3];
-        const spd = moteSeeds[i * 3 + 1];
-        const baseY = moteSeeds[i * 3 + 2];
-        mAttr.setY(i, baseY + Math.sin(time * spd + ph) * 0.32);
-      }
-      mAttr.needsUpdate = true;
+      desertTimeUniform.value = time;
     },
     dispose: () => {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
-      sanctuaryLight.dispose();
-      rearSanctuaryLight.dispose();
     },
   };
 }

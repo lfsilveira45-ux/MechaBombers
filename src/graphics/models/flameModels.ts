@@ -1,35 +1,131 @@
 import * as THREE from 'three';
+import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { markShared } from './sharedCache';
+import {
+  getFlamePlasmaStreamTexture,
+  getExplosionFloorShockwaveTexture,
+  getExplosionPlumeBillboardTexture,
+} from '../textureGenerator';
 
 // =========================================================================
-// 3D VOLUMETRIC FLAMES (Unlit MeshBasicMaterial for 10x faster shading)
+// 3D VOLUMETRIC FLAMES (Textured Plasma & Luminous Additive Corona)
 // =========================================================================
 
 export type FlameState = 'center' | 'trail' | 'tip';
 
-const flameShortTubeGeom = markShared(new THREE.CylinderGeometry(0.24, 0.24, 0.55, 16));
-const flameShortCoreGeom = markShared(new THREE.CylinderGeometry(0.14, 0.14, 0.55, 12));
-const flameShortAuraGeom = markShared(new THREE.CylinderGeometry(0.27, 0.27, 0.55, 16));
-const flameTubeGeom = markShared(new THREE.CylinderGeometry(0.24, 0.24, 1.05, 16));
-const flameCoreTubeGeom = markShared(new THREE.CylinderGeometry(0.14, 0.14, 1.05, 12));
-const flameAuraTubeGeom = markShared(new THREE.CylinderGeometry(0.27, 0.27, 1.05, 16));
-const flameTipTubeGeom = markShared(new THREE.CylinderGeometry(0.24, 0.24, 0.45, 16));
-const flameTipCoreGeom = markShared(new THREE.CylinderGeometry(0.14, 0.14, 0.45, 12));
-const flameEnergyRingGeom = markShared(new THREE.TorusGeometry(0.25, 0.022, 8, 16));
-const flameBulbGeom = markShared(new THREE.SphereGeometry(0.34, 16, 16));
-const flameConeGeom = markShared(new THREE.ConeGeometry(0.24, 0.52, 16));
-const flameSpikeGeom = markShared(new THREE.ConeGeometry(0.09, 0.36, 10));
-const flameBlastSphereGeom = markShared(new THREE.SphereGeometry(0.40, 16, 16));
-const flameBlastAuraGeom = markShared(new THREE.SphereGeometry(0.45, 16, 16));
+const flameShortTubeGeom = markShared(new THREE.CylinderGeometry(0.24, 0.24, 0.55, 10));
+const flameShortCoreGeom = markShared(new THREE.CylinderGeometry(0.14, 0.14, 0.55, 8));
+const flameShortAuraGeom = markShared(new THREE.CylinderGeometry(0.27, 0.27, 0.55, 10));
+const flameTubeGeom = markShared(new THREE.CylinderGeometry(0.24, 0.24, 1.05, 12));
+const flameCoreTubeGeom = markShared(new THREE.CylinderGeometry(0.14, 0.14, 1.05, 8));
+const flameAuraTubeGeom = markShared(new THREE.CylinderGeometry(0.27, 0.27, 1.05, 12));
+const flameTipTubeGeom = markShared(new THREE.CylinderGeometry(0.24, 0.24, 0.45, 12));
+const flameTipCoreGeom = markShared(new THREE.CylinderGeometry(0.14, 0.14, 0.45, 8));
+const flameEnergyRingGeom = markShared(new THREE.TorusGeometry(0.25, 0.022, 6, 12));
+const flameBulbGeom = markShared(new THREE.SphereGeometry(0.34, 12, 10));
+const flameConeGeom = markShared(new THREE.ConeGeometry(0.24, 0.52, 12));
+const flameSpikeGeom = markShared(new THREE.ConeGeometry(0.09, 0.36, 7));
+const flameBlastSphereGeom = markShared(new THREE.SphereGeometry(0.40, 12, 10));
+const flameBlastAuraGeom = markShared(new THREE.SphereGeometry(0.45, 12, 10));
 const flameStarCoreGeom = markShared(new THREE.OctahedronGeometry(0.34, 0));
 const flameInnerSparkGeom = markShared(new THREE.IcosahedronGeometry(0.18, 0));
-const flameFloorRingGeom = markShared(new THREE.RingGeometry(0.12, 0.44, 24));
+const flameFloorShockGeom = markShared(new THREE.PlaneGeometry(1.46, 1.46));
+const flamePlumePlaneGeom = markShared(new THREE.PlaneGeometry(0.92, 1.02));
+
+// Pre-merged static center/tip sub-geometries to slash draw calls per tile explosion
+function mergeTransformedGeoms(parts: Array<{ geom: THREE.BufferGeometry; matrix: THREE.Matrix4 }>): THREE.BufferGeometry {
+  const clones = parts.map(({ geom, matrix }) => {
+    const g = geom.clone();
+    g.applyMatrix4(matrix);
+    return g;
+  });
+  const merged = BufferGeometryUtils.mergeGeometries(clones, false);
+  for (let i = 0; i < clones.length; i++) clones[i].dispose();
+  merged.computeBoundingSphere();
+  return markShared(merged);
+}
+
+const CONDUIT_OFFSETS: Array<[number, number, number, number]> = [
+  [-Math.PI / 2, 0.26, 0, 0],
+  [Math.PI / 2, -0.26, 0, 0],
+  [0, 0, Math.PI / 2, 0.26],
+  [0, 0, -Math.PI / 2, -0.26],
+];
+
+const flameCenterOuterGeom = (() => {
+  const parts: Array<{ geom: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+  const obj = new THREE.Object3D();
+  for (const [rotZ, posX, rotX, posZ] of CONDUIT_OFFSETS) {
+    obj.rotation.set(rotX, 0, rotZ);
+    obj.position.set(posX, 0.36, posZ);
+    obj.scale.set(1, 1, 1);
+    obj.updateMatrix();
+    parts.push({ geom: flameShortTubeGeom, matrix: obj.matrix.clone() });
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    obj.position.set(Math.cos(a) * 0.32, 0.38, Math.sin(a) * 0.32);
+    obj.rotation.set(Math.sin(a) * (Math.PI / 2), 0, Math.cos(a) * (-Math.PI / 2));
+    obj.scale.set(1, 1, 1);
+    obj.updateMatrix();
+    parts.push({ geom: flameSpikeGeom, matrix: obj.matrix.clone() });
+  }
+  return mergeTransformedGeoms(parts);
+})();
+
+const flameCenterConduitCoreGeom = (() => {
+  const parts: Array<{ geom: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+  const obj = new THREE.Object3D();
+  for (const [rotZ, posX, rotX, posZ] of CONDUIT_OFFSETS) {
+    obj.rotation.set(rotX, 0, rotZ);
+    obj.position.set(posX, 0.36, posZ);
+    obj.scale.set(1, 1, 1);
+    obj.updateMatrix();
+    parts.push({ geom: flameShortCoreGeom, matrix: obj.matrix.clone() });
+  }
+  return mergeTransformedGeoms(parts);
+})();
+
+const flameCenterAuraGeom = (() => {
+  const parts: Array<{ geom: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+  const obj = new THREE.Object3D();
+  for (const [rotZ, posX, rotX, posZ] of CONDUIT_OFFSETS) {
+    obj.rotation.set(rotX, 0, rotZ);
+    obj.position.set(posX, 0.36, posZ);
+    obj.scale.set(1, 1, 1);
+    obj.updateMatrix();
+    parts.push({ geom: flameShortAuraGeom, matrix: obj.matrix.clone() });
+  }
+  obj.rotation.set(0, 0, 0);
+  obj.position.set(0, 0.38, 0);
+  obj.scale.set(1, 1, 1);
+  obj.updateMatrix();
+  parts.push({ geom: flameBlastAuraGeom, matrix: obj.matrix.clone() });
+  return mergeTransformedGeoms(parts);
+})();
+
+const flameTipOuterGeom = (() => {
+  const obj1 = new THREE.Object3D();
+  obj1.rotation.set(0, 0, Math.PI / 2);
+  obj1.position.set(-0.30, 0, 0);
+  obj1.updateMatrix();
+  const obj2 = new THREE.Object3D();
+  obj2.rotation.set(0, 0, -Math.PI / 2);
+  obj2.position.set(0.26, 0, 0);
+  obj2.updateMatrix();
+  return mergeTransformedGeoms([
+    { geom: flameTipTubeGeom, matrix: obj1.matrix.clone() },
+    { geom: flameConeGeom, matrix: obj2.matrix.clone() },
+  ]);
+})();
 
 interface FlameMaterialSet {
   outerMat: THREE.MeshBasicMaterial;
   midMat: THREE.MeshBasicMaterial;
   coreMat: THREE.MeshBasicMaterial;
   coronaMat: THREE.MeshBasicMaterial;
+  plumeMat: THREE.MeshBasicMaterial;
+  floorMat: THREE.MeshBasicMaterial;
   ringMat: THREE.MeshBasicMaterial;
 }
 
@@ -49,46 +145,78 @@ function getFlameMaterials(colorTheme?: string): FlameMaterialSet {
   if (colorTheme && colorTheme.startsWith('#')) {
     const base = new THREE.Color(colorTheme);
     outerColor = base.getHex();
-    midColor = base.clone().lerp(new THREE.Color(0xffffff), 0.35).getHex();
-    coreColor = 0xffffff;
+    midColor = base.clone().lerp(new THREE.Color(0xffffff), 0.14).getHex();
+    coreColor = base.clone().lerp(new THREE.Color(0xffffff), 0.42).getHex();
     coronaColor = outerColor;
-    ringColor = base.clone().lerp(new THREE.Color(0xfef08a), 0.45).getHex();
+    ringColor = base.clone().lerp(new THREE.Color(0xffffff), 0.55).getHex();
   } else if (colorTheme === 'colossal_red') {
     outerColor = 0xb91c1c;
     midColor = 0xef4444;
-    coreColor = 0xfde047;
+    coreColor = 0xfca5a5;
     coronaColor = 0xff1111;
+    ringColor = 0xfef08a;
   } else if (colorTheme === 'prismatic') {
     outerColor = 0x8b5cf6;
     midColor = 0xd8b4fe;
     coreColor = 0x67e8f9;
     coronaColor = 0x8b5cf6;
+    ringColor = 0xe879f9;
   } else if (colorTheme === 'electric_shock') {
     outerColor = 0x0284c7;
     midColor = 0x38bdf8;
-    coreColor = 0xe0f2fe;
+    coreColor = 0xa5f3fc;
     coronaColor = 0x00f0ff;
+    ringColor = 0x7dd3fc;
   } else if (colorTheme === 'lightning_orange') {
     outerColor = 0xea580c;
     midColor = 0xfb923c;
-    coreColor = 0xfef08a;
+    coreColor = 0xfed7aa;
     coronaColor = 0xff7700;
+    ringColor = 0xfef08a;
   } else if (colorTheme === 'nova_core') {
-    outerColor = 0xbe123c;
-    midColor = 0xfb7185;
-    coreColor = 0xffffff;
+    outerColor = 0xdc2626;
+    midColor = 0xef4444;
+    coreColor = 0xfca5a5;
     coronaColor = 0xf43f5e;
+    ringColor = 0xfacc15;
   }
 
+  const plasmaMap = getFlamePlasmaStreamTexture();
+  const floorShockMap = getExplosionFloorShockwaveTexture();
+  const plumeMap = getExplosionPlumeBillboardTexture();
+
   const matSet: FlameMaterialSet = {
-    outerMat: markShared(new THREE.MeshBasicMaterial({ color: outerColor })),
-    midMat: markShared(new THREE.MeshBasicMaterial({ color: midColor })),
+    outerMat: markShared(new THREE.MeshBasicMaterial({ color: outerColor, map: plasmaMap })),
+    midMat: markShared(new THREE.MeshBasicMaterial({ color: midColor, map: plasmaMap })),
     coreMat: markShared(new THREE.MeshBasicMaterial({ color: coreColor })),
     coronaMat: markShared(
       new THREE.MeshBasicMaterial({
         color: coronaColor,
+        map: plasmaMap,
         transparent: true,
-        opacity: 0.38,
+        opacity: 0.44,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    ),
+    plumeMat: markShared(
+      new THREE.MeshBasicMaterial({
+        color: outerColor,
+        map: plumeMap,
+        transparent: true,
+        opacity: 0.48,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    ),
+    floorMat: markShared(
+      new THREE.MeshBasicMaterial({
+        color: coronaColor,
+        map: floorShockMap,
+        transparent: true,
+        opacity: 0.58,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -116,50 +244,35 @@ export function createFlameMesh(
   const flameGroup = new THREE.Group();
   flameGroup.name = `explosion_${flameType}_${dir}`;
 
-  const { outerMat, midMat, coreMat, coronaMat, ringMat } = getFlameMaterials(colorTheme);
+  const { outerMat, midMat, coreMat, coronaMat, plumeMat, floorMat, ringMat } = getFlameMaterials(colorTheme);
+
+  const isElectricTheme = colorTheme === 'electric_shock' || colorTheme === 'lightning_orange';
 
   if (flameType === 'center') {
-    const conduits = new THREE.Group();
-    conduits.name = 'conduits';
+    const outerConduitsAndSpikes = new THREE.Mesh(flameCenterOuterGeom, outerMat);
+    outerConduitsAndSpikes.name = 'centerOuterBatch';
+    flameGroup.add(outerConduitsAndSpikes);
 
-    for (const [rotZ, posX, rotX, posZ] of [
-      [-Math.PI / 2, 0.26, 0, 0],
-      [Math.PI / 2, -0.26, 0, 0],
-      [0, 0, Math.PI / 2, 0.26],
-      [0, 0, -Math.PI / 2, -0.26],
-    ]) {
-      const tube = new THREE.Mesh(flameShortTubeGeom, outerMat);
-      if (rotZ) tube.rotation.z = rotZ;
-      if (rotX) tube.rotation.x = rotX;
-      tube.position.set(posX, 0, posZ);
-      conduits.add(tube);
-
-      const core = new THREE.Mesh(flameShortCoreGeom, coreMat);
-      if (rotZ) core.rotation.z = rotZ;
-      if (rotX) core.rotation.x = rotX;
-      core.position.set(posX, 0, posZ);
-      conduits.add(core);
-
-      const aura = new THREE.Mesh(flameShortAuraGeom, coronaMat);
-      aura.name = 'flameAura';
-      if (rotZ) aura.rotation.z = rotZ;
-      if (rotX) aura.rotation.x = rotX;
-      aura.position.set(posX, 0, posZ);
-      conduits.add(aura);
-    }
-
-    conduits.position.set(0, 0.36, 0);
-    flameGroup.add(conduits);
+    const conduitCores = new THREE.Mesh(flameCenterConduitCoreGeom, coreMat);
+    conduitCores.name = 'conduitCores';
+    flameGroup.add(conduitCores);
 
     const blastShell = new THREE.Mesh(flameBlastSphereGeom, midMat);
     blastShell.name = 'blastShell';
     blastShell.position.set(0, 0.38, 0);
     flameGroup.add(blastShell);
 
-    const blastAura = new THREE.Mesh(flameBlastAuraGeom, coronaMat);
+    const blastAura = new THREE.Mesh(flameCenterAuraGeom, coronaMat);
     blastAura.name = 'flameAura';
-    blastAura.position.set(0, 0.38, 0);
     flameGroup.add(blastAura);
+
+    for (const rotY of [Math.PI / 4, -Math.PI / 4]) {
+      const plume = new THREE.Mesh(flamePlumePlaneGeom, plumeMat);
+      plume.name = 'flameAura';
+      plume.position.set(0, 0.56, 0);
+      plume.rotation.y = rotY;
+      flameGroup.add(plume);
+    }
 
     const blastCore = new THREE.Mesh(flameStarCoreGeom, coreMat);
     blastCore.name = 'flameCore';
@@ -169,20 +282,21 @@ export function createFlameMesh(
     blastCore.add(sparkNucleus);
     flameGroup.add(blastCore);
 
-    const floorGlow = new THREE.Mesh(flameFloorRingGeom, coronaMat);
-    floorGlow.name = 'floorGlow';
-    floorGlow.rotation.x = -Math.PI / 2;
-    floorGlow.position.set(0, 0.02, 0);
-    flameGroup.add(floorGlow);
-
-    for (let i = 0; i < 8; i++) {
-      const a = (i * Math.PI) / 4;
-      const spike = new THREE.Mesh(flameSpikeGeom, outerMat);
-      spike.name = 'spike';
-      spike.position.set(Math.cos(a) * 0.32, 0.38, Math.sin(a) * 0.32);
-      spike.rotation.z = Math.cos(a) * (-Math.PI / 2);
-      spike.rotation.x = Math.sin(a) * (Math.PI / 2);
-      flameGroup.add(spike);
+    if (!isElectricTheme) {
+      const floorGlow = new THREE.Mesh(flameFloorShockGeom, floorMat);
+      floorGlow.name = 'floorGlow';
+      floorGlow.rotation.x = -Math.PI / 2;
+      floorGlow.position.set(0, 0.024, 0);
+      flameGroup.add(floorGlow);
+    } else {
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        const fleck = new THREE.Mesh(flameInnerSparkGeom, ringMat);
+        fleck.name = 'sparkNucleus';
+        fleck.position.set(Math.cos(ang) * 0.42, 0.14 + (i % 2) * 0.18, Math.sin(ang) * 0.42);
+        fleck.scale.set(0.32, 0.55, 0.32);
+        flameGroup.add(fleck);
+      }
     }
 
   } else if (flameType === 'trail') {
@@ -203,12 +317,24 @@ export function createFlameMesh(
     innerTube.rotation.z = Math.PI / 2;
     beamGroup.add(innerTube);
 
-    for (const rx of [-0.30, 0, 0.30]) {
-      const energyRing = new THREE.Mesh(flameEnergyRingGeom, ringMat);
-      energyRing.name = 'energyRing';
-      energyRing.rotation.y = Math.PI / 2;
-      energyRing.position.set(rx, 0, 0);
-      beamGroup.add(energyRing);
+    if (!isElectricTheme) {
+      for (const rx of [-0.30, 0, 0.30]) {
+        const energyRing = new THREE.Mesh(flameEnergyRingGeom, ringMat);
+        energyRing.name = 'energyRing';
+        energyRing.rotation.y = Math.PI / 2;
+        energyRing.position.set(rx, 0, 0);
+        beamGroup.add(energyRing);
+      }
+    } else {
+      for (let si = 0; si < 4; si++) {
+        const rx = -0.34 + si * 0.22;
+        const sideSign = si % 2 === 0 ? 1 : -1;
+        const fleck = new THREE.Mesh(flameInnerSparkGeom, ringMat);
+        fleck.name = 'sparkNucleus';
+        fleck.position.set(rx, (si % 2) * 0.16 - 0.04, sideSign * 0.24);
+        fleck.scale.set(0.28, 0.52, 0.28);
+        beamGroup.add(fleck);
+      }
     }
 
     for (let i = -2; i <= 2; i++) {
@@ -234,10 +360,8 @@ export function createFlameMesh(
     const tipGroup = new THREE.Group();
     tipGroup.name = 'tipGroup';
 
-    const baseTube = new THREE.Mesh(flameTipTubeGeom, outerMat);
-    baseTube.rotation.z = Math.PI / 2;
-    baseTube.position.set(-0.30, 0, 0);
-    tipGroup.add(baseTube);
+    const outerTip = new THREE.Mesh(flameTipOuterGeom, outerMat);
+    tipGroup.add(outerTip);
 
     const baseCore = new THREE.Mesh(flameTipCoreGeom, coreMat);
     baseCore.rotation.z = Math.PI / 2;
@@ -249,10 +373,12 @@ export function createFlameMesh(
     bulb.position.set(0.02, 0, 0);
     tipGroup.add(bulb);
 
-    const nose = new THREE.Mesh(flameConeGeom, outerMat);
-    nose.rotation.z = -Math.PI / 2;
-    nose.position.set(0.26, 0, 0);
-    tipGroup.add(nose);
+    const tipPlume = new THREE.Mesh(flamePlumePlaneGeom, plumeMat);
+    tipPlume.name = 'flameAura';
+    tipPlume.scale.set(0.75, 0.78, 1);
+    tipPlume.position.set(0.12, 0.14, 0);
+    tipPlume.rotation.y = Math.PI / 4;
+    tipGroup.add(tipPlume);
 
     tipGroup.position.set(0, 0.36, 0);
 

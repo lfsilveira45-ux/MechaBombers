@@ -1,8 +1,56 @@
-import { AudioContextManager } from './audioContext';
+import { AudioContextManager, PlayableAudioParams } from './audioContext';
+import { SoundEventId } from './audioTypes';
+
+const THEME_TO_BGM_ID: Record<string, SoundEventId> = {
+  title: 'bgm_title',
+  character_select: 'bgm_character_select',
+  victory: 'bgm_victory',
+  meadow: 'bgm_meadow',
+  lava: 'bgm_lava',
+  factory: 'bgm_factory',
+  desert: 'bgm_desert',
+  cyberpunk: 'bgm_cyberpunk',
+  ice_castle: 'bgm_ice_castle',
+  space_station: 'bgm_space_station',
+  toxic_sewer: 'bgm_toxic_sewer',
+  candy_park: 'bgm_candy_park',
+  haunted_graveyard: 'bgm_haunted_graveyard',
+};
+
+const TRACK_TEMPOS: Record<string, number> = {
+  title: 136,
+  character_select: 148,
+  victory: 152,
+  meadow: 158,
+  lava: 164,
+  factory: 152,
+  desert: 160,
+  cyberpunk: 166,
+  ice_castle: 156,
+  space_station: 162,
+  toxic_sewer: 154,
+  candy_park: 170,
+  haunted_graveyard: 150,
+};
+
+export function resolveTrackNameFromBgmId(id: SoundEventId): { track: string; theme?: string } {
+  if (id === 'bgm_title') return { track: 'title' };
+  if (id === 'bgm_character_select') return { track: 'character_select' };
+  if (id === 'bgm_victory') return { track: 'victory' };
+  if (id === 'bgm_battle') return { track: 'battle', theme: 'meadow' };
+  if (id.startsWith('bgm_')) {
+    return { track: 'battle', theme: id.slice(4) };
+  }
+  return { track: 'battle', theme: 'meadow' };
+}
 
 export class MusicSequencer {
   private isMusicPlaying = false;
-  private currentTrack: 'title' | 'battle' | null = null;
+  private currentTrack = 'meadow';
+  private currentMusicEventId: SoundEventId = 'bgm_meadow';
+  private activeOverrideEntry: PlayableAudioParams | null = null;
+  private activeAudioEl: HTMLAudioElement | null = null;
+  private activeAudioGainMult = 1.0;
   private tempo = 138;
   private timerID: number | null = null;
   private nextNoteTime = 0;
@@ -10,38 +58,91 @@ export class MusicSequencer {
   private lookahead = 25.0;
   private scheduleAheadTime = 0.12;
 
-  constructor(private audio: AudioContextManager) {}
+  constructor(private audio: AudioContextManager) {
+    this.audio.onMusicVolumeChange(() => {
+      this.syncActiveAudioVolume();
+    });
+  }
 
-  public startMusic(track: string, theme?: string) {
+  private resolveMusicEventId(activeTrack: string): SoundEventId {
+    return THEME_TO_BGM_ID[activeTrack] || 'bgm_battle';
+  }
+
+  private syncActiveAudioVolume(): void {
+    if (!this.activeAudioEl) return;
+    const vol = this.audio.isMuted
+      ? 0
+      : Math.max(0, Math.min(1, this.audio.musicVolume * this.activeAudioGainMult));
+    this.activeAudioEl.volume = vol;
+  }
+
+  public isPlaying(): boolean {
+    return this.isMusicPlaying;
+  }
+
+  public getCurrentMusicEventId(): SoundEventId {
+    return this.currentMusicEventId;
+  }
+
+  public startMusic(track: string, theme?: string, explicitEntry?: PlayableAudioParams) {
     this.stopMusic();
-    this.audio.initContext();
-    if (!this.audio.ctx || typeof window === 'undefined') return;
+    if (typeof window === 'undefined') return;
 
     let activeTrack = track;
     if (track === 'battle') {
       activeTrack = theme || 'meadow';
     }
 
-    this.currentTrack = activeTrack as any;
+    this.currentTrack = activeTrack;
+    this.currentMusicEventId = this.resolveMusicEventId(activeTrack);
     this.isMusicPlaying = true;
 
-    const tempos: Record<string, number> = {
-      title: 136,
-      character_select: 148,
-      victory: 152,
-      meadow: 158,
-      lava: 164,
-      factory: 152,
-      desert: 160,
-      cyberpunk: 166,
-      ice_castle: 156,
-      space_station: 162,
-      toxic_sewer: 154,
-      candy_park: 170,
-      haunted_graveyard: 150,
+    const picked = explicitEntry ?? this.audio.pickEntryForEvent(this.currentMusicEventId);
+    if (!picked && !explicitEntry) {
+      this.isMusicPlaying = false;
+      return;
+    }
+
+    const entry = picked || {
+      pitchMultiplier: 1.0,
+      volumeGain: 1.0,
+      useCustom: false,
     };
 
-    this.tempo = tempos[activeTrack] || 154;
+    if (entry.useCustom && entry.customUrl && typeof Audio !== 'undefined') {
+      try {
+        const audioEl = new Audio(entry.customUrl);
+        audioEl.loop = true;
+        this.activeAudioGainMult = entry.volumeGain ?? 1.0;
+        audioEl.volume = this.audio.isMuted
+          ? 0
+          : Math.max(0, Math.min(1, this.audio.musicVolume * this.activeAudioGainMult));
+        audioEl.playbackRate = Math.max(0.25, Math.min(3.0, entry.pitchMultiplier ?? 1.0));
+        this.activeAudioEl = audioEl;
+        audioEl.play().catch(() => {
+          if (this.activeAudioEl === audioEl) {
+            this.activeAudioEl = null;
+            this.startSynthSequencer(activeTrack, entry);
+          }
+        });
+        return;
+      } catch {
+        this.activeAudioEl = null;
+      }
+    }
+
+    this.startSynthSequencer(activeTrack, explicitEntry ?? null);
+  }
+
+  private startSynthSequencer(activeTrack: string, overrideEntry: PlayableAudioParams | null) {
+    this.audio.initContext();
+    if (!this.audio.ctx || typeof window === 'undefined') {
+      this.isMusicPlaying = false;
+      return;
+    }
+
+    this.activeOverrideEntry = overrideEntry;
+    this.tempo = TRACK_TEMPOS[activeTrack] || 154;
     this.current16thNote = 0;
     this.nextNoteTime = this.audio.ctx.currentTime + 0.05;
 
@@ -55,7 +156,31 @@ export class MusicSequencer {
       clearInterval(this.timerID);
       this.timerID = null;
     }
+    if (this.activeAudioEl) {
+      try {
+        this.activeAudioEl.pause();
+        this.activeAudioEl.currentTime = 0;
+      } catch {
+        // Ignore cleanup errors
+      }
+      this.activeAudioEl = null;
+    }
+    this.activeOverrideEntry = null;
     this.isMusicPlaying = false;
+  }
+
+  private getActiveParams(): { pitch: number; gainMult: number } {
+    if (this.activeOverrideEntry) {
+      return {
+        pitch: this.activeOverrideEntry.pitchMultiplier || 1.0,
+        gainMult: this.activeOverrideEntry.volumeGain ?? 1.0,
+      };
+    }
+    const cfg = this.audio.soundConfigs[this.currentMusicEventId] || this.audio.soundConfigs.bgm_battle;
+    return {
+      pitch: cfg ? cfg.pitchMultiplier : 1.0,
+      gainMult: cfg ? cfg.volumeGain : 1.0,
+    };
   }
 
   private scheduler() {
@@ -77,52 +202,57 @@ export class MusicSequencer {
     const secondsPerBeat = 60.0 / this.tempo;
     this.nextNoteTime += 0.25 * secondsPerBeat;
     this.current16thNote++;
-    const track = (this.currentTrack as string) || 'meadow';
-    const maxSteps = track === 'title' ? 1024 : 64;
+    const maxSteps = this.currentTrack === 'title' ? 1024 : 64;
     if (this.current16thNote >= maxSteps) {
       this.current16thNote = 0;
     }
   }
 
   private scheduleNote(beatNumber: number, time: number) {
-    if (!this.audio.ctx || !this.audio.musicGain || this.audio.isMuted || this.audio.musicVolume <= 0.01) return;
+    if (
+      !this.audio.ctx ||
+      !this.audio.musicGain ||
+      this.audio.isMuted ||
+      this.audio.musicVolume <= 0.01
+    ) {
+      return;
+    }
 
-    const track = (this.currentTrack as string) || 'meadow';
+    const { pitch, gainMult } = this.getActiveParams();
+    if (gainMult <= 0.001) return;
+
+    const track = this.currentTrack || 'meadow';
 
     if (track === 'title') {
-      this.playTitleTrackStep(beatNumber, time);
+      this.playTitleTrackStep(beatNumber, time, pitch, gainMult);
     } else if (track === 'character_select') {
-      this.playCharacterSelectTrackStep(beatNumber, time);
+      this.playCharacterSelectTrackStep(beatNumber, time, pitch, gainMult);
     } else if (track === 'victory') {
-      this.playVictoryTrackStep(beatNumber, time);
+      this.playVictoryTrackStep(beatNumber, time, pitch, gainMult);
     } else if (track === 'lava') {
-      this.playLavaTrackStep(beatNumber, time);
+      this.playLavaTrackStep(beatNumber, time, pitch, gainMult);
     } else if (track === 'factory') {
-      this.playFactoryTrackStep(beatNumber, time);
+      this.playFactoryTrackStep(beatNumber, time, pitch, gainMult);
     } else if (track === 'desert') {
-      this.playDesertTrackStep(beatNumber, time);
+      this.playDesertTrackStep(beatNumber, time, pitch, gainMult);
     } else if (track === 'cyberpunk') {
-      this.playCyberpunkTrackStep(beatNumber, time);
+      this.playCyberpunkTrackStep(beatNumber, time, pitch, gainMult);
     } else if (track === 'ice_castle') {
-      this.playIceCastleTrackStep(beatNumber, time);
+      this.playIceCastleTrackStep(beatNumber, time, pitch, gainMult);
     } else if (track === 'space_station') {
-      this.playSpaceStationTrackStep(beatNumber, time);
+      this.playSpaceStationTrackStep(beatNumber, time, pitch, gainMult);
     } else if (track === 'toxic_sewer') {
-      this.playToxicSewerTrackStep(beatNumber, time);
+      this.playToxicSewerTrackStep(beatNumber, time, pitch, gainMult);
     } else if (track === 'candy_park') {
-      this.playCandyParkTrackStep(beatNumber, time);
+      this.playCandyParkTrackStep(beatNumber, time, pitch, gainMult);
     } else if (track === 'haunted_graveyard') {
-      this.playHauntedGraveyardTrackStep(beatNumber, time);
+      this.playHauntedGraveyardTrackStep(beatNumber, time, pitch, gainMult);
     } else {
-      this.playMeadowTrackStep(beatNumber, time);
+      this.playMeadowTrackStep(beatNumber, time, pitch, gainMult);
     }
   }
 
-  private playMeadowTrackStep(step: number, t: number) {
-    const cfg = this.audio.soundConfigs.bgm_battle;
-    const pitch = cfg ? cfg.pitchMultiplier : 1.0;
-    const gainMult = cfg ? cfg.volumeGain : 1.0;
-
+  private playMeadowTrackStep(step: number, t: number, pitch: number, gainMult: number) {
     const barStep = step % 16;
     if (barStep === 0 || barStep === 6 || barStep === 8 || barStep === 14) {
       this.synthKick(t, 0.45 * gainMult, pitch);
@@ -131,7 +261,7 @@ export class MusicSequencer {
       this.synthSnare(t, 0.38 * gainMult, pitch);
     }
     if (step % 2 === 0) {
-      this.synthHiHat(t, 0.04 * pitch, 0.12 * gainMult);
+      this.synthHiHat(t, 0.04, 0.12 * gainMult, pitch);
     }
 
     const bass = [
@@ -149,15 +279,11 @@ export class MusicSequencer {
     if (lFreq > 0) this.synthLead(t, lFreq * pitch, 0.14, 0.28 * gainMult);
   }
 
-  private playCharacterSelectTrackStep(step: number, t: number) {
-    const cfg = this.audio.soundConfigs.bgm_title;
-    const pitch = cfg ? cfg.pitchMultiplier : 1.0;
-    const gainMult = cfg ? cfg.volumeGain : 1.0;
-
+  private playCharacterSelectTrackStep(step: number, t: number, pitch: number, gainMult: number) {
     const barStep = step % 16;
     if (barStep === 0 || barStep === 10) this.synthKick(t, 0.45 * gainMult, pitch);
     if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.4 * gainMult, pitch);
-    if (step % 2 === 0) this.synthHiHat(t, 0.05 * pitch, 0.14 * gainMult);
+    if (step % 2 === 0) this.synthHiHat(t, 0.05, 0.14 * gainMult, pitch);
 
     const bass = [
       110.0, 0, 110.0, 220.0, 0, 196.0, 220.0, 0, 130.81, 0, 146.83, 0, 164.81, 0, 196.0, 0,
@@ -172,171 +298,163 @@ export class MusicSequencer {
     if (lFreq > 0) this.synthLead(t, lFreq * pitch, 0.15, 0.26 * gainMult);
   }
 
-  private playVictoryTrackStep(step: number, t: number) {
-    const gainMult = this.audio.soundConfigs.victory_fanfare?.volumeGain || 1.0;
+  private playVictoryTrackStep(step: number, t: number, pitch: number, gainMult: number) {
     const barStep = step % 16;
-    if (barStep === 0 || barStep === 8) this.synthKick(t, 0.48 * gainMult);
-    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.42 * gainMult);
-    if (step % 2 === 0) this.synthHiHat(t, 0.06, 0.16 * gainMult);
+    if (barStep === 0 || barStep === 8) this.synthKick(t, 0.48 * gainMult, pitch);
+    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.42 * gainMult, pitch);
+    if (step % 2 === 0) this.synthHiHat(t, 0.06, 0.16 * gainMult, pitch);
 
     const fanBass = [130.81, 0, 164.81, 0, 196.0, 0, 261.63, 0];
     const b = fanBass[step % 8];
-    if (b > 0) this.synthBass(t, b, 0.18, 0.35 * gainMult);
+    if (b > 0) this.synthBass(t, b * pitch, 0.18, 0.35 * gainMult);
 
     const fanLead = [523.25, 0, 659.25, 0, 783.99, 0, 1046.5, 0];
     const l = fanLead[step % 8];
-    if (l > 0) this.synthLead(t, l, 0.18, 0.3 * gainMult);
+    if (l > 0) this.synthLead(t, l * pitch, 0.18, 0.3 * gainMult);
   }
 
-  private playLavaTrackStep(step: number, t: number) {
-    const gainMult = this.audio.soundConfigs.bgm_battle?.volumeGain || 1.0;
+  private playLavaTrackStep(step: number, t: number, pitch: number, gainMult: number) {
     const barStep = step % 16;
-    if (barStep === 0 || barStep === 3 || barStep === 8 || barStep === 11) this.synthKick(t, 0.5 * gainMult);
-    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.45 * gainMult);
-    this.synthHiHat(t, 0.03, 0.12 * gainMult);
+    if (barStep === 0 || barStep === 3 || barStep === 8 || barStep === 11) {
+      this.synthKick(t, 0.5 * gainMult, pitch);
+    }
+    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.45 * gainMult, pitch);
+    this.synthHiHat(t, 0.03, 0.12 * gainMult, pitch);
 
     const bass = [73.42, 73.42, 146.83, 73.42, 87.31, 73.42, 130.81, 73.42];
     const b = bass[step % 8];
-    if (b > 0) this.synthBass(t, b, 0.12, 0.4 * gainMult);
+    if (b > 0) this.synthBass(t, b * pitch, 0.12, 0.4 * gainMult);
 
     const lead = [293.66, 0, 349.23, 0, 440.0, 0, 523.25, 0, 587.33, 0, 523.25, 0, 440.0, 0, 349.23, 0];
     const l = lead[step % 16];
-    if (l > 0) this.synthLead(t, l, 0.12, 0.28 * gainMult);
+    if (l > 0) this.synthLead(t, l * pitch, 0.12, 0.28 * gainMult);
   }
 
-  private playFactoryTrackStep(step: number, t: number) {
-    const gainMult = this.audio.soundConfigs.bgm_battle?.volumeGain || 1.0;
+  private playFactoryTrackStep(step: number, t: number, pitch: number, gainMult: number) {
     const barStep = step % 16;
-    if (barStep === 0 || barStep === 8) this.synthKick(t, 0.48 * gainMult);
-    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.4 * gainMult);
-    if (step % 2 === 0) this.synthHiHat(t, 0.04, 0.15 * gainMult);
+    if (barStep === 0 || barStep === 8) this.synthKick(t, 0.48 * gainMult, pitch);
+    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.4 * gainMult, pitch);
+    if (step % 2 === 0) this.synthHiHat(t, 0.04, 0.15 * gainMult, pitch);
 
     const bass = [98.0, 0, 196.0, 0, 98.0, 0, 146.83, 0];
     const b = bass[step % 8];
-    if (b > 0) this.synthBass(t, b, 0.14, 0.35 * gainMult);
+    if (b > 0) this.synthBass(t, b * pitch, 0.14, 0.35 * gainMult);
 
     const lead = [392.0, 587.33, 783.99, 587.33, 392.0, 659.25, 783.99, 659.25];
     const l = lead[step % 8];
-    if (l > 0) this.synthLead(t, l, 0.13, 0.25 * gainMult);
+    if (l > 0) this.synthLead(t, l * pitch, 0.13, 0.25 * gainMult);
   }
 
-  private playDesertTrackStep(step: number, t: number) {
-    const gainMult = this.audio.soundConfigs.bgm_battle?.volumeGain || 1.0;
+  private playDesertTrackStep(step: number, t: number, pitch: number, gainMult: number) {
     const barStep = step % 16;
-    if (barStep === 0 || barStep === 6 || barStep === 10) this.synthKick(t, 0.46 * gainMult);
-    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.38 * gainMult);
-    if (step % 2 === 0) this.synthHiHat(t, 0.04, 0.13 * gainMult);
+    if (barStep === 0 || barStep === 6 || barStep === 10) this.synthKick(t, 0.46 * gainMult, pitch);
+    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.38 * gainMult, pitch);
+    if (step % 2 === 0) this.synthHiHat(t, 0.04, 0.13 * gainMult, pitch);
 
     const bass = [110.0, 0, 164.81, 0, 110.0, 0, 130.81, 0];
     const b = bass[step % 8];
-    if (b > 0) this.synthBass(t, b, 0.15, 0.35 * gainMult);
+    if (b > 0) this.synthBass(t, b * pitch, 0.15, 0.35 * gainMult);
 
     const lead = [440.0, 466.16, 554.37, 587.33, 659.25, 698.46, 880.0, 659.25];
     const l = lead[step % 8];
-    if (l > 0) this.synthLead(t, l, 0.14, 0.27 * gainMult);
+    if (l > 0) this.synthLead(t, l * pitch, 0.14, 0.27 * gainMult);
   }
 
-  private playCyberpunkTrackStep(step: number, t: number) {
-    const gainMult = this.audio.soundConfigs.bgm_battle?.volumeGain || 1.0;
+  private playCyberpunkTrackStep(step: number, t: number, pitch: number, gainMult: number) {
     const barStep = step % 16;
-    if (barStep === 0 || barStep === 4 || barStep === 8 || barStep === 12) this.synthKick(t, 0.5 * gainMult);
-    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.42 * gainMult);
-    this.synthHiHat(t, 0.03, 0.14 * gainMult);
+    if (barStep === 0 || barStep === 4 || barStep === 8 || barStep === 12) {
+      this.synthKick(t, 0.5 * gainMult, pitch);
+    }
+    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.42 * gainMult, pitch);
+    this.synthHiHat(t, 0.03, 0.14 * gainMult, pitch);
 
     const bass = [65.41, 65.41, 130.81, 65.41, 77.78, 65.41, 116.54, 65.41];
     const b = bass[step % 8];
-    if (b > 0) this.synthBass(t, b, 0.12, 0.42 * gainMult);
+    if (b > 0) this.synthBass(t, b * pitch, 0.12, 0.42 * gainMult);
 
     const lead = [523.25, 0, 659.25, 0, 783.99, 0, 1046.5, 0, 932.33, 0, 783.99, 0, 659.25, 0, 523.25, 0];
     const l = lead[step % 16];
-    if (l > 0) this.synthLead(t, l, 0.12, 0.28 * gainMult);
+    if (l > 0) this.synthLead(t, l * pitch, 0.12, 0.28 * gainMult);
   }
 
-  private playIceCastleTrackStep(step: number, t: number) {
-    const gainMult = this.audio.soundConfigs.bgm_battle?.volumeGain || 1.0;
+  private playIceCastleTrackStep(step: number, t: number, pitch: number, gainMult: number) {
     const barStep = step % 16;
-    if (barStep === 0 || barStep === 8) this.synthKick(t, 0.42 * gainMult);
-    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.36 * gainMult);
-    if (step % 2 === 0) this.synthHiHat(t, 0.05, 0.15 * gainMult);
+    if (barStep === 0 || barStep === 8) this.synthKick(t, 0.42 * gainMult, pitch);
+    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.36 * gainMult, pitch);
+    if (step % 2 === 0) this.synthHiHat(t, 0.05, 0.15 * gainMult, pitch);
 
     const bass = [130.81, 0, 196.0, 0, 155.56, 0, 233.08, 0];
     const b = bass[step % 8];
-    if (b > 0) this.synthBass(t, b, 0.16, 0.32 * gainMult);
+    if (b > 0) this.synthBass(t, b * pitch, 0.16, 0.32 * gainMult);
 
     const lead = [1046.5, 0, 1318.5, 0, 1567.98, 0, 2093.0, 0];
     const l = lead[step % 8];
-    if (l > 0) this.synthLead(t, l, 0.12, 0.22 * gainMult);
+    if (l > 0) this.synthLead(t, l * pitch, 0.12, 0.22 * gainMult);
   }
 
-  private playSpaceStationTrackStep(step: number, t: number) {
-    const gainMult = this.audio.soundConfigs.bgm_battle?.volumeGain || 1.0;
+  private playSpaceStationTrackStep(step: number, t: number, pitch: number, gainMult: number) {
     const barStep = step % 16;
-    if (barStep === 0 || barStep === 6 || barStep === 10) this.synthKick(t, 0.46 * gainMult);
-    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.4 * gainMult);
-    if (step % 2 === 0) this.synthHiHat(t, 0.04, 0.14 * gainMult);
+    if (barStep === 0 || barStep === 6 || barStep === 10) this.synthKick(t, 0.46 * gainMult, pitch);
+    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.4 * gainMult, pitch);
+    if (step % 2 === 0) this.synthHiHat(t, 0.04, 0.14 * gainMult, pitch);
 
     const bass = [87.31, 0, 174.61, 0, 116.54, 0, 233.08, 0];
     const b = bass[step % 8];
-    if (b > 0) this.synthBass(t, b, 0.14, 0.36 * gainMult);
+    if (b > 0) this.synthBass(t, b * pitch, 0.14, 0.36 * gainMult);
 
     const lead = [698.46, 880.0, 1046.5, 880.0, 698.46, 932.33, 1174.66, 932.33];
     const l = lead[step % 8];
-    if (l > 0) this.synthLead(t, l, 0.13, 0.26 * gainMult);
+    if (l > 0) this.synthLead(t, l * pitch, 0.13, 0.26 * gainMult);
   }
 
-  private playToxicSewerTrackStep(step: number, t: number) {
-    const gainMult = this.audio.soundConfigs.bgm_battle?.volumeGain || 1.0;
+  private playToxicSewerTrackStep(step: number, t: number, pitch: number, gainMult: number) {
     const barStep = step % 16;
-    if (barStep === 0 || barStep === 8) this.synthKick(t, 0.48 * gainMult);
-    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.4 * gainMult);
-    this.synthHiHat(t, 0.03, 0.11 * gainMult);
+    if (barStep === 0 || barStep === 8) this.synthKick(t, 0.48 * gainMult, pitch);
+    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.4 * gainMult, pitch);
+    this.synthHiHat(t, 0.03, 0.11 * gainMult, pitch);
 
     const bass = [82.41, 164.81, 82.41, 196.0, 82.41, 220.0, 82.41, 164.81];
     const b = bass[step % 8];
-    if (b > 0) this.synthBass(t, b, 0.12, 0.4 * gainMult);
+    if (b > 0) this.synthBass(t, b * pitch, 0.12, 0.4 * gainMult);
 
     const lead = [329.63, 0, 392.0, 0, 440.0, 0, 493.88, 0];
     const l = lead[step % 8];
-    if (l > 0) this.synthLead(t, l, 0.14, 0.25 * gainMult);
+    if (l > 0) this.synthLead(t, l * pitch, 0.14, 0.25 * gainMult);
   }
 
-  private playCandyParkTrackStep(step: number, t: number) {
-    const gainMult = this.audio.soundConfigs.bgm_battle?.volumeGain || 1.0;
+  private playCandyParkTrackStep(step: number, t: number, pitch: number, gainMult: number) {
     const barStep = step % 16;
-    if (barStep === 0 || barStep === 4 || barStep === 8 || barStep === 12) this.synthKick(t, 0.48 * gainMult);
-    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.42 * gainMult);
-    this.synthHiHat(t, 0.03, 0.16 * gainMult);
+    if (barStep === 0 || barStep === 4 || barStep === 8 || barStep === 12) {
+      this.synthKick(t, 0.48 * gainMult, pitch);
+    }
+    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.42 * gainMult, pitch);
+    this.synthHiHat(t, 0.03, 0.16 * gainMult, pitch);
 
     const bass = [130.81, 0, 196.0, 0, 164.81, 0, 220.0, 0];
     const b = bass[step % 8];
-    if (b > 0) this.synthBass(t, b, 0.13, 0.35 * gainMult);
+    if (b > 0) this.synthBass(t, b * pitch, 0.13, 0.35 * gainMult);
 
     const lead = [523.25, 659.25, 783.99, 1046.5, 880.0, 783.99, 659.25, 523.25];
     const l = lead[step % 8];
-    if (l > 0) this.synthLead(t, l, 0.13, 0.3 * gainMult);
+    if (l > 0) this.synthLead(t, l * pitch, 0.13, 0.3 * gainMult);
   }
 
-  private playHauntedGraveyardTrackStep(step: number, t: number) {
-    const gainMult = this.audio.soundConfigs.bgm_battle?.volumeGain || 1.0;
+  private playHauntedGraveyardTrackStep(step: number, t: number, pitch: number, gainMult: number) {
     const barStep = step % 16;
-    if (barStep === 0 || barStep === 8) this.synthKick(t, 0.45 * gainMult);
-    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.38 * gainMult);
-    if (step % 2 === 0) this.synthHiHat(t, 0.05, 0.12 * gainMult);
+    if (barStep === 0 || barStep === 8) this.synthKick(t, 0.45 * gainMult, pitch);
+    if (barStep === 4 || barStep === 12) this.synthSnare(t, 0.38 * gainMult, pitch);
+    if (step % 2 === 0) this.synthHiHat(t, 0.05, 0.12 * gainMult, pitch);
 
     const bass = [73.42, 0, 110.0, 0, 87.31, 0, 130.81, 0];
     const b = bass[step % 8];
-    if (b > 0) this.synthBass(t, b, 0.16, 0.38 * gainMult);
+    if (b > 0) this.synthBass(t, b * pitch, 0.16, 0.38 * gainMult);
 
     const lead = [293.66, 0, 349.23, 0, 440.0, 0, 349.23, 0, 587.33, 0, 523.25, 0, 440.0, 0, 349.23, 0];
     const l = lead[step % 16];
-    if (l > 0) this.synthLead(t, l, 0.16, 0.28 * gainMult);
+    if (l > 0) this.synthLead(t, l * pitch, 0.16, 0.28 * gainMult);
   }
 
-  private playTitleTrackStep(step: number, t: number) {
-    const cfg = this.audio.soundConfigs.bgm_title;
-    const pitch = cfg ? cfg.pitchMultiplier : 1.0;
-    const gainMult = cfg ? cfg.volumeGain : 1.0;
-
+  private playTitleTrackStep(step: number, t: number, pitch: number, gainMult: number) {
     const bar = Math.floor((step % 1024) / 16);
     const barStep = step % 16;
 
@@ -360,7 +478,7 @@ export class MusicSequencer {
 
     if (step % 2 === 0 && !isDrumRoll) {
       const isOpen = barStep === 2 || barStep === 10;
-      this.synthHiHat(t, (isOpen ? 0.07 : 0.03) * pitch, (isOpen ? 0.16 : 0.09) * gainMult);
+      this.synthHiHat(t, isOpen ? 0.07 : 0.03, (isOpen ? 0.16 : 0.09) * gainMult, pitch);
     }
 
     const C2 = 65.41, D2 = 73.42, E2 = 82.41, F2 = 87.31, G2 = 98.00, A2 = 110.00, Bb2 = 116.54, B2 = 123.47;
@@ -372,21 +490,23 @@ export class MusicSequencer {
       const introBass = [C3, 0, C3, 0, G2, 0, C3, 0, F2, 0, G2, 0, C3, 0, G2, 0];
       bFreq = introBass[barStep];
     } else if (bar < 24) {
-      const patternA = (bar % 4 === 0)
-        ? [C2, 0, C3, 0, E2, 0, G2, 0, A2, 0, Bb2, 0, B2, 0, G2, 0]
-        : (bar % 4 === 1)
-        ? [F2, 0, F3, 0, A2, 0, C3, 0, G2, 0, G3, 0, B2, 0, D3, 0]
-        : (bar % 4 === 2)
-        ? [C2, 0, E2, 0, G2, 0, C3, 0, A2, 0, F2, 0, D2, 0, G2, 0]
-        : [C2, 0, G2, 0, C3, 0, Bb2, 0, A2, 0, Ab2, 0, G2, 0, G3, 0];
+      const patternA =
+        bar % 4 === 0
+          ? [C2, 0, C3, 0, E2, 0, G2, 0, A2, 0, Bb2, 0, B2, 0, G2, 0]
+          : bar % 4 === 1
+            ? [F2, 0, F3, 0, A2, 0, C3, 0, G2, 0, G3, 0, B2, 0, D3, 0]
+            : bar % 4 === 2
+              ? [C2, 0, E2, 0, G2, 0, C3, 0, A2, 0, F2, 0, D2, 0, G2, 0]
+              : [C2, 0, G2, 0, C3, 0, Bb2, 0, A2, 0, Ab2, 0, G2, 0, G3, 0];
       bFreq = patternA[barStep];
     } else if (bar < 40) {
       const patternB = [C2, 0, C2, C3, 0, G2, C3, 0, F2, 0, F2, F3, 0, G2, G3, 0];
       bFreq = patternB[barStep];
     } else if (bar < 52) {
-      const patternC = (bar % 2 === 0)
-        ? [A2, 0, A3, 0, C3, 0, E3, 0, D2, 0, D3, 0, F2, 0, A2, 0]
-        : [E2, 0, E3, 0, G2, 0, B2, 0, A2, 0, C3, 0, E3, 0, G3, 0];
+      const patternC =
+        bar % 2 === 0
+          ? [A2, 0, A3, 0, C3, 0, E3, 0, D2, 0, D3, 0, F2, 0, A2, 0]
+          : [E2, 0, E3, 0, G2, 0, B2, 0, A2, 0, C3, 0, E3, 0, G3, 0];
       bFreq = patternC[barStep];
     } else {
       if (bar < 60) {
@@ -515,13 +635,13 @@ export class MusicSequencer {
     this.audio.startSharedNoiseSlice(filter, t, dur);
   }
 
-  private synthHiHat(t: number, dur: number, vol: number) {
+  private synthHiHat(t: number, dur: number, vol: number, pitch = 1.0) {
     const ctx = this.audio.ctx;
     const musicGain = this.audio.musicGain;
     if (!ctx || !musicGain) return;
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.value = 8000;
+    filter.frequency.value = 8000 * Math.max(0.5, Math.min(2.0, pitch));
     filter.Q.value = 5.0;
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(vol, t);

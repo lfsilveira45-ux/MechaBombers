@@ -10,11 +10,19 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { MountType } from '../game/types';
 import { MOUNTS } from '../game/constants';
 import { createMountMesh, animateMountMesh } from '../graphics/models';
 import { disposeObjectSafely } from '../graphics/outlineUtils';
+import { createStylizedMaterial, updateStylizedLightingContext } from '../graphics/stylizedLighting';
+import {
+  getUiViewerDpr,
+  isRendererContextLost,
+  readViewerGraphicsPrefs,
+  resolveUiViewerTargetFps,
+  shouldUseUiViewerAntialias,
+  startViewerRenderLoop,
+} from '../graphics/uiViewerUtils';
 import { Play, Pause, Sparkles, Shield, Zap } from 'lucide-react';
 
 interface MountMural3DProps {
@@ -61,7 +69,7 @@ export const MountMural3D: React.FC<MountMural3DProps> = ({
   className = 'w-full h-full min-h-[340px]',
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
-  const [isRunningMotion, setIsRunningMotion] = useState(false);
+  const [isRunningMotion, setIsRunningMotion] = useState(true);
   const isRunningRef = useRef(isRunningMotion);
   isRunningRef.current = isRunningMotion;
 
@@ -88,24 +96,22 @@ export const MountMural3D: React.FC<MountMural3DProps> = ({
     camera.position.set(0, 0.05, 11.2);
     camera.lookAt(0, 0.02, 0);
 
+    const prefs = readViewerGraphicsPrefs();
+
     // 3. Renderer
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: shouldUseUiViewerAntialias(prefs),
       alpha: false,
+      stencil: false,
       powerPreference: 'high-performance',
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.0));
+    renderer.setPixelRatio(getUiViewerDpr(prefs, 1.25));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.35;
     renderer.shadowMap.enabled = false;
-
-    // Environment reflections
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
-    pmremGenerator.dispose();
+    scene.environment = null;
 
     container.appendChild(renderer.domElement);
 
@@ -128,14 +134,14 @@ export const MountMural3D: React.FC<MountMural3DProps> = ({
     // 5. Mural Wall & Risers
     const wallMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(18, 10),
-      new THREE.MeshStandardMaterial({ color: 0x0a1020, roughness: 0.5, metalness: 0.6 })
+      createStylizedMaterial('matte', { color: 0x0a1020 })
     );
     wallMesh.position.set(0, 0.1, -1.8);
     scene.add(wallMesh);
 
     const riserMesh = new THREE.Mesh(
       new THREE.BoxGeometry(10.5, 0.28, 1.8),
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.75 })
+      createStylizedMaterial('painted_armor', { color: 0x0f172a })
     );
     riserMesh.position.set(0, 0.58, -0.6);
     scene.add(riserMesh);
@@ -169,10 +175,8 @@ export const MountMural3D: React.FC<MountMural3DProps> = ({
       const def = MOUNTS[mountType] || MOUNTS.blue_raptor;
       const accentHex = parseInt(def.accent.replace('#', '0x'), 16);
 
-      const pedMat = new THREE.MeshStandardMaterial({
+      const pedMat = createStylizedMaterial('metal', {
         color: 0x0b1120,
-        roughness: 0.25,
-        metalness: 0.85,
       });
       const pedestal = new THREE.Mesh(pedGeom, pedMat);
       pedestal.position.set(x, y - 0.06, z);
@@ -245,7 +249,11 @@ export const MountMural3D: React.FC<MountMural3DProps> = ({
       return cachedRect;
     };
 
+    let lastMoveRaycastMs = 0;
     const handlePointerMove = (e: MouseEvent) => {
+      const now = performance.now();
+      if (now - lastMoveRaycastMs < 32) return;
+      lastMoveRaycastMs = now;
       const rect = getCanvasRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -280,15 +288,16 @@ export const MountMural3D: React.FC<MountMural3DProps> = ({
     };
 
     const domElement = renderer.domElement;
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+    };
     domElement.addEventListener('mousemove', handlePointerMove);
     domElement.addEventListener('click', handlePointerClick);
+    domElement.addEventListener('webglcontextlost', handleContextLost, false);
 
-    // 8. Animation Loop
-    let animId: number;
-    const clock = new THREE.Clock();
-
-    const animate = () => {
-      const time = clock.getElapsedTime();
+    const muralTarget = new THREE.Vector3(0, 0.02, 0);
+    // 8. Animation Loop (throttled & visibility-aware)
+    const renderFrame = (_dt: number, time: number) => {
       const currentSelected = selectedRef.current;
       const isMoving = isRunningRef.current;
 
@@ -301,16 +310,8 @@ export const MountMural3D: React.FC<MountMural3DProps> = ({
         entry.mesh.rotation.set(0, isSelected ? 0.44 + Math.sin(time * 1.4) * 0.14 : 0.44, 0);
 
         // Run full skeletal articulation animation (with periodic Bazooka jaw-cannon showcase)
-        animateMountMesh(entry.mesh, entry.mountType, isMoving, pTime, { inGame: false });
-
-        // Vertical bobbing
-        if (isMoving) {
-          const runBounce = Math.abs(Math.sin(pTime * 16)) * 0.08;
-          entry.mesh.position.set(entry.baseX, entry.baseY + runBounce, entry.baseZ);
-        } else {
-          const idleBob = Math.sin(pTime * 3) * 0.02;
-          entry.mesh.position.set(entry.baseX, entry.baseY + idleBob, entry.baseZ);
-        }
+        const mountMotion = animateMountMesh(entry.mesh, entry.mountType, isMoving, pTime, { inGame: false });
+        entry.mesh.position.set(entry.baseX, entry.baseY + mountMotion.bounceY, entry.baseZ);
 
         // Highlight
         const colMat = entry.lightColumn.material as THREE.MeshBasicMaterial;
@@ -336,19 +337,13 @@ export const MountMural3D: React.FC<MountMural3DProps> = ({
         }
       });
 
-      try {
-        const gl = renderer.getContext();
-        if (gl && !gl.isContextLost()) {
+      if (!isRendererContextLost(renderer)) {
+        try {
+          updateStylizedLightingContext('studio', camera, dirKey.position, muralTarget);
           renderer.render(scene, camera);
-        }
-      } catch {
-        // Safe catch
+        } catch {}
       }
-
-      animId = requestAnimationFrame(animate);
     };
-
-    animate();
 
     const handleResize = () => {
       if (!container) return;
@@ -357,22 +352,39 @@ export const MountMural3D: React.FC<MountMural3DProps> = ({
       height = Math.max(container.clientHeight || 420, 240);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(getUiViewerDpr(prefs, 1.25));
       renderer.setSize(width, height);
     };
+
+    const handleContextRestored = () => {
+      handleResize();
+    };
+    domElement.addEventListener('webglcontextrestored', handleContextRestored, false);
 
     const resizeObserver = new ResizeObserver(handleResize);
     resizeObserver.observe(container);
 
+    const renderLoop = startViewerRenderLoop({
+      element: container,
+      targetFps: resolveUiViewerTargetFps(30, prefs),
+      pauseOnModal: true,
+      onFrame: renderFrame,
+    });
+
     return () => {
-      cancelAnimationFrame(animId);
+      renderLoop.stop();
       resizeObserver.disconnect();
       domElement.removeEventListener('mousemove', handlePointerMove);
       domElement.removeEventListener('click', handlePointerClick);
+      domElement.removeEventListener('webglcontextlost', handleContextLost);
+      domElement.removeEventListener('webglcontextrestored', handleContextRestored);
 
       disposeObjectSafely(scene);
-      envTex.dispose();
 
       renderer.dispose();
+      try {
+        renderer.forceContextLoss();
+      } catch {}
       if (container.contains(renderer.domElement)) {
         container.removeChild(renderer.domElement);
       }

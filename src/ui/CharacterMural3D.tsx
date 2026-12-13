@@ -13,11 +13,20 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CharacterId } from '../game/types';
 import { CHARACTERS } from '../game/constants';
 import { createBombermanMesh, setRobotVisorExpression } from '../graphics/models';
+import { disposeObjectSafely } from '../graphics/outlineUtils';
 import { getCharacterNeonColor, VisorExpression } from '../graphics/textureGenerator';
+import { createStylizedMaterial, updateStylizedLightingContext } from '../graphics/stylizedLighting';
+import {
+  getUiViewerDpr,
+  isRendererContextLost,
+  readViewerGraphicsPrefs,
+  resolveUiViewerTargetFps,
+  shouldUseUiViewerAntialias,
+  startViewerRenderLoop,
+} from '../graphics/uiViewerUtils';
 
 interface CharacterMural3DProps {
   selectedCharacterId: CharacterId;
@@ -216,23 +225,22 @@ export const CharacterMural3D: React.FC<CharacterMural3DProps> = ({
     camera.position.set(0, 0.34, 7.2);
     camera.lookAt(0, 0.24, 0);
 
+    const prefs = readViewerGraphicsPrefs();
+
     // 3. Renderer
     const renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: shouldUseUiViewerAntialias(prefs),
       alpha: false,
+      stencil: false,
       powerPreference: 'high-performance',
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.0));
+    renderer.setPixelRatio(getUiViewerDpr(prefs, 1.25));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.28;
     renderer.shadowMap.enabled = false;
-
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
-    pmremGenerator.dispose();
+    scene.environment = null;
 
     container.appendChild(renderer.domElement);
 
@@ -254,10 +262,8 @@ export const CharacterMural3D: React.FC<CharacterMural3DProps> = ({
 
     // 5. Tiered Gallery Architecture
     const wallGeom = new THREE.PlaneGeometry(22, 11);
-    const wallMat = new THREE.MeshStandardMaterial({
+    const wallMat = createStylizedMaterial('matte', {
       color: 0xf1f5f9,
-      roughness: 0.72,
-      metalness: 0.08,
     });
     const wallMesh = new THREE.Mesh(wallGeom, wallMat);
     wallMesh.position.set(0, 0.4, -1.75);
@@ -269,10 +275,8 @@ export const CharacterMural3D: React.FC<CharacterMural3DProps> = ({
     scene.add(gridHelper);
 
     // Ground gallery floor for lower row
-    const lowerFloorMat = new THREE.MeshStandardMaterial({
+    const lowerFloorMat = createStylizedMaterial('matte', {
       color: 0xe2e8f0,
-      roughness: 0.55,
-      metalness: 0.15,
     });
     const lowerFloor = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.2, 2.4), lowerFloorMat);
     lowerFloor.position.set(0, -1.04, 0.56);
@@ -280,10 +284,8 @@ export const CharacterMural3D: React.FC<CharacterMural3DProps> = ({
 
     // Upper Tier Architectural Riser Shelf
     const riserGeom = new THREE.BoxGeometry(10.6, 0.24, 1.9);
-    const riserMat = new THREE.MeshStandardMaterial({
+    const riserMat = createStylizedMaterial('painted_armor', {
       color: 0xf8fafc,
-      roughness: 0.4,
-      metalness: 0.2,
     });
     const riserMesh = new THREE.Mesh(riserGeom, riserMat);
     riserMesh.position.set(0, 0.28, -0.68);
@@ -344,10 +346,8 @@ export const CharacterMural3D: React.FC<CharacterMural3DProps> = ({
       opacity: 0.85,
       depthWrite: false,
     });
-    const pedCapMat = new THREE.MeshStandardMaterial({
+    const pedCapMat = createStylizedMaterial('metal', {
       color: 0x1e293b,
-      roughness: 0.38,
-      metalness: 0.45,
     });
 
     ROBOT_LAYOUTS.forEach((layout, index) => {
@@ -357,10 +357,8 @@ export const CharacterMural3D: React.FC<CharacterMural3DProps> = ({
       const neonHex = parseInt(neonColorStr.replace('#', '0x'), 16);
 
       // Pedestal
-      const pedMat = new THREE.MeshStandardMaterial({
+      const pedMat = createStylizedMaterial('painted_armor', {
         color: 0xf8fafc,
-        roughness: 0.28,
-        metalness: 0.3,
       });
       const pedestal = new THREE.Mesh(pedGeom, pedMat);
       pedestal.position.set(x, y - 0.06, z);
@@ -449,9 +447,14 @@ export const CharacterMural3D: React.FC<CharacterMural3DProps> = ({
     const raycaster = new THREE.Raycaster();
     const mouse = new THREE.Vector2(-999, -999);
     let hoveredCharId: CharacterId | null = null;
+    let lastMoveRaycastMs = 0;
 
     const handlePointerMove = (e: MouseEvent) => {
+      const now = performance.now();
+      if (now - lastMoveRaycastMs < 32) return;
+      lastMoveRaycastMs = now;
       const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
       mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
@@ -469,6 +472,7 @@ export const CharacterMural3D: React.FC<CharacterMural3DProps> = ({
 
     const handlePointerClick = (e: MouseEvent) => {
       const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
       mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
@@ -482,16 +486,16 @@ export const CharacterMural3D: React.FC<CharacterMural3DProps> = ({
     };
 
     const domElement = renderer.domElement;
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+    };
     domElement.addEventListener('mousemove', handlePointerMove);
     domElement.addEventListener('click', handlePointerClick);
+    domElement.addEventListener('webglcontextlost', handleContextLost, false);
 
-    // 8. Animation Loop
-    let animId: number;
-    const clock = new THREE.Clock();
-
-    const animate = () => {
-      const dt = Math.min(clock.getDelta(), 0.05);
-      const time = clock.getElapsedTime();
+    const muralTarget = new THREE.Vector3(0, 0.24, 0);
+    // 8. Animation Loop (throttled & visibility-aware)
+    const renderFrame = (dt: number, time: number) => {
       const currentSelected = selectedCharRef.current;
 
       robotEntries.forEach((entry, i) => {
@@ -635,14 +639,12 @@ export const CharacterMural3D: React.FC<CharacterMural3DProps> = ({
         }
       });
 
-      try {
-        const gl = renderer.getContext();
-        if (gl && !gl.isContextLost()) {
+      if (!isRendererContextLost(renderer)) {
+        try {
+          updateStylizedLightingContext('studio', camera, dirKey.position, muralTarget);
           renderer.render(scene, camera);
-        }
-      } catch {}
-
-      animId = requestAnimationFrame(animate);
+        } catch {}
+      }
     };
 
     // 9. Tight Responsive Camera & 2D Label Projection
@@ -677,6 +679,7 @@ export const CharacterMural3D: React.FC<CharacterMural3DProps> = ({
       camera.position.set(0, 0.34, finalZ);
       camera.lookAt(0, 0.24, 0);
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(getUiViewerDpr(prefs, 1.25));
       renderer.setSize(width, height);
 
       const coords: Record<string, { x: number; y: number }> = {};
@@ -692,31 +695,33 @@ export const CharacterMural3D: React.FC<CharacterMural3DProps> = ({
       setLabelCoords(coords);
     };
 
+    const handleContextRestored = () => {
+      updateCameraAndLabels();
+    };
+    domElement.addEventListener('webglcontextrestored', handleContextRestored, false);
+
     updateCameraAndLabels();
     const resizeObserver = new ResizeObserver(updateCameraAndLabels);
     resizeObserver.observe(container);
 
-    animate();
+    const renderLoop = startViewerRenderLoop({
+      element: container,
+      targetFps: resolveUiViewerTargetFps(30, prefs),
+      pauseOnModal: true,
+      onFrame: renderFrame,
+    });
 
     return () => {
-      cancelAnimationFrame(animId);
+      renderLoop.stop();
       resizeObserver.disconnect();
       domElement.removeEventListener('mousemove', handlePointerMove);
       domElement.removeEventListener('click', handlePointerClick);
+      domElement.removeEventListener('webglcontextlost', handleContextLost);
+      domElement.removeEventListener('webglcontextrestored', handleContextRestored);
 
-      scene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.geometry?.dispose();
-          if (Array.isArray(obj.material)) {
-            obj.material.forEach((m) => m.dispose());
-          } else if (obj.material) {
-            obj.material.dispose();
-          }
-        }
-      });
+      disposeObjectSafely(scene);
 
       bgTex.dispose();
-      envTex.dispose();
       shadowTex.dispose();
 
       renderer.dispose();

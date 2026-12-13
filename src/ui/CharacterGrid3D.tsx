@@ -6,12 +6,20 @@
 
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CharacterId } from '../game/types';
 import { CHARACTERS } from '../game/constants';
 import { createBombermanMesh, setRobotVisorExpression } from '../graphics/models';
 import { disposeObjectSafely } from '../graphics/outlineUtils';
 import { VisorExpression } from '../graphics/textureGenerator';
+import { createStylizedMaterial, updateStylizedLightingContext } from '../graphics/stylizedLighting';
+import {
+  getUiViewerDpr,
+  isRendererContextLost,
+  readViewerGraphicsPrefs,
+  resolveUiViewerTargetFps,
+  shouldUseUiViewerAntialias,
+  startViewerRenderLoop,
+} from '../graphics/uiViewerUtils';
 
 export const CHARACTER_ORDER: CharacterId[] = [
   'vektor',
@@ -44,6 +52,7 @@ interface CharacterGrid3DProps {
   slotRefs: React.MutableRefObject<Partial<Record<CharacterId, HTMLDivElement | null>>>;
   selectedCharId: CharacterId;
   hoveredCharId: CharacterId | null;
+  onReady?: () => void;
 }
 
 function createContactShadowTexture(): THREE.CanvasTexture {
@@ -87,24 +96,30 @@ export const CharacterGrid3D: React.FC<CharacterGrid3DProps> = ({
   slotRefs,
   selectedCharId,
   hoveredCharId,
+  onReady,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const selectedRef = useRef<CharacterId>(selectedCharId);
   selectedRef.current = selectedCharId;
   const hoveredRef = useRef<CharacterId | null>(hoveredCharId);
   hoveredRef.current = hoveredCharId;
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = gridContainerRef.current;
     if (!canvas || !container) return;
 
+    const prefs = readViewerGraphicsPrefs();
+
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
         canvas,
         alpha: true,
-        antialias: true,
+        stencil: false,
+        antialias: shouldUseUiViewerAntialias(prefs),
         powerPreference: 'high-performance',
       });
     } catch (err) {
@@ -115,7 +130,7 @@ export const CharacterGrid3D: React.FC<CharacterGrid3DProps> = ({
     const updateRendererSize = () => {
       const w = Math.max(120, container.clientWidth || 800);
       const h = Math.max(120, container.clientHeight || 420);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.0));
+      renderer.setPixelRatio(getUiViewerDpr(prefs, 1.25));
       renderer.setSize(w, h, false);
     };
 
@@ -127,14 +142,7 @@ export const CharacterGrid3D: React.FC<CharacterGrid3DProps> = ({
     updateRendererSize();
 
     const scene = new THREE.Scene();
-
-    let envTex: THREE.Texture | null = null;
-    try {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-      scene.environment = envTex;
-      pmrem.dispose();
-    } catch {}
+    scene.environment = null;
 
     // Crisp 3-point arcade studio lighting (translation-invariant across all X bays)
     const ambient = new THREE.AmbientLight(0xffffff, 1.05);
@@ -165,17 +173,13 @@ export const CharacterGrid3D: React.FC<CharacterGrid3DProps> = ({
     });
 
     const navyRimGeom = new THREE.CylinderGeometry(0.67, 0.72, 0.045, 36);
-    const navyRimMat = new THREE.MeshStandardMaterial({
+    const navyRimMat = createStylizedMaterial('painted_armor', {
       color: 0x0f2b5b,
-      roughness: 0.35,
-      metalness: 0.3,
     });
 
     const whiteBevelGeom = new THREE.CylinderGeometry(0.62, 0.66, 0.045, 36);
-    const whiteBevelMat = new THREE.MeshStandardMaterial({
+    const whiteBevelMat = createStylizedMaterial('gloss_candy', {
       color: 0xf8fafc,
-      roughness: 0.22,
-      metalness: 0.15,
     });
 
     const topDiscGeom = new THREE.CylinderGeometry(0.55, 0.59, 0.04, 36);
@@ -200,10 +204,8 @@ export const CharacterGrid3D: React.FC<CharacterGrid3DProps> = ({
       whiteBevel.position.y = -0.036;
       root.add(whiteBevel);
 
-      const topMat = new THREE.MeshStandardMaterial({
+      const topMat = createStylizedMaterial('painted_armor', {
         color: pedColor,
-        roughness: 0.22,
-        metalness: 0.28,
       });
       const topDisc = new THREE.Mesh(topDiscGeom, topMat);
       topDisc.position.y = -0.012;
@@ -261,22 +263,16 @@ export const CharacterGrid3D: React.FC<CharacterGrid3DProps> = ({
     });
     resizeObserver.observe(container);
 
-    let disposed = false;
-    let animId = 0;
-    const clock = new THREE.Clock();
     const rendererSize = new THREE.Vector2();
+    const slotKeyPos = new THREE.Vector3();
+    const slotTargetPos = new THREE.Vector3();
 
-    const animate = () => {
-      if (disposed) return;
-
-      const dt = Math.min(clock.getDelta(), 0.05);
-      const time = clock.getElapsedTime();
+    const renderFrame = (dt: number, time: number) => {
       const selected = selectedRef.current;
       const hovered = hoveredRef.current;
 
       const canvasRect = canvas.getBoundingClientRect();
       if (canvasRect.width < 10 || canvasRect.height < 10) {
-        animId = requestAnimationFrame(animate);
         return;
       }
 
@@ -285,12 +281,11 @@ export const CharacterGrid3D: React.FC<CharacterGrid3DProps> = ({
       const ch = Math.round(canvasRect.height);
       renderer.getSize(rendererSize);
       if (Math.abs(rendererSize.x - cw) > 1 || Math.abs(rendererSize.y - ch) > 1) {
+        renderer.setPixelRatio(getUiViewerDpr(prefs, 1.5));
         renderer.setSize(cw, ch, false);
       }
 
-      const gl = renderer.getContext();
-      if (gl && gl.isContextLost()) {
-        animId = requestAnimationFrame(animate);
+      if (isRendererContextLost(renderer)) {
         return;
       }
 
@@ -395,22 +390,59 @@ export const CharacterGrid3D: React.FC<CharacterGrid3DProps> = ({
         const camDist = Math.max(distForH, distForW) + 0.18;
 
         camera.position.set(rig.xOffset, 0.88, camDist);
-        camera.lookAt(rig.xOffset, 0.56, 0);
+        slotTargetPos.set(rig.xOffset, 0.56, 0);
+        camera.lookAt(slotTargetPos);
         camera.updateProjectionMatrix();
+
+        slotKeyPos.set(rig.xOffset + 2.8, 6.2, 5.4);
+        updateStylizedLightingContext('studio', camera, slotKeyPos, slotTargetPos);
 
         renderer.setViewport(vpX, vpY, vpW, vpH);
         renderer.setScissor(scLeft, scBottom, scW, scH);
         renderer.render(scene, camera);
       }
 
-      animId = requestAnimationFrame(animate);
     };
 
-    animId = requestAnimationFrame(animate);
+    const renderLoop = startViewerRenderLoop({
+      element: canvas,
+      targetFps: resolveUiViewerTargetFps(30, prefs),
+      screenGroup: 'character_select',
+      pauseOnModal: true,
+      onFrame: renderFrame,
+    });
+
+    // Ensure all 10 characters paint onto the WebGL canvas immediately before black fade opens
+    let readyFired = false;
+    let initRafId = 0;
+    let initAttempts = 0;
+    const paintInitialRoster = () => {
+      initAttempts++;
+      updateRendererSize();
+      const allSlotsMeasured = rigs.every((r) => {
+        const el = slotRefs.current[r.charId];
+        if (!el) return false;
+        const rect = el.getBoundingClientRect();
+        return rect.width >= 8 && rect.height >= 8;
+      });
+
+      if (allSlotsMeasured || initAttempts >= 10) {
+        renderFrame(0.016, 0);
+        if (!readyFired) {
+          readyFired = true;
+          initRafId = requestAnimationFrame(() => {
+            onReadyRef.current?.();
+          });
+        }
+        return;
+      }
+      initRafId = requestAnimationFrame(paintInitialRoster);
+    };
+    initRafId = requestAnimationFrame(paintInitialRoster);
 
     return () => {
-      disposed = true;
-      cancelAnimationFrame(animId);
+      cancelAnimationFrame(initRafId);
+      renderLoop.stop();
       resizeObserver.disconnect();
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       canvas.removeEventListener('webglcontextrestored', handleContextRestored);
@@ -418,7 +450,6 @@ export const CharacterGrid3D: React.FC<CharacterGrid3DProps> = ({
       disposeObjectSafely(scene);
 
       shadowTex.dispose();
-      envTex?.dispose();
       renderer.dispose();
       try {
         renderer.forceContextLoss();

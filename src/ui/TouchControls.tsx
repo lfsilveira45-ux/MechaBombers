@@ -328,7 +328,7 @@ export const TouchControls: React.FC<TouchControlsProps> = React.memo(({
 
       {/* Chrome Android Guidance Modal */}
       {showChromeGuide && (
-        <div className="fixed inset-0 z-50 bg-[#0A1D3B]/60 backdrop-blur-xs flex items-center justify-center p-4 pointer-events-auto">
+        <div className="fixed inset-0 z-50 bg-[#0A1D3B]/80 flex items-center justify-center p-4 pointer-events-auto">
           <div className="mb-panel relative w-full max-w-md p-5 text-[#0A1D3B]">
             <button
               onClick={() => setShowChromeGuide(false)}

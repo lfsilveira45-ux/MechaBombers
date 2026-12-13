@@ -6,18 +6,22 @@
  */
 
 import * as THREE from 'three';
+import { createStylizedMaterial } from './stylizedLighting';
 
-// Reusable geometries
+// Reusable geometries (flagged as shared cache so scene cleanup never disposes them)
 const sphereGeom = new THREE.SphereGeometry(1, 24, 24);
+sphereGeom.userData.isSharedCache = true;
 const cylinderGeom = new THREE.CylinderGeometry(1, 1, 1, 24);
+cylinderGeom.userData.isSharedCache = true;
 const coneGeom = new THREE.ConeGeometry(1, 1, 24);
+coneGeom.userData.isSharedCache = true;
 
 export function createGoldenTrophyMesh(scale = 1.0): THREE.Group {
   const trophy = new THREE.Group();
   trophy.name = 'golden_trophy';
 
-  // Ultra-gleaming polished gold material
-  const goldMat = new THREE.MeshStandardMaterial({
+  // Stylized polished gold material (zero cubemap dependency)
+  const goldMat = createStylizedMaterial('chrome_gold', {
     color: 0xffd700,
     metalness: 0.95,
     roughness: 0.12,
@@ -25,8 +29,8 @@ export function createGoldenTrophyMesh(scale = 1.0): THREE.Group {
     emissiveIntensity: 0.35,
   });
 
-  // Mirror-shine gold highlight material
-  const goldGlossMat = new THREE.MeshStandardMaterial({
+  // Stylized bright gold highlight material
+  const goldGlossMat = createStylizedMaterial('chrome_gold', {
     color: 0xfffbeb,
     metalness: 0.98,
     roughness: 0.05,
@@ -35,7 +39,7 @@ export function createGoldenTrophyMesh(scale = 1.0): THREE.Group {
   });
 
   // Dark burnished gold pedestal plinth
-  const plinthMat = new THREE.MeshStandardMaterial({
+  const plinthMat = createStylizedMaterial('metal', {
     color: 0x78350f,
     metalness: 0.9,
     roughness: 0.25,

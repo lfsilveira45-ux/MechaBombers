@@ -4,10 +4,9 @@ import {
   triggerSpecialAbility,
   throwHeldBomb,
   punchForward,
-  triggerMountAbility,
 } from '../logic';
 import { GRID_COLS, GRID_ROWS } from '../constants';
-import { SAFE_TIME, BotPlan } from './types';
+import { SAFE_TIME, BotPlan, GRID_STRIDE } from './types';
 import { HazardMapSystem } from './hazardMap';
 import { BotPathfinder } from './pathfinder';
 import { BotTacticalBrain } from './tacticalBrain';
@@ -17,9 +16,16 @@ export class BotController {
   private hazardMap = new HazardMapSystem();
   private pathfinder = new BotPathfinder();
   private tacticalBrain = new BotTacticalBrain();
+  private activeClaimState: GameState | null = null;
+  private activeClaimBotId = 0;
+  private frameTick = 0;
+  private readonly claimPenaltyBound = (claimKey: number, penaltyAmount: number): number =>
+    this.countClaimPenalty(this.activeClaimState!, this.activeClaimBotId, claimKey, penaltyAmount);
 
   public reset() {
     this.botPlans = {};
+    this.activeClaimState = null;
+    this.frameTick = 0;
     this.hazardMap.reset();
     this.pathfinder.reset();
   }
@@ -37,6 +43,7 @@ export class BotController {
       claimedTargetKey: 0,
       decisionJitter: Math.random() * 0.15,
       personalitySeed: Math.random(),
+      mountActionCooldown: 0,
     };
   }
 
@@ -63,6 +70,7 @@ export class BotController {
       return;
     }
 
+    this.frameTick++;
     const cols = state.grid[0]?.length || GRID_COLS;
     const rows = state.grid.length || GRID_ROWS;
 
@@ -76,6 +84,10 @@ export class BotController {
     for (let i = 0; i < state.players.length; i++) {
       const bot = state.players[i];
       if (!bot.isAi || bot.isTrainingDummy || !bot.isAlive || bot.stunTimer > 0) continue;
+      if (bot.vektorPrepTimer && bot.vektorPrepTimer > 0) {
+        bot.isMoving = false;
+        continue;
+      }
 
       let plan = this.botPlans[bot.id];
       if (!plan) {
@@ -90,6 +102,7 @@ export class BotController {
       }
       plan.waitTimer = Math.max(0, plan.waitTimer - deltaTime);
       plan.thinkCooldown = Math.max(0, plan.thinkCooldown - deltaTime);
+      plan.mountActionCooldown = Math.max(0, plan.mountActionCooldown - deltaTime);
 
       const botCellX = Math.max(1, Math.min(cols - 2, Math.round(bot.x)));
       const botCellY = Math.max(1, Math.min(rows - 2, Math.round(bot.y)));
@@ -100,8 +113,8 @@ export class BotController {
       const subtileDangerTime = this.hazardMap.getBotSubtileDangerTime(bot, dangerGrid, cols, rows);
       const isCurrentlyInDanger = subtileDangerTime < SAFE_TIME;
 
-      const claimPenaltyFn = (claimKey: number, penaltyAmount: number) =>
-        this.countClaimPenalty(state, bot.id, claimKey, penaltyAmount);
+      this.activeClaimState = state;
+      this.activeClaimBotId = bot.id;
 
       // 1. Throw held bomb or hurled target
       if (bot.heldBomb) {
@@ -114,7 +127,7 @@ export class BotController {
       }
 
       if (bot.clampHeldTarget) {
-        this.tacticalBrain.faceNearestEnemy(state, bot);
+        this.tacticalBrain.faceBestClampThrowDirection(state, bot, cols, rows);
         triggerSpecialAbility(state, bot.id);
         plan.pathQueue = [];
         plan.mode = 'wandering';
@@ -122,12 +135,45 @@ export class BotController {
         continue;
       }
 
-      if (bot.mount && bot.mountCooldown <= 0) {
-        const enemyNearby = state.players.some((p) => p.id !== bot.id && p.isAlive && Math.hypot(p.x - bot.x, p.y - bot.y) < 4.5);
-        const facingSoftBlock = this.tacticalBrain.hasSoftBlockInFront(state, bot);
-        const facingEnemyOrObstacle = this.tacticalBrain.hasBlockOrEnemyInFront(state, bot);
-        if (enemyNearby || isCurrentlyInDanger || facingSoftBlock || facingEnemyOrObstacle || Math.random() < 0.22) {
-          triggerMountAbility(state, bot.id);
+      // 1B. Smart mount ability evaluation (never spams low-cooldown mounts without blocks/purpose)
+      if (
+        this.tacticalBrain.trySmartMountAbility(
+          state,
+          bot,
+          plan,
+          dangerGrid,
+          this.hazardMap,
+          botCellX,
+          botCellY,
+          subtileDangerTime,
+          isCurrentlyInDanger,
+          cols,
+          rows
+        )
+      ) {
+        if (bot.umbraWarp || bot.mountJumpTimer) {
+          continue;
+        }
+      }
+
+      // 1C. Smart character exclusive ability evaluation (Vektor, Aegis, Hopper, Clamp, Sprout)
+      if (
+        this.tacticalBrain.trySmartCharacterSpecialAbility(
+          state,
+          bot,
+          plan,
+          dangerGrid,
+          this.hazardMap,
+          botCellX,
+          botCellY,
+          subtileDangerTime,
+          isCurrentlyInDanger,
+          cols,
+          rows
+        )
+      ) {
+        if (bot.isHopping || bot.character === 'vektor') {
+          continue;
         }
       }
 
@@ -146,23 +192,17 @@ export class BotController {
         plan.waitTimer = 0;
         plan.thinkCooldown = 0;
 
-        if (bot.character === 'aegis' && bot.specialCooldown <= 0 && subtileDangerTime < 1.35) {
-          triggerSpecialAbility(state, bot.id);
-        } else if (
-          bot.character === 'hopper' &&
-          bot.specialCooldown <= 0 &&
-          subtileDangerTime >= 0.85 &&
-          this.tacticalBrain.canHopperJumpSafely(state, bot, dangerGrid, cols, rows)
-        ) {
-          triggerSpecialAbility(state, bot.id);
-        } else if (
+        if (
           bot.hasPunch &&
           bot.abilityCooldown <= 0 &&
-          bot.curseEffect !== 'block_abilities' &&
-          this.tacticalBrain.hasBombInFront(state, bot)
+          bot.curseEffect !== 'block_abilities'
         ) {
-          punchForward(state, bot.id);
-          bot.abilityCooldown = 0.4;
+          const bombDir = this.tacticalBrain.findAdjacentBombDirection(state, bot);
+          if (bombDir) {
+            bot.direction = bombDir;
+            punchForward(state, bot.id);
+            bot.abilityCooldown = 0.4;
+          }
         }
 
         const escape = this.pathfinder.calculateEscapePlan(state, bot, dangerGrid, this.hazardMap, cols, rows);
@@ -197,8 +237,9 @@ export class BotController {
           );
           if (moveDir !== 'none') {
             movePlayer(state, bot, moveDir, deltaTime);
-            const distMoved = Math.hypot(bot.x - prevX, bot.y - prevY);
-            if (distMoved < 0.003) {
+            const mdx = bot.x - prevX;
+            const mdy = bot.y - prevY;
+            if (mdx * mdx + mdy * mdy < 0.000009) {
               plan.stuckTimer += deltaTime;
               if (plan.stuckTimer > 0.15) {
                 plan.stuckTimer = 0;
@@ -241,7 +282,7 @@ export class BotController {
             dangerGrid,
             this.hazardMap,
             this.pathfinder,
-            claimPenaltyFn,
+            this.claimPenaltyBound,
             botCellX,
             botCellY,
             cols,
@@ -252,7 +293,7 @@ export class BotController {
 
       if (plan.mode !== 'evading' && plan.pathQueue.length > 0) {
         const nextTile = plan.pathQueue[0];
-        const nextDanger = dangerGrid[nextTile.y * 64 + nextTile.x];
+        const nextDanger = dangerGrid[nextTile.y * GRID_STRIDE + nextTile.x];
         if (
           nextDanger < SAFE_TIME ||
           !this.hazardMap.isWalkableTile(state, nextTile.x, nextTile.y, bot, false, cols, rows)
@@ -281,7 +322,7 @@ export class BotController {
           dangerGrid,
           this.hazardMap,
           this.pathfinder,
-          claimPenaltyFn,
+          this.claimPenaltyBound,
           botCellX,
           botCellY,
           cols,
@@ -290,21 +331,28 @@ export class BotController {
       }
 
       if (plan.pathQueue.length === 0 && plan.thinkCooldown <= 0) {
-        this.tacticalBrain.decideNextAction(
-          state,
-          bot,
-          plan,
-          dangerGrid,
-          this.hazardMap,
-          this.pathfinder,
-          claimPenaltyFn,
-          botCellX,
-          botCellY,
-          cols,
-          rows
-        );
-        if (plan.pathQueue.length === 0 && plan.waitTimer <= 0) {
-          plan.thinkCooldown = 0.08;
+        const canDeferSafeReplan =
+          !isCurrentlyInDanger &&
+          !this.hazardMap.hasNearbyDanger(dangerGrid, botCellX, botCellY, cols, rows) &&
+          ((this.frameTick + bot.id) & 1) !== 0;
+
+        if (!canDeferSafeReplan) {
+          this.tacticalBrain.decideNextAction(
+            state,
+            bot,
+            plan,
+            dangerGrid,
+            this.hazardMap,
+            this.pathfinder,
+            this.claimPenaltyBound,
+            botCellX,
+            botCellY,
+            cols,
+            rows
+          );
+          if (plan.pathQueue.length === 0 && plan.waitTimer <= 0) {
+            plan.thinkCooldown = 0.18;
+          }
         }
       }
 
@@ -323,8 +371,9 @@ export class BotController {
         );
         if (moveDir !== 'none') {
           movePlayer(state, bot, moveDir, deltaTime);
-          const distMoved = Math.hypot(bot.x - prevX, bot.y - prevY);
-          if (distMoved < 0.003) {
+          const mdx = bot.x - prevX;
+          const mdy = bot.y - prevY;
+          if (mdx * mdx + mdy * mdy < 0.000009) {
             plan.stuckTimer += deltaTime;
             if (plan.stuckTimer > 0.15) {
               plan.pathQueue = [];

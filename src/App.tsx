@@ -3,39 +3,120 @@
  * Main Application Screen Router & Composition Root
  */
 
-import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { GameScreen, InputDevice } from './game/types';
-import { GameState } from './game/logic';
+import React, { Suspense, lazy, useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { ArenaTheme, CharacterId, GameScreen, GameSettings, InputDevice } from './game/types';
+import { GameState, rebuildItemRegistry } from './game/logic';
 import {
   DEFAULT_PLAYER_SLOTS,
   PlayerSlotConfig,
+  VALID_CHARACTER_IDS,
   resolveMatchSlots,
   createMatchState,
   createTestRoomState,
 } from './game/matchFactory';
 import { botBrain } from './game/ai';
+import {
+  DeathmatchArenaId,
+  DeathmatchParticipantConfig,
+  DeathmatchSettings,
+  createDeathmatchMatchState,
+  createDefaultDeathmatchSettings,
+  triggerDefenseCoinToss,
+} from './game/deathmatch';
+import { onlineSession, OnlineRoomState } from './game/online/onlineSession';
 import { SceneManager, CameraMode } from './graphics/sceneManager';
 import { inputManager } from './game/inputManager';
 import { sound } from './audio/soundEngine';
 import { TitleScreen } from './ui/TitleScreen';
-import { CharacterSelect } from './ui/CharacterSelect';
-import { ArenaSelect } from './ui/ArenaSelect';
-import { VictoryScreen } from './ui/VictoryScreen';
 import { ScreenFade } from './ui/ScreenFade';
-import { GameHUD } from './ui/GameHUD';
-import { TestRoomToolbar } from './ui/TestRoomToolbar';
-import { SettingsModal } from './ui/SettingsModal';
-import { HUDCustomizationScreen } from './ui/HUDCustomizationScreen';
-import { HowToPlayModal } from './ui/HowToPlayModal';
-import { MountsGuideModal } from './ui/MountsGuideModal';
-import { EncyclopediaModal } from './ui/EncyclopediaModal';
+import { LoadingOverlay } from './ui/LoadingOverlay';
+import { appResourceManager } from './graphics/appResourceManager';
 import { useSpatialNavigation } from './hooks/useSpatialNavigation';
 import { useGameSettings } from './hooks/useGameSettings';
 import { useBattleLoop } from './hooks/useBattleLoop';
 import { useHudLayout } from './hooks/useHudLayout';
 
+import type { PlayableGameMode } from './ui/ModeSelectScreen';
+
+const loadModeSelect = () => import('./ui/ModeSelectScreen');
+const loadSlotSetup = () => import('./ui/SlotSetupScreen');
+const loadCharacterSelect = () => import('./ui/CharacterSelect');
+const loadMatchConfig = () => import('./ui/MatchConfigScreen');
+const loadArenaSelect = () => import('./ui/ArenaSelect');
+const loadDmArenaSelect = () => import('./ui/DeathmatchArenaSelect');
+const loadBattleHudOverlay = () => import('./ui/BattleHudOverlay');
+const loadVictoryScreen = () => import('./ui/VictoryScreen');
+const loadDeathmatchSetup = () => import('./ui/DeathmatchSetupScreen');
+const loadDeathmatchVictory = () => import('./ui/DeathmatchVictoryScreen');
+const loadOnlineLobby = () => import('./ui/OnlineLobbyScreen');
+
+const OnlineLobbyScreen = lazy(() =>
+  loadOnlineLobby().then((m) => ({ default: m.OnlineLobbyScreen }))
+);
+const ModeSelectScreen = lazy(() =>
+  loadModeSelect().then((m) => ({ default: m.ModeSelectScreen }))
+);
+const SlotSetupScreen = lazy(() =>
+  loadSlotSetup().then((m) => ({ default: m.SlotSetupScreen }))
+);
+const CharacterSelect = lazy(() =>
+  loadCharacterSelect().then((m) => ({ default: m.CharacterSelect }))
+);
+const MatchConfigScreen = lazy(() =>
+  loadMatchConfig().then((m) => ({ default: m.MatchConfigScreen }))
+);
+const ArenaSelect = lazy(() =>
+  loadArenaSelect().then((m) => ({ default: m.ArenaSelect }))
+);
+const DeathmatchArenaSelect = lazy(() =>
+  loadDmArenaSelect().then((m) => ({ default: m.DeathmatchArenaSelect }))
+);
+const BattleHudOverlay = lazy(() =>
+  loadBattleHudOverlay().then((m) => ({ default: m.BattleHudOverlay }))
+);
+const VictoryScreen = lazy(() =>
+  loadVictoryScreen().then((m) => ({ default: m.VictoryScreen }))
+);
+const DeathmatchSetupScreen = lazy(() =>
+  loadDeathmatchSetup().then((m) => ({ default: m.DeathmatchSetupScreen }))
+);
+const DeathmatchVictoryScreen = lazy(() =>
+  loadDeathmatchVictory().then((m) => ({ default: m.DeathmatchVictoryScreen }))
+);
+const SettingsModal = lazy(() =>
+  import('./ui/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const HUDCustomizationScreen = lazy(() =>
+  import('./ui/HUDCustomizationScreen').then((m) => ({ default: m.HUDCustomizationScreen }))
+);
+const HowToPlayModal = lazy(() =>
+  import('./ui/HowToPlayModal').then((m) => ({ default: m.HowToPlayModal }))
+);
+const MountsGuideModal = lazy(() =>
+  import('./ui/MountsGuideModal').then((m) => ({ default: m.MountsGuideModal }))
+);
+const EncyclopediaModal = lazy(() =>
+  import('./ui/EncyclopediaModal').then((m) => ({ default: m.EncyclopediaModal }))
+);
+
+function waitAnimationFrames(frameCount = 2): Promise<void> {
+  return new Promise((resolve) => {
+    let remaining = Math.max(1, frameCount);
+    const step = () => {
+      remaining--;
+      if (remaining <= 0) {
+        resolve();
+      } else {
+        requestAnimationFrame(step);
+      }
+    };
+    requestAnimationFrame(step);
+  });
+}
+
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<GameScreen>('title');
+  const [selectedGameMode, setSelectedGameMode] = useState<PlayableGameMode>('battle');
   const [isPaused, setIsPaused] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showHudEditor, setShowHudEditor] = useState(false);
@@ -45,10 +126,26 @@ export default function App() {
   const [showGamepad, setShowGamepad] = useState<boolean>(
     () => inputManager.getConnectedGamepads().length === 0
   );
+  const showGamepadRef = useRef<boolean>(showGamepad);
+  useEffect(() => {
+    showGamepadRef.current = showGamepad;
+  }, [showGamepad]);
+
+  const [matchLoadError, setMatchLoadError] = useState<string | null>(null);
+  const loadTokenRef = useRef<number>(0);
+  const pendingRetryRef = useRef<(() => void) | null>(null);
+
+  const [isFading, setIsFading] = useState<boolean>(false);
+  const [fadeDuration, setFadeDuration] = useState<number>(420);
+  const fadeTokenRef = useRef<number>(0);
+  const charSelectReadyResolverRef = useRef<(() => void) | null>(null);
 
   const isUiActive =
-    (currentScreen !== 'battle' && currentScreen !== 'test_room') ||
+    (currentScreen !== 'battle' &&
+      currentScreen !== 'test_room' &&
+      currentScreen !== 'deathmatch_battle') ||
     isPaused ||
+    matchLoadError !== null ||
     showSettings ||
     showHudEditor ||
     showHowToPlay ||
@@ -58,9 +155,6 @@ export default function App() {
 
   const { hudLayout, safeRect, updateHudLayout } = useHudLayout();
 
-  const [isFading, setIsFading] = useState<boolean>(false);
-  const [fadeDuration, setFadeDuration] = useState<number>(450);
-
   const [lastWinnerId, setLastWinnerId] = useState<number | null>(null);
   const victoryTransitionTriggeredRef = useRef<boolean>(false);
 
@@ -69,27 +163,34 @@ export default function App() {
 
   useEffect(() => {
     currentScreenRef.current = currentScreen;
+    appResourceManager.setCurrentScreen(currentScreen);
+    if (
+      currentScreen !== 'battle' &&
+      currentScreen !== 'test_room' &&
+      currentScreen !== 'deathmatch_battle'
+    ) {
+      appResourceManager.trimAllIdlePools(0.25);
+    }
   }, [currentScreen]);
+
+  useEffect(() => {
+    const handleTabHide = () => {
+      if (document.hidden) {
+        appResourceManager.trimAllIdlePools(0.25);
+      }
+    };
+    document.addEventListener('visibilitychange', handleTabHide);
+    return () => {
+      fadeTokenRef.current++;
+      charSelectReadyResolverRef.current?.();
+      charSelectReadyResolverRef.current = null;
+      document.removeEventListener('visibilitychange', handleTabHide);
+    };
+  }, []);
 
   useEffect(() => {
     isPausedRef.current = isPaused;
   }, [isPaused]);
-
-  const transitionWithFade = useCallback((action: () => void, durationMs = 450) => {
-    setFadeDuration(durationMs);
-    setIsFading(true);
-    setTimeout(() => {
-      try {
-        action();
-      } catch (err) {
-        console.error('Error during screen transition:', err);
-      } finally {
-        setTimeout(() => {
-          setIsFading(false);
-        }, 50);
-      }
-    }, durationMs);
-  }, []);
 
   const canvasContainerRef = useRef<HTMLDivElement>(null);
   const sceneManagerRef = useRef<SceneManager | null>(null);
@@ -99,11 +200,131 @@ export default function App() {
 
   const { settings, settingsRef, handleUpdateSettings } = useGameSettings(sceneManagerRef);
 
+  const handleCharacterGridReady = useCallback(() => {
+    if (charSelectReadyResolverRef.current) {
+      charSelectReadyResolverRef.current();
+      charSelectReadyResolverRef.current = null;
+    }
+  }, []);
+
+  const preloadTransitionTarget = useCallback(
+    (targetScreen?: GameScreen): Promise<unknown> => {
+      if (targetScreen === 'mode_select') {
+        return loadModeSelect();
+      }
+      if (targetScreen === 'slot_setup') {
+        return loadSlotSetup();
+      }
+      if (targetScreen === 'character_select') {
+        return Promise.all([
+          loadCharacterSelect(),
+          appResourceManager.preloadAllCharactersForSelect(),
+        ]);
+      }
+      if (targetScreen === 'match_config') {
+        return loadMatchConfig();
+      }
+      if (targetScreen === 'arena_select') {
+        const theme = settingsRef.current.theme || 'meadow';
+        return Promise.all([
+          loadArenaSelect(),
+          appResourceManager.preloadArenaAssets(theme),
+        ]);
+      }
+      if (targetScreen === 'dm_arena_select') {
+        const theme = deathmatchSettingsRef.current.arenaId || 'meadow';
+        return Promise.all([
+          loadDmArenaSelect(),
+          appResourceManager.preloadArenaAssets(theme),
+        ]);
+      }
+      if (targetScreen === 'deathmatch_setup') {
+        return loadDeathmatchSetup();
+      }
+      if (targetScreen === 'online_lobby') {
+        return loadOnlineLobby();
+      }
+      if (targetScreen === 'deathmatch_victory') {
+        return loadDeathmatchVictory();
+      }
+      if (targetScreen === 'round_victory' || targetScreen === 'battle_champion') {
+        return loadVictoryScreen();
+      }
+      if (
+        targetScreen === 'battle' ||
+        targetScreen === 'test_room' ||
+        targetScreen === 'deathmatch_battle'
+      ) {
+        return loadBattleHudOverlay();
+      }
+      return Promise.resolve();
+    },
+    [settingsRef]
+  );
+
+  const transitionWithFade = useCallback(
+    (action: () => void, durationMs = 420, targetScreen?: GameScreen) => {
+      const token = ++fadeTokenRef.current;
+      loadTokenRef.current++;
+      setMatchLoadError(null);
+      setFadeDuration(durationMs);
+      setIsFading(true);
+
+      const fadeOutPromise = new Promise<void>((resolve) => {
+        window.setTimeout(resolve, durationMs + 32);
+      });
+      const preloadPromise = preloadTransitionTarget(targetScreen).catch(() => {});
+
+      void Promise.all([fadeOutPromise, preloadPromise]).then(async () => {
+        if (fadeTokenRef.current !== token) return;
+
+        let readinessPromise: Promise<void> = Promise.resolve();
+        if (targetScreen === 'character_select') {
+          charSelectReadyResolverRef.current?.();
+          readinessPromise = new Promise<void>((resolve) => {
+            let settled = false;
+            const finish = () => {
+              if (settled) return;
+              settled = true;
+              resolve();
+            };
+            charSelectReadyResolverRef.current = finish;
+            window.setTimeout(finish, 1400);
+          });
+        }
+
+        try {
+          action();
+        } catch (err) {
+          console.error('Error during screen transition:', err);
+          charSelectReadyResolverRef.current?.();
+          charSelectReadyResolverRef.current = null;
+        }
+
+        await readinessPromise;
+        if (fadeTokenRef.current !== token) return;
+
+        // Wait for React commit, Suspense resolution, and painted WebGL frame under pure black fade
+        await waitAnimationFrames(2);
+        if (fadeTokenRef.current !== token) return;
+        setIsFading(false);
+      });
+    },
+    [preloadTransitionTarget]
+  );
+
   const gameStateRef = useRef<GameState | null>(null);
-  const [hudState, setHudState] = useState<GameState | null>(null);
 
   const [slots, setSlots] = useState<PlayerSlotConfig[]>(DEFAULT_PLAYER_SLOTS);
   const activeSlotConfigsRef = useRef<PlayerSlotConfig[]>(slots);
+
+  const [deathmatchSettings, setDeathmatchSettings] = useState<DeathmatchSettings>(() =>
+    createDefaultDeathmatchSettings()
+  );
+  const deathmatchSettingsRef = useRef<DeathmatchSettings>(deathmatchSettings);
+  useEffect(() => {
+    deathmatchSettingsRef.current = deathmatchSettings;
+  }, [deathmatchSettings]);
 
   const handleUpdateSlots = useCallback((updatedSlots: PlayerSlotConfig[]) => {
     setSlots(updatedSlots);
@@ -112,9 +333,17 @@ export default function App() {
 
   // Track controllers detected so they auto-migrate their P1..P6 slot to Human in connection order
   const knownPadIndicesRef = useRef<Set<number>>(new Set());
+  const lastPadSignatureRef = useRef<string>('');
 
   const syncAutoDetectedGamepads = useCallback(() => {
     const orderedPads = inputManager.getConnectedGamepads();
+    let padSig = '';
+    for (let i = 0; i < orderedPads.length; i++) {
+      padSig += (i > 0 ? ',' : '') + orderedPads[i].index;
+    }
+    if (padSig === lastPadSignatureRef.current) return;
+    lastPadSignatureRef.current = padSig;
+
     const activeIdxSet = new Set(orderedPads.map((p) => p.index));
 
     // Forget pads that disconnected so reconnecting them re-triggers auto-human assignment
@@ -201,9 +430,11 @@ export default function App() {
       return;
     }
 
-    const humans = state.players.filter((p) => !p.isAi);
+    const humans = onlineSession.isOnlineMatch()
+      ? state.players.filter((p) => !p.isAi && onlineSession.isLocalPlayer(p.id))
+      : state.players.filter((p) => !p.isAi);
 
-    // Battle mode with 2 or more humans: camera switching is disabled (stay in overview)
+    // Battle mode with 2 or more local humans: camera switching is disabled (stay in overview)
     if (!state.isTestRoom && humans.length >= 2) {
       botSpectateTargetRef.current = null;
       scene.setCameraTargetPlayerId(null);
@@ -259,7 +490,9 @@ export default function App() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'KeyC' || e.key.toLowerCase() === 'c') {
         if (
-          (currentScreenRef.current !== 'battle' && currentScreenRef.current !== 'test_room') ||
+          (currentScreenRef.current !== 'battle' &&
+            currentScreenRef.current !== 'test_room' &&
+            currentScreenRef.current !== 'deathmatch_battle') ||
           isPausedRef.current ||
           inputManager.isUiNavigationSuppressed()
         ) {
@@ -274,7 +507,87 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleCycleCamera]);
 
+  const prepareAndEnterArena = useCallback(
+    async (
+      targetTheme: ArenaTheme,
+      newState: GameState,
+      targetScreen: 'battle' | 'test_room' | 'deathmatch_battle',
+      retryFn: () => void,
+      resetCameraOverview: boolean
+    ) => {
+      const token = ++loadTokenRef.current;
+      const fadeToken = ++fadeTokenRef.current;
+      pendingRetryRef.current = retryFn;
+      setMatchLoadError(null);
+
+      // Pure black fade-out (zero loading bar window)
+      const fadeOutMs = 380;
+      setFadeDuration(fadeOutMs);
+      setIsFading(true);
+
+      await new Promise<void>((resolve) => {
+        window.setTimeout(resolve, fadeOutMs + 32);
+      });
+
+      if (loadTokenRef.current !== token || fadeTokenRef.current !== fadeToken) return;
+
+      try {
+        await Promise.all([
+          appResourceManager.prepareMatchResources({
+            theme: targetTheme,
+            characters: newState.players.map((p) => p.character),
+          }),
+          loadBattleHudOverlay(),
+        ]);
+
+        if (loadTokenRef.current !== token || fadeTokenRef.current !== fadeToken) return;
+
+        if (sceneManagerRef.current) {
+          if (resetCameraOverview) {
+            sceneManagerRef.current.setCameraTargetPlayerId(null);
+            sceneManagerRef.current.setCameraMode('overview');
+          }
+          await sceneManagerRef.current.rebuildArenaAsync(targetTheme, newState);
+          if (loadTokenRef.current !== token || fadeTokenRef.current !== fadeToken) return;
+          sceneManagerRef.current.updateCameraPosition();
+          sceneManagerRef.current.sync(newState, 0);
+        }
+
+        if (loadTokenRef.current !== token || fadeTokenRef.current !== fadeToken) return;
+
+        botBrain.reset();
+        gameStateRef.current = newState;
+        appResourceManager.publishHudSnapshot({ ...newState });
+
+        if (resetCameraOverview) {
+          botSpectateTargetRef.current = null;
+          setCameraMode('overview');
+        }
+        isPausedRef.current = false;
+        setIsPaused(false);
+        currentScreenRef.current = targetScreen;
+        setCurrentScreen(targetScreen);
+        await waitAnimationFrames(2);
+        if (loadTokenRef.current !== token || fadeTokenRef.current !== fadeToken) return;
+        sceneManagerRef.current?.onResize();
+        sceneManagerRef.current?.sync(newState, 0);
+        setIsFading(false);
+      } catch (err) {
+        if (loadTokenRef.current !== token || fadeTokenRef.current !== fadeToken) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        console.warn('Error preparing match resources:', err);
+        setIsFading(false);
+        setMatchLoadError(msg || 'Erro desconhecido ao carregar arena.');
+      }
+    },
+    []
+  );
+
   const returnToTitle = useCallback(() => {
+    loadTokenRef.current++;
+    pendingRetryRef.current = null;
+    setMatchLoadError(null);
+    onlineSession.endOnlineMatchSession();
     sound.stopMusic();
     sound.startMusic('title');
     if (gameStateRef.current) {
@@ -282,6 +595,7 @@ export default function App() {
         p.wins = 0;
       });
     }
+    sceneManagerRef.current?.releaseInactiveMatchResources();
     currentScreenRef.current = 'title';
     setCurrentScreen('title');
   }, []);
@@ -292,115 +606,408 @@ export default function App() {
       const guaranteedSlots = resolveMatchSlots(configuredSlots, activeSlotConfigsRef.current);
       activeSlotConfigsRef.current = guaranteedSlots;
 
+      const theme = settings.theme || 'meadow';
       const newState = createMatchState(guaranteedSlots, settings);
-
-      botBrain.reset();
-      gameStateRef.current = newState;
-      setHudState({ ...newState });
-
-      currentScreenRef.current = 'battle';
-      isPausedRef.current = false;
-      setCurrentScreen('battle');
-      setIsPaused(false);
-      botSpectateTargetRef.current = null;
-      setCameraMode('overview');
-
-      if (sceneManagerRef.current) {
-        try {
-          sceneManagerRef.current.setCameraTargetPlayerId(null);
-          sceneManagerRef.current.setCameraMode('overview');
-          sceneManagerRef.current.rebuildArena(settings.theme || 'meadow', newState);
-          sceneManagerRef.current.updateCameraPosition();
-          sceneManagerRef.current.sync(newState, 0);
-        } catch (err) {
-          console.warn('Safe catch in rebuildArena during startMatch:', err);
-        }
-      }
+      void prepareAndEnterArena(
+        theme,
+        newState,
+        'battle',
+        () => startMatch(guaranteedSlots),
+        true
+      );
     },
-    [settings]
+    [settings, prepareAndEnterArena]
   );
 
   const restartRound = useCallback(() => {
     victoryTransitionTriggeredRef.current = false;
     if (!gameStateRef.current) return;
 
+    if (onlineSession.isOnlineMatch()) {
+      if (!onlineSession.isHost()) {
+        // Guests wait for Host's match_init for the next round
+        return;
+      }
+      const prevState = gameStateRef.current;
+      const matchSettings = prevState.settings;
+      const theme = matchSettings.theme || 'meadow';
+      const roundSlots: PlayerSlotConfig[] = prevState.players.map((p) => ({
+        id: p.id,
+        enabled: true,
+        isAi: p.isAi,
+        character: p.character,
+        isRandom: false,
+        aiDifficulty: p.aiDifficulty,
+        inputDevice: p.inputDevice,
+      }));
+      const newState = createMatchState(roundSlots, matchSettings, prevState.players);
+      newState.players.forEach((p) => {
+        const old = prevState.players.find((op) => op.id === p.id);
+        if (old?.name) p.name = old.name;
+      });
+      onlineSession.rebindLocalInputDevices(newState);
+      onlineSession.sendMatchInit(newState);
+      void prepareAndEnterArena(theme, newState, 'battle', () => restartRound(), false);
+      return;
+    }
+
+    const theme = settings.theme || 'meadow';
     const newState = createMatchState(
       activeSlotConfigsRef.current,
       settings,
       gameStateRef.current.players
     );
-
-    botBrain.reset();
-    gameStateRef.current = newState;
-    setHudState({ ...newState });
-    isPausedRef.current = false;
-    setIsPaused(false);
-
-    if (sceneManagerRef.current) {
-      try {
-        sceneManagerRef.current.rebuildArena(settings.theme || 'meadow', newState);
-        sceneManagerRef.current.updateCameraPosition();
-        sceneManagerRef.current.sync(newState, 0);
-      } catch (err) {
-        console.warn('Safe catch in rebuildArena during restartRound:', err);
-      }
-    }
-  }, [settings]);
+    void prepareAndEnterArena(theme, newState, 'battle', () => restartRound(), false);
+  }, [settings, prepareAndEnterArena]);
 
   const enterTestRoom = useCallback(() => {
     victoryTransitionTriggeredRef.current = false;
     const initialChar = slots[0]?.character || 'vektor';
     const newState = createTestRoomState(settings, initialChar);
-
-    botBrain.reset();
-    gameStateRef.current = newState;
-    setHudState({ ...newState });
-
-    currentScreenRef.current = 'test_room';
-    isPausedRef.current = false;
-    setCurrentScreen('test_room');
-    setIsPaused(false);
-
-    if (sceneManagerRef.current) {
-      try {
-        sceneManagerRef.current.rebuildArena('test_room', newState);
-        sceneManagerRef.current.updateCameraPosition();
-        sceneManagerRef.current.sync(newState, 0);
-      } catch (err) {
-        console.warn('Safe catch in rebuildArena during enterTestRoom:', err);
-      }
-    }
-  }, [settings, slots]);
+    void prepareAndEnterArena('test_room', newState, 'test_room', () => enterTestRoom(), true);
+  }, [settings, slots, prepareAndEnterArena]);
 
   const resetTestRoom = useCallback(() => {
     const activeChar = gameStateRef.current?.players[0]?.character || slots[0]?.character || 'vektor';
     const newState = createTestRoomState(settings, activeChar);
-    botBrain.reset();
-    gameStateRef.current = newState;
-    setHudState({ ...newState });
-    isPausedRef.current = false;
-    setIsPaused(false);
-
-    if (sceneManagerRef.current) {
-      try {
-        sceneManagerRef.current.rebuildArena('test_room', newState);
-        sceneManagerRef.current.updateCameraPosition();
-        sceneManagerRef.current.sync(newState, 0);
-      } catch (err) {
-        console.warn('Safe catch in rebuildArena during resetTestRoom:', err);
-      }
-    }
-  }, [settings, slots]);
+    void prepareAndEnterArena('test_room', newState, 'test_room', () => resetTestRoom(), false);
+  }, [settings, slots, prepareAndEnterArena]);
 
   const syncTestRoomHud = useCallback(() => {
     if (gameStateRef.current) {
-      setHudState({ ...gameStateRef.current });
+      appResourceManager.publishHudSnapshot({ ...gameStateRef.current });
     }
   }, []);
 
   const handleToggleGamepad = useCallback(() => {
     setShowGamepad((prev) => !prev);
   }, []);
+
+  const playerDevices = useMemo(() => {
+    const isTeamScreen =
+      currentScreen === 'deathmatch_battle' ||
+      currentScreen === 'deathmatch_setup' ||
+      currentScreen === 'deathmatch_victory' ||
+      currentScreen === 'dm_arena_select' ||
+      ((currentScreen === 'slot_setup' ||
+        currentScreen === 'character_select' ||
+        currentScreen === 'match_config') &&
+        (selectedGameMode === 'deathmatch' || selectedGameMode === 'defense'));
+    if (isTeamScreen) {
+      return deathmatchSettings.participants.reduce(
+        (acc, p) => ({ ...acc, [p.id]: p.inputDevice }),
+        {} as Record<number, InputDevice>
+      );
+    }
+    return slots.reduce(
+      (acc, s) => ({ ...acc, [s.id]: s.inputDevice }),
+      {} as Record<number, InputDevice>
+    );
+  }, [currentScreen, selectedGameMode, deathmatchSettings.participants, slots]);
+
+  const handleUpdateSlotDevice = useCallback((playerId: number, device: InputDevice) => {
+    const isTeamScreen =
+      currentScreenRef.current === 'deathmatch_battle' ||
+      currentScreenRef.current === 'deathmatch_setup' ||
+      currentScreenRef.current === 'deathmatch_victory' ||
+      currentScreenRef.current === 'dm_arena_select' ||
+      ((currentScreenRef.current === 'slot_setup' ||
+        currentScreenRef.current === 'character_select' ||
+        currentScreenRef.current === 'match_config') &&
+        (selectedGameMode === 'deathmatch' || selectedGameMode === 'defense'));
+    if (isTeamScreen) {
+      setDeathmatchSettings((prev) => ({
+        ...prev,
+        participants: prev.participants.map((p) =>
+          p.id === playerId ? { ...p, inputDevice: device } : p
+        ),
+      }));
+      if (gameStateRef.current) {
+        const target = gameStateRef.current.players.find((p) => p.id === playerId);
+        if (target) target.inputDevice = device;
+      }
+      return;
+    }
+    setSlots((prev) => {
+      const updated = prev.map((s) => (s.id === playerId ? { ...s, inputDevice: device } : s));
+      activeSlotConfigsRef.current = updated;
+      return updated;
+    });
+    if (gameStateRef.current) {
+      const target = gameStateRef.current.players.find((p) => p.id === playerId);
+      if (target) target.inputDevice = device;
+    }
+  }, [selectedGameMode]);
+
+  const handleRematchMatch = useCallback(() => {
+    if (onlineSession.isOnlineMatch()) {
+      if (onlineSession.isHost()) {
+        onlineSession.startGame();
+      }
+      return;
+    }
+    if (currentScreenRef.current === 'deathmatch_battle' || currentScreenRef.current === 'deathmatch_victory') {
+      victoryTransitionTriggeredRef.current = false;
+      const newState = createDeathmatchMatchState(deathmatchSettings, settings);
+      void prepareAndEnterArena(
+        deathmatchSettings.arenaId,
+        newState,
+        'deathmatch_battle',
+        () => handleRematchMatch(),
+        true
+      );
+      return;
+    }
+    startMatch(activeSlotConfigsRef.current);
+  }, [startMatch, deathmatchSettings, settings, prepareAndEnterArena]);
+
+  const startDeathmatchMatch = useCallback(() => {
+    if (deathmatchSettings.connectivity === 'online') {
+      const humans = deathmatchSettings.participants.filter((p) => !p.isAi);
+      const botsCount = deathmatchSettings.participants.filter((p) => p.isAi).length;
+      const pickChar = (p?: DeathmatchParticipantConfig): CharacterId => {
+        if (!p || p.isRandom) {
+          return VALID_CHARACTER_IDS[Math.floor(Math.random() * VALID_CHARACTER_IDS.length)];
+        }
+        return p.character;
+      };
+
+      const firstHuman = humans[0];
+      const firstName = firstHuman?.name?.trim() || 'Player 1';
+      const firstChar = pickChar(firstHuman);
+      const firstDev: InputDevice =
+        firstHuman && firstHuman.inputDevice !== 'cpu' ? firstHuman.inputDevice : 'keyboard_1';
+      const firstTeam: 'blue' | 'red' = firstHuman?.team ?? 'blue';
+
+      const extraParticipants = humans.slice(1, 4).map((h, idx) => ({
+        name: h.name?.trim() || `Player ${idx + 2}`,
+        team: h.team,
+        character: pickChar(h),
+        inputDevice: h.inputDevice !== 'cpu' ? h.inputDevice : ('keyboard_2' as InputDevice),
+      }));
+
+      onlineSession.clearError();
+      onlineSession.createRoom(firstName, firstChar, firstDev, {
+        team: firstTeam,
+        config: {
+          mode: deathmatchSettings.modeVariant ?? 'deathmatch',
+          arenaTheme: deathmatchSettings.arenaId,
+          arenaSize: deathmatchSettings.sizePreset,
+          durationSec: deathmatchSettings.durationSec,
+          roundsToWin: 3,
+          botFillCount: Math.min(8, botsCount),
+          bombsDestroyItems: deathmatchSettings.bombsDestroyItems ?? true,
+        },
+        extraParticipants,
+      });
+
+      transitionWithFade(() => setCurrentScreen('online_lobby'), 360, 'online_lobby');
+      return;
+    }
+
+    victoryTransitionTriggeredRef.current = false;
+    const newState = createDeathmatchMatchState(deathmatchSettings, settings);
+    void prepareAndEnterArena(
+      deathmatchSettings.arenaId,
+      newState,
+      'deathmatch_battle',
+      () => startDeathmatchMatch(),
+      true
+    );
+  }, [deathmatchSettings, settings, prepareAndEnterArena, transitionWithFade]);
+
+  const handleTriggerDefenseCoinToss = useCallback(() => {
+    const st = gameStateRef.current;
+    if (!st) return;
+    if (onlineSession.isOnlineMatch() && !onlineSession.isHost()) return;
+    if (triggerDefenseCoinToss(st)) {
+      if (onlineSession.isOnlineMatch()) {
+        onlineSession.sendMatchStateIfDue(st, true);
+      }
+      appResourceManager.publishHudSnapshot({ ...st });
+    }
+  }, []);
+
+  // Real-time Hybrid Online + Local Multiplayer Session Lifecycle
+  useEffect(() => {
+    const buildOnlineMatch = ({ room, botFillCount }: { room: OnlineRoomState; botFillCount: number }) => {
+      if (!onlineSession.isHost()) return;
+      victoryTransitionTriggeredRef.current = false;
+
+      const baseSettings = settingsRef.current;
+      const roomSettings: GameSettings = {
+        ...baseSettings,
+        theme: room.config.arenaTheme,
+        arenaSize: room.config.arenaSize,
+        roundDuration: room.config.durationSec,
+        roundsToWin: room.config.roundsToWin,
+        bombsDestroyItems: room.config.bombsDestroyItems ?? baseSettings.bombsDestroyItems ?? true,
+      };
+
+      if (room.config.mode === 'deathmatch' || room.config.mode === 'defense') {
+        const baseDm = createDefaultDeathmatchSettings();
+        const participants: DeathmatchParticipantConfig[] = room.participants.map((p, idx) => ({
+          id: p.assignedPlayerId ?? idx + 1,
+          team: p.team,
+          character: p.character,
+          isRandom: false,
+          isAi: false,
+          aiDifficulty: 'medium',
+          inputDevice: p.inputDevice,
+          name: p.name,
+        }));
+
+        let nextId = participants.reduce((max, p) => Math.max(max, p.id), 0) + 1;
+        let blueCount = participants.filter((p) => p.team === 'blue').length;
+        let redCount = participants.filter((p) => p.team === 'red').length;
+
+        for (let i = 0; i < botFillCount; i++) {
+          const team = blueCount <= redCount ? 'blue' : 'red';
+          if (team === 'blue') blueCount++;
+          else redCount++;
+          participants.push({
+            id: nextId++,
+            team,
+            character: VALID_CHARACTER_IDS[(participants.length + i) % VALID_CHARACTER_IDS.length],
+            isRandom: true,
+            isAi: true,
+            aiDifficulty: 'medium',
+            inputDevice: 'cpu',
+            name: `BOT ${i + 1}`,
+          });
+        }
+
+        const dmCfg: DeathmatchSettings = {
+          ...baseDm,
+          loseItemsOnDeath: deathmatchSettingsRef.current.loseItemsOnDeath,
+          bombsDestroyItems: room.config.bombsDestroyItems ?? deathmatchSettingsRef.current.bombsDestroyItems ?? true,
+          itemRain: deathmatchSettingsRef.current.itemRain,
+          mountEggs: deathmatchSettingsRef.current.mountEggs,
+          modeVariant: room.config.mode === 'defense' ? 'defense' : 'deathmatch',
+          connectivity: 'online',
+          arenaId: room.config.arenaTheme as DeathmatchArenaId,
+          sizePreset: room.config.arenaSize,
+          durationSec: room.config.durationSec,
+          participants,
+        };
+
+        const newState = createDeathmatchMatchState(dmCfg, roomSettings);
+        newState.players.forEach((p) => {
+          const cfg = participants.find((c) => c.id === p.id);
+          if (cfg?.name) p.name = cfg.name;
+        });
+
+        onlineSession.rebindLocalInputDevices(newState);
+        onlineSession.sendMatchInit(newState);
+        void prepareAndEnterArena(
+          dmCfg.arenaId,
+          newState,
+          'deathmatch_battle',
+          () => onlineSession.startGame(),
+          true
+        );
+      } else {
+        const matchSlots: PlayerSlotConfig[] = room.participants.map((p, idx) => ({
+          id: p.assignedPlayerId ?? idx + 1,
+          enabled: true,
+          isAi: false,
+          character: p.character,
+          isRandom: false,
+          aiDifficulty: 'medium',
+          inputDevice: p.inputDevice,
+        }));
+
+        let nextId = matchSlots.reduce((max, s) => Math.max(max, s.id), 0) + 1;
+        const botNames = new Map<number, string>();
+        for (let i = 0; i < botFillCount && matchSlots.length < 6; i++) {
+          const id = nextId++;
+          matchSlots.push({
+            id,
+            enabled: true,
+            isAi: true,
+            character: VALID_CHARACTER_IDS[(matchSlots.length + i) % VALID_CHARACTER_IDS.length],
+            isRandom: true,
+            aiDifficulty: 'medium',
+            inputDevice: 'cpu',
+          });
+          botNames.set(id, `BOT ${i + 1}`);
+        }
+
+        const newState = createMatchState(matchSlots, roomSettings);
+        newState.players.forEach((p) => {
+          const participant = room.participants.find((rp) => rp.assignedPlayerId === p.id);
+          if (participant?.name) {
+            p.name = participant.name;
+          } else {
+            const bName = botNames.get(p.id);
+            if (bName) p.name = bName;
+          }
+        });
+
+        onlineSession.rebindLocalInputDevices(newState);
+        onlineSession.sendMatchInit(newState);
+        void prepareAndEnterArena(
+          room.config.arenaTheme,
+          newState,
+          'battle',
+          () => onlineSession.startGame(),
+          true
+        );
+      }
+    };
+
+    const unsubStarted = onlineSession.onGameStarted(buildOnlineMatch);
+
+    const unsubInit = onlineSession.onMatchInit(({ state: initState }) => {
+      if (onlineSession.isHost()) return;
+      victoryTransitionTriggeredRef.current = false;
+
+      const localPrefs = settingsRef.current;
+      initState.settings = {
+        ...localPrefs,
+        theme: initState.settings.theme,
+        arenaSize: initState.settings.arenaSize,
+        arenaMode: initState.settings.arenaMode,
+        roundDuration: initState.settings.roundDuration,
+        roundsToWin: initState.settings.roundsToWin,
+        suddenDeath: initState.settings.suddenDeath,
+        eggSpawnRate: initState.settings.eggSpawnRate,
+        customItems: initState.settings.customItems,
+        bombsDestroyItems: initState.settings.bombsDestroyItems,
+      };
+
+      onlineSession.rebindLocalInputDevices(initState);
+      rebuildItemRegistry(initState);
+
+      const isDm = Boolean(initState.deathmatch);
+      const targetScreen = isDm ? 'deathmatch_battle' : 'battle';
+      const targetTheme = (initState.deathmatch?.arenaId || initState.settings.theme || 'meadow') as ArenaTheme;
+      const isContinuationRound =
+        !isDm &&
+        (currentScreenRef.current === 'round_victory' || currentScreenRef.current === 'battle');
+
+      void prepareAndEnterArena(
+        targetTheme,
+        initState,
+        targetScreen,
+        () => {},
+        !isContinuationRound
+      );
+    });
+
+    const unsubReturnLobby = onlineSession.onReturnToLobby(() => {
+      victoryTransitionTriggeredRef.current = false;
+      sound.stopMusic();
+      sound.startMusic('character_select');
+      transitionWithFade(() => setCurrentScreen('online_lobby'), 360, 'online_lobby');
+    });
+
+    return () => {
+      unsubStarted();
+      unsubInit();
+      unsubReturnLobby();
+    };
+  }, [prepareAndEnterArena, settingsRef, transitionWithFade]);
 
   useBattleLoop({
     canvasContainerRef,
@@ -414,32 +1021,56 @@ export default function App() {
     isPausedRef,
     victoryTransitionTriggeredRef,
     setIsPaused,
-    setHudState,
     setLastWinnerId,
     setCurrentScreen,
     transitionWithFade,
     onCycleCamera: handleCycleCamera,
+    showGamepadRef,
   });
 
   // Unified BGM Music Controller across screen transitions
   useEffect(() => {
     if (currentScreen === 'title') {
       sound.startMusic('title');
-    } else if (currentScreen === 'character_select' || currentScreen === 'arena_select') {
+    } else if (
+      currentScreen === 'mode_select' ||
+      currentScreen === 'slot_setup' ||
+      currentScreen === 'character_select' ||
+      currentScreen === 'match_config' ||
+      currentScreen === 'arena_select' ||
+      currentScreen === 'dm_arena_select' ||
+      currentScreen === 'deathmatch_setup' ||
+      currentScreen === 'online_lobby'
+    ) {
       sound.startMusic('character_select');
     } else if (currentScreen === 'battle' || currentScreen === 'test_room') {
-      sound.startMusic('battle', currentScreen === 'test_room' ? 'test_room' : settings.theme);
-    } else if (currentScreen === 'round_victory' || currentScreen === 'battle_champion') {
+      sound.startMusic(
+        'battle',
+        currentScreen === 'test_room'
+          ? 'test_room'
+          : gameStateRef.current?.settings.theme || settings.theme
+      );
+    } else if (currentScreen === 'deathmatch_battle') {
+      sound.startMusic(
+        'battle',
+        gameStateRef.current?.deathmatch?.arenaId || deathmatchSettings.arenaId
+      );
+    } else if (
+      currentScreen === 'round_victory' ||
+      currentScreen === 'battle_champion' ||
+      currentScreen === 'deathmatch_victory'
+    ) {
       sound.startMusic('victory');
     }
-  }, [currentScreen, settings.theme]);
+  }, [currentScreen, settings.theme, deathmatchSettings.arenaId]);
 
-  const isPlayableViewport = currentScreen === 'battle' || currentScreen === 'test_room';
-  const humanPlayerCount = hudState ? hudState.players.filter((p) => !p.isAi).length : 1;
-  const canCycleCamera = currentScreen === 'test_room' || humanPlayerCount < 2;
+  const isPlayableViewport =
+    currentScreen === 'battle' ||
+    currentScreen === 'test_room' ||
+    currentScreen === 'deathmatch_battle';
 
   return (
-    <main className="relative w-screen h-[100dvh] overflow-hidden mb-bg-ice text-[#0A1D3B] select-none">
+    <main className="relative w-screen h-[100dvh] overflow-hidden bg-black text-[#0A1D3B] dark:text-slate-100 select-none">
       {/* 3D WebGL Canvas Layer */}
       <div
         ref={canvasContainerRef}
@@ -451,160 +1082,329 @@ export default function App() {
         <div className="absolute inset-0 z-10">
           <TitleScreen
             settings={settings}
-            onStartBattle={() => transitionWithFade(() => setCurrentScreen('character_select'))}
-            onSelectStage={() => transitionWithFade(() => setCurrentScreen('character_select'))}
+            onUpdateSettings={handleUpdateSettings}
+            onPlay={() =>
+              transitionWithFade(() => setCurrentScreen('mode_select'), 360, 'mode_select')
+            }
             onOpenSettings={() => setShowSettings(true)}
             onOpenEncyclopedia={() => setShowEncyclopedia(true)}
-            onOpenTestRoom={() => transitionWithFade(enterTestRoom)}
+            onOpenOnlineLobby={() =>
+              transitionWithFade(() => setCurrentScreen('online_lobby'), 360, 'online_lobby')
+            }
           />
         </div>
       )}
 
-      {/* Screen 2: Character Selection & Configuration */}
+      {/* Step 1: Game Mode Selection (Batalha, Death Match, Defensivo, Treino) */}
+      {currentScreen === 'mode_select' && (
+        <div className="absolute inset-0 z-10">
+          <Suspense fallback={<div className="w-full h-full bg-black" />}>
+            <ModeSelectScreen
+              settings={settings}
+              onSelectMode={(mode) => {
+                setSelectedGameMode(mode);
+                if (mode === 'deathmatch' || mode === 'defense') {
+                  setDeathmatchSettings((prev) => ({ ...prev, modeVariant: mode }));
+                }
+                transitionWithFade(() => setCurrentScreen('slot_setup'), 360, 'slot_setup');
+              }}
+              onSelectTraining={enterTestRoom}
+              onBack={() => transitionWithFade(() => setCurrentScreen('title'), 360, 'title')}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {/* Step 2: Dedicated Bot & Player Position Configuration */}
+      {currentScreen === 'slot_setup' && (
+        <div className="absolute inset-0 z-10">
+          <Suspense fallback={<div className="w-full h-full bg-black" />}>
+            <SlotSetupScreen
+              mode={selectedGameMode}
+              settings={settings}
+              slots={slots}
+              onUpdateSlots={handleUpdateSlots}
+              dmSettings={deathmatchSettings}
+              onUpdateDmSettings={setDeathmatchSettings}
+              onAdvanceToCharacterSelect={() =>
+                transitionWithFade(
+                  () => setCurrentScreen('character_select'),
+                  380,
+                  'character_select'
+                )
+              }
+              onBack={() =>
+                transitionWithFade(() => setCurrentScreen('mode_select'), 360, 'mode_select')
+              }
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {/* Online + Local Hybrid Multiplayer Lobby */}
+      {currentScreen === 'online_lobby' && (
+        <div className="absolute inset-0 z-10">
+          <Suspense fallback={<div className="w-full h-full bg-black" />}>
+            <OnlineLobbyScreen
+              settings={settings}
+              onBack={() => transitionWithFade(() => setCurrentScreen('title'), 420, 'title')}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {/* Step 3: Sequential Single-Character Selection (P1 -> P2 -> ... -> PN) */}
       {currentScreen === 'character_select' && (
         <div className="absolute inset-0 z-10">
-          <CharacterSelect
-            settings={settings}
-            slots={slots}
-            onUpdateSlots={handleUpdateSlots}
-            onAdvanceToArenaSelect={() => transitionWithFade(() => setCurrentScreen('arena_select'))}
-            onBack={() => transitionWithFade(() => setCurrentScreen('title'))}
-          />
+          <Suspense fallback={<div className="w-full h-full bg-black" />}>
+            <CharacterSelect
+              mode={selectedGameMode}
+              settings={settings}
+              slots={slots}
+              onUpdateSlots={handleUpdateSlots}
+              dmSettings={deathmatchSettings}
+              onUpdateDmSettings={setDeathmatchSettings}
+              onGridReady={handleCharacterGridReady}
+              onAdvanceToNextStep={() =>
+                transitionWithFade(() => setCurrentScreen('match_config'), 380, 'match_config')
+              }
+              onBack={() =>
+                transitionWithFade(() => setCurrentScreen('slot_setup'), 380, 'slot_setup')
+              }
+            />
+          </Suspense>
         </div>
       )}
 
-      {/* Screen 3: Arena Selection & Configuration */}
+      {/* Step 4: Match & Scenario Rules Configuration */}
+      {currentScreen === 'match_config' && (
+        <div className="absolute inset-0 z-10">
+          <Suspense fallback={<div className="w-full h-full bg-black" />}>
+            <MatchConfigScreen
+              mode={selectedGameMode}
+              settings={settings}
+              onUpdateSettings={handleUpdateSettings}
+              dmSettings={deathmatchSettings}
+              onUpdateDmSettings={setDeathmatchSettings}
+              onAdvanceToArenaSelect={() => {
+                if (selectedGameMode === 'battle') {
+                  transitionWithFade(() => setCurrentScreen('arena_select'), 380, 'arena_select');
+                } else {
+                  transitionWithFade(
+                    () => setCurrentScreen('dm_arena_select'),
+                    380,
+                    'dm_arena_select'
+                  );
+                }
+              }}
+              onBack={() =>
+                transitionWithFade(
+                  () => setCurrentScreen('character_select'),
+                  380,
+                  'character_select'
+                )
+              }
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {/* Step 5 (Battle): Classic Battle Arena Selection (Preserved Intact) */}
       {currentScreen === 'arena_select' && (
         <div className="absolute inset-0 z-10">
-          <ArenaSelect
-            settings={settings}
-            onUpdateSettings={handleUpdateSettings}
-            slots={slots}
-            onUpdateSlots={handleUpdateSlots}
-            onStartBattle={() => {
-              transitionWithFade(() => {
-                startMatch(slots);
-              });
-            }}
-            onBack={() => transitionWithFade(() => setCurrentScreen('character_select'))}
-          />
+          <Suspense fallback={<div className="w-full h-full bg-black" />}>
+            <ArenaSelect
+              settings={settings}
+              onUpdateSettings={handleUpdateSettings}
+              slots={slots}
+              onUpdateSlots={handleUpdateSlots}
+              onStartBattle={() => startMatch(slots)}
+              onBack={() =>
+                transitionWithFade(() => setCurrentScreen('match_config'), 380, 'match_config')
+              }
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {/* Step 5 (Deathmatch / Defense): Open Rectangular 3D Arena Selection */}
+      {currentScreen === 'dm_arena_select' && (
+        <div className="absolute inset-0 z-10">
+          <Suspense fallback={<div className="w-full h-full bg-black" />}>
+            <DeathmatchArenaSelect
+              settings={settings}
+              dmSettings={deathmatchSettings}
+              onUpdateDmSettings={setDeathmatchSettings}
+              onStartDeathmatch={startDeathmatchMatch}
+              onBack={() =>
+                transitionWithFade(() => setCurrentScreen('match_config'), 380, 'match_config')
+              }
+            />
+          </Suspense>
         </div>
       )}
 
       {/* Screen 4: Battle & Test Room Overlays */}
-      {isPlayableViewport && hudState && (
-        <div className="absolute inset-0 z-10 pointer-events-none">
-          <GameHUD
-            state={hudState}
+      {isPlayableViewport && (
+        <Suspense fallback={null}>
+          <BattleHudOverlay
+            currentScreen={currentScreen}
+            isPaused={isPaused}
+            gameStateRef={gameStateRef}
+            sceneManagerRef={sceneManagerRef}
             hudLayout={hudLayout}
             safeRect={safeRect}
             onUpdateHudLayout={updateHudLayout}
             onPauseToggle={setIsPaused}
-            isPaused={isPaused}
-            onRestartRound={currentScreen === 'test_room' ? resetTestRoom : restartRound}
-            onRematchMatch={() => startMatch(activeSlotConfigsRef.current)}
-            onReturnToTitle={returnToTitle}
+            onRestartRound={restartRound}
+            onResetTestRoom={resetTestRoom}
+            onRematchMatch={handleRematchMatch}
+            onReturnToTitle={() => transitionWithFade(returnToTitle, 420, 'title')}
+            onSyncTestRoomHud={syncTestRoomHud}
+            onExitTestRoom={() => transitionWithFade(returnToTitle, 420, 'title')}
             showGamepad={showGamepad}
             onToggleGamepad={handleToggleGamepad}
             cameraMode={cameraMode}
-            canCycleCamera={canCycleCamera}
             onCycleCamera={handleCycleCamera}
-            playerDevices={slots.reduce(
-              (acc, s) => ({ ...acc, [s.id]: s.inputDevice }),
-              {} as Record<number, InputDevice>
-            )}
-            onUpdatePlayerDevice={(playerId, device) => {
-              const updated = slots.map((s) => (s.id === playerId ? { ...s, inputDevice: device } : s));
-              handleUpdateSlots(updated);
-              if (gameStateRef.current) {
-                const target = gameStateRef.current.players.find((p) => p.id === playerId);
-                if (target) target.inputDevice = device;
-              }
-            }}
+            playerDevices={playerDevices}
+            onUpdatePlayerDevice={handleUpdateSlotDevice}
+            language={settings.language}
+            showPerformanceMonitor={settings.showPerformanceMonitor}
+            onOpenSettings={() => setShowSettings(true)}
+            onTriggerDefenseCoinToss={handleTriggerDefenseCoinToss}
           />
-
-          {currentScreen === 'test_room' && !isPaused && gameStateRef.current && (
-            <TestRoomToolbar
-              gameState={gameStateRef.current}
-              hudPlayer={hudState.players[0]}
-              isPt={settings.language === 'pt'}
-              onSyncHud={syncTestRoomHud}
-              onResetRoom={resetTestRoom}
-              onExitTestRoom={() => transitionWithFade(returnToTitle)}
-            />
-          )}
-        </div>
+        </Suspense>
       )}
 
       {/* Screen 5 & 6: Round Victory & Battle Champion */}
       {(currentScreen === 'round_victory' || currentScreen === 'battle_champion') && gameStateRef.current && (
         <div className="absolute inset-0 z-20">
-          <VictoryScreen
-            state={gameStateRef.current}
-            winnerPlayerId={lastWinnerId}
-            isMatchChampion={currentScreen === 'battle_champion'}
-            onRoundComplete={() => {
-              transitionWithFade(() => {
-                restartRound();
-                currentScreenRef.current = 'battle';
-                setCurrentScreen('battle');
-              });
-            }}
-            onMatchComplete={() => {
-              transitionWithFade(() => {
-                returnToTitle();
-              });
-            }}
-          />
+          <Suspense fallback={<div className="w-full h-full bg-black" />}>
+            <VictoryScreen
+              state={gameStateRef.current}
+              winnerPlayerId={lastWinnerId}
+              isMatchChampion={currentScreen === 'battle_champion'}
+              onRoundComplete={restartRound}
+              onMatchComplete={() => {
+                if (onlineSession.isOnlineMatch()) {
+                  if (onlineSession.isHost()) {
+                    onlineSession.returnToLobby();
+                  }
+                  return;
+                }
+                transitionWithFade(returnToTitle, 420, 'title');
+              }}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {/* Arena Deathmatch Setup Screen */}
+      {currentScreen === 'deathmatch_setup' && (
+        <div className="absolute inset-0 z-10">
+          <Suspense fallback={<div className="w-full h-full bg-black" />}>
+            <DeathmatchSetupScreen
+              settings={settings}
+              dmSettings={deathmatchSettings}
+              onUpdateDmSettings={setDeathmatchSettings}
+              onStartDeathmatch={startDeathmatchMatch}
+              onBack={() => transitionWithFade(() => setCurrentScreen('title'), 420, 'title')}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {/* Arena Deathmatch Results Screen */}
+      {currentScreen === 'deathmatch_victory' && gameStateRef.current && (
+        <div className="absolute inset-0 z-20">
+          <Suspense fallback={<div className="w-full h-full bg-black" />}>
+            <DeathmatchVictoryScreen
+              state={gameStateRef.current}
+              onRematch={handleRematchMatch}
+              onConfigure={() => {
+                if (onlineSession.isOnlineMatch()) {
+                  if (onlineSession.isHost()) {
+                    onlineSession.returnToLobby();
+                  } else {
+                    transitionWithFade(returnToTitle, 420, 'title');
+                  }
+                  return;
+                }
+                setSelectedGameMode(
+                  deathmatchSettings.modeVariant === 'defense' ? 'defense' : 'deathmatch'
+                );
+                transitionWithFade(() => setCurrentScreen('slot_setup'), 420, 'slot_setup');
+              }}
+              onReturnToTitle={() => transitionWithFade(returnToTitle, 420, 'title')}
+            />
+          </Suspense>
         </div>
       )}
 
       <ScreenFade active={isFading} durationMs={fadeDuration} />
 
+      <LoadingOverlay
+        visible={matchLoadError !== null}
+        error={matchLoadError}
+        language={settings.language}
+        onRetry={() => {
+          pendingRetryRef.current?.();
+        }}
+        onCancel={() => {
+          loadTokenRef.current++;
+          pendingRetryRef.current = null;
+          setMatchLoadError(null);
+        }}
+      />
+
       {showSettings && !showHudEditor && (
-        <SettingsModal
-          settings={settings}
-          onUpdateSettings={handleUpdateSettings}
-          onClose={() => setShowSettings(false)}
-          onOpenHudEditor={() => {
-            setShowSettings(false);
-            setShowHudEditor(true);
-          }}
-          playerDevices={slots.reduce(
-            (acc, s) => ({ ...acc, [s.id]: s.inputDevice }),
-            {} as Record<number, InputDevice>
-          )}
-          onUpdatePlayerDevice={(playerId, device) => {
-            const updated = slots.map((s) => (s.id === playerId ? { ...s, inputDevice: device } : s));
-            handleUpdateSlots(updated);
-          }}
-        />
+        <Suspense fallback={null}>
+          <SettingsModal
+            settings={settings}
+            onUpdateSettings={handleUpdateSettings}
+            onClose={() => setShowSettings(false)}
+            onOpenHudEditor={() => {
+              setShowSettings(false);
+              setShowHudEditor(true);
+            }}
+            playerDevices={playerDevices}
+            onUpdatePlayerDevice={handleUpdateSlotDevice}
+          />
+        </Suspense>
       )}
 
       {showHudEditor && (
-        <HUDCustomizationScreen
-          theme={settings.theme || 'factory'}
-          initialLayout={hudLayout}
-          safeRect={safeRect}
-          isPt={settings.language === 'pt'}
-          onSaveLayout={updateHudLayout}
-          onClose={() => {
-            setShowHudEditor(false);
-            setShowSettings(true);
-          }}
-        />
+        <Suspense fallback={null}>
+          <HUDCustomizationScreen
+            theme={settings.theme || 'factory'}
+            initialLayout={hudLayout}
+            safeRect={safeRect}
+            isPt={settings.language === 'pt'}
+            onSaveLayout={updateHudLayout}
+            onClose={() => {
+              setShowHudEditor(false);
+              setShowSettings(true);
+            }}
+          />
+        </Suspense>
       )}
 
       {showHowToPlay && (
-        <HowToPlayModal settings={settings} onClose={() => setShowHowToPlay(false)} />
+        <Suspense fallback={null}>
+          <HowToPlayModal settings={settings} onClose={() => setShowHowToPlay(false)} />
+        </Suspense>
       )}
 
       {showMountsGuide && (
-        <MountsGuideModal settings={settings} onClose={() => setShowMountsGuide(false)} />
+        <Suspense fallback={null}>
+          <MountsGuideModal settings={settings} onClose={() => setShowMountsGuide(false)} />
+        </Suspense>
       )}
 
       {showEncyclopedia && (
-        <EncyclopediaModal settings={settings} onClose={() => setShowEncyclopedia(false)} />
+        <Suspense fallback={null}>
+          <EncyclopediaModal settings={settings} onClose={() => setShowEncyclopedia(false)} />
+        </Suspense>
       )}
 
       {settings.showScanlines && (

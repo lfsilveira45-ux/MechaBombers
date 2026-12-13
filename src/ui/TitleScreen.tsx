@@ -1,35 +1,34 @@
 /**
  * MechaBombers - Title Screen
- * Bright sunlit 3D arena diorama paired with glossy Ice-White, Cobalt-Blue,
- * and Golden-Amber arcade UI plaques and D-pad spatial navigation.
+ * Refined, lightweight architectural Start Menu showcasing the live 3D battle diorama,
+ * high-craft beveled emblem, streamlined tactile command deck, and quick Light/Dark theme switch.
  */
 
 import React, { useEffect } from 'react';
 import { GameSettings } from '../game/types';
 import { sound } from '../audio/soundEngine';
-import { Swords, BookOpen, Settings, Wrench } from 'lucide-react';
+import { Play, BookOpen, Settings, Moon, Sun, ChevronRight, Globe } from 'lucide-react';
 import { TitleArena3D } from './TitleArena3D';
-import { ArcadeSpeedStripes } from './ArcadeSpeedStripes';
 
 interface TitleScreenProps {
   settings: GameSettings;
-  onStartBattle: () => void;
+  onUpdateSettings: (newSettings: Partial<GameSettings>) => void;
+  onPlay: () => void;
   onOpenSettings: () => void;
   onOpenEncyclopedia: () => void;
-  onOpenTestRoom: () => void;
-  onSelectStage?: () => void;
-  onOpenHowToPlay?: () => void;
-  onOpenMountsGuide?: () => void;
+  onOpenOnlineLobby?: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   settings,
-  onStartBattle,
+  onUpdateSettings,
+  onPlay,
   onOpenSettings,
   onOpenEncyclopedia,
-  onOpenTestRoom,
+  onOpenOnlineLobby,
 }) => {
   const isPt = settings.language === 'pt';
+  const isDark = settings.uiTheme === 'dark';
 
   const handleSelect = (action: () => void) => {
     sound.playMenuSelect();
@@ -40,102 +39,136 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     sound.playMenuMove();
   };
 
+  const handleToggleTheme = () => {
+    sound.playMenuSelect();
+    onUpdateSettings({ uiTheme: isDark ? 'light' : 'dark' });
+  };
+
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.code === 'Space' || e.code === 'Enter') {
+        const activeTag = (document.activeElement as HTMLElement)?.tagName;
+        if (activeTag === 'BUTTON') return;
         sound.playMenuSelect();
-        onStartBattle();
+        onPlay();
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [onStartBattle]);
+  }, [onPlay]);
 
   return (
-    <div className="relative w-full h-[100dvh] flex flex-col justify-between items-center select-none overflow-hidden bg-[#BAE6FD] mb-safe-screen">
-      {/* 1. Live Sunlit 3D Character Models & Battle Arena Diorama */}
+    <div className="relative w-full h-[100dvh] flex flex-col justify-between items-center select-none overflow-hidden bg-[#BAE6FD] dark:bg-[#091224] mb-safe-screen">
+      {/* 1. High-Craft Live 3D Battle Diorama */}
       <div className="absolute inset-0 z-0">
-        <TitleArena3D />
-        <div className="absolute top-0 left-0 right-0 h-28 sm:h-36 bg-gradient-to-b from-[#EAF2FF]/80 via-[#EAF2FF]/25 to-transparent pointer-events-none" />
-        <div className="absolute bottom-0 left-0 right-0 h-36 sm:h-44 bg-gradient-to-t from-[#EAF2FF]/85 via-[#EAF2FF]/30 to-transparent pointer-events-none" />
+        <TitleArena3D isDark={isDark} />
+        <div
+          className="absolute top-0 left-0 right-0 h-20 sm:h-24 pointer-events-none"
+          style={{
+            background: isDark
+              ? 'linear-gradient(180deg, rgba(6, 11, 24, 0.56) 0%, rgba(9, 18, 36, 0.16) 60%, rgba(9, 18, 36, 0) 100%)'
+              : 'linear-gradient(180deg, rgba(219, 234, 254, 0.52) 0%, rgba(219, 234, 254, 0.12) 60%, rgba(219, 234, 254, 0) 100%)',
+          }}
+        />
+        <div
+          className="absolute bottom-0 left-0 right-0 h-28 sm:h-32 pointer-events-none"
+          style={{
+            background: isDark
+              ? 'linear-gradient(0deg, rgba(5, 10, 22, 0.72) 0%, rgba(9, 18, 36, 0.24) 62%, rgba(9, 18, 36, 0) 100%)'
+              : 'linear-gradient(0deg, rgba(219, 234, 254, 0.65) 0%, rgba(219, 234, 254, 0.18) 62%, rgba(219, 234, 254, 0) 100%)',
+          }}
+        />
       </div>
 
-      {/* 2. Top Title Plaque */}
-      <div className="relative z-10 flex flex-col items-center text-center pt-1 sm:pt-3">
-        <div className="mb-panel px-6 py-3 sm:px-10 sm:py-4 flex flex-col items-center">
+      {/* 2. Top Header Bar */}
+      <div className="relative z-10 w-full max-w-6xl flex items-start justify-between gap-2 pt-1 sm:pt-2 px-1 sm:px-2">
+        <div className="hidden sm:flex w-20 shrink-0" />
+
+        <div className="flex flex-col items-center text-center mx-auto pt-0.5">
           <h1
-            className="font-ui font-black text-3xl sm:text-5xl md:text-6xl tracking-tight text-[#FFD014] uppercase"
+            className="font-arcade text-[1.45rem] sm:text-3xl md:text-[2.25rem] leading-none tracking-[0.06em] uppercase"
             style={{
               textShadow:
-                '0 4px 0 #0A1D3B, -2px -2px 0 #0A1D3B, 2px -2px 0 #0A1D3B, -2px 2px 0 #0A1D3B, 2px 2px 0 #0A1D3B',
+                '0 3px 0 #0A1D3B, 0 5px 0 #061329, -1.5px -1.5px 0 #0A1D3B, 1.5px -1.5px 0 #0A1D3B, -1.5px 1.5px 0 #0A1D3B, 1.5px 1.5px 0 #0A1D3B, 0 8px 16px rgba(5, 12, 28, 0.48)',
             }}
           >
-            MECHABOMBERS
+            <span className="text-[#F8FAFC]">MECHA</span>
+            <span className="text-[#FFD014]">BOMBERS</span>
           </h1>
-          <div className="flex items-center justify-center gap-2 mt-1.5">
-            <ArcadeSpeedStripes className="hidden sm:flex w-20 -scale-x-100" />
-            <span className="font-ui font-black text-[11px] sm:text-sm text-[#1668F0] tracking-widest uppercase">
-              {isPt ? 'ARENA TÁTICA 3D' : '3D TACTICAL ARENA'}
-            </span>
-            <ArcadeSpeedStripes className="hidden sm:flex w-20" />
-          </div>
+        </div>
+
+        <div className="flex sm:w-20 justify-end shrink-0">
+          <button
+            type="button"
+            onClick={handleToggleTheme}
+            onMouseEnter={handleHover}
+            aria-label={isDark ? (isPt ? 'Ativar modo claro' : 'Switch to light mode') : (isPt ? 'Ativar modo escuro' : 'Switch to dark mode')}
+            title={isDark ? (isPt ? 'Modo Claro' : 'Light Mode') : (isPt ? 'Modo Escuro' : 'Dark Mode')}
+            className="h-8 px-2.5 rounded-lg mb-btn-ice flex items-center gap-1 font-ui font-black text-[10px] uppercase tracking-wide cursor-pointer whitespace-nowrap"
+          >
+            {isDark ? (
+              <>
+                <Sun className="w-3.5 h-3.5 text-[#FACC15]" />
+                <span className="hidden sm:inline">{isPt ? 'CLARO' : 'LIGHT'}</span>
+              </>
+            ) : (
+              <>
+                <Moon className="w-3.5 h-3.5 text-[#1668F0]" />
+                <span className="hidden sm:inline">{isPt ? 'ESCURO' : 'DARK'}</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 
-      {/* Center stays open for the 3D arena diorama */}
+      {/* Unobstructed Center Showcase for the 3D Arena & Fighters */}
       <div className="flex-1 pointer-events-none" />
 
-      {/* 3. Bottom Docked Glossy Action Deck */}
-      <div className="relative z-10 flex flex-col items-center gap-2.5 w-full max-w-3xl pb-2 sm:pb-4 px-2 sm:px-4">
-        <div className="mb-shell-ice w-full p-3 sm:p-4 rounded-2xl flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
-          {/* Primary Action */}
+      {/* 3. Primary JOGAR Action & Compact Secondary Controls */}
+      <div className="relative z-10 w-full max-w-2xl flex flex-wrap items-center justify-center gap-2.5 pb-3 sm:pb-5 px-3">
+        <button
+          type="button"
+          data-autofocus="true"
+          onClick={() => handleSelect(onPlay)}
+          onMouseEnter={handleHover}
+          className="group flex items-center justify-center gap-2 px-8 sm:px-10 py-3 rounded-xl mb-btn-gold font-ui font-black text-sm sm:text-base tracking-wider uppercase cursor-pointer whitespace-nowrap shrink-0"
+        >
+          <Play className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A1D3B] fill-current shrink-0" />
+          <span>{isPt ? 'JOGAR' : 'PLAY'}</span>
+          <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A1D3B] transition-transform group-hover:translate-x-0.5 shrink-0" />
+        </button>
+
+        {onOpenOnlineLobby && (
           <button
-            data-autofocus="true"
-            onClick={() => handleSelect(onStartBattle)}
+            type="button"
+            onClick={() => handleSelect(onOpenOnlineLobby)}
             onMouseEnter={handleHover}
-            className="flex items-center justify-center gap-2 px-6 sm:px-7 py-3 rounded-full mb-btn-gold font-ui font-black text-sm sm:text-base tracking-wide uppercase cursor-pointer w-full sm:w-auto whitespace-nowrap shrink-0"
+            className="flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl mb-btn-blue font-ui font-black text-xs tracking-wide uppercase cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Swords className="w-4 h-4 sm:w-5 sm:h-5 text-[#0A1D3B]" />
-            <span>{isPt ? 'INICIAR BATALHA' : 'START BATTLE'}</span>
+            <Globe className="w-4 h-4 shrink-0" />
+            <span>{isPt ? 'SALAS ONLINE' : 'ONLINE ROOMS'}</span>
           </button>
+        )}
 
-          {/* Secondary Actions */}
-          <div className="flex flex-wrap sm:flex-nowrap items-center justify-center gap-2.5 w-full sm:w-auto">
-            <button
-              onClick={() => handleSelect(onOpenTestRoom)}
-              onMouseEnter={handleHover}
-              className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 sm:px-5 py-3 rounded-full mb-btn-ice font-ui font-black text-xs sm:text-sm tracking-wide uppercase cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Wrench className="w-4 h-4 text-[#0284c7]" />
-              <span>{isPt ? 'SALA DE TESTE' : 'TEST ROOM'}</span>
-            </button>
+        <button
+          type="button"
+          onClick={() => handleSelect(onOpenEncyclopedia)}
+          onMouseEnter={handleHover}
+          className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl mb-btn-ice font-ui font-black text-xs tracking-wide uppercase cursor-pointer whitespace-nowrap shrink-0"
+        >
+          <BookOpen className="w-4 h-4 text-[#1668F0] dark:text-[#60A5FA] shrink-0" />
+          <span>{isPt ? 'GUIAS' : 'GUIDES'}</span>
+        </button>
 
-            <button
-              onClick={() => handleSelect(onOpenEncyclopedia)}
-              onMouseEnter={handleHover}
-              className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 sm:px-5 py-3 rounded-full mb-btn-blue font-ui font-black text-xs sm:text-sm tracking-wide uppercase cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <BookOpen className="w-4 h-4" />
-              <span>{isPt ? 'GUIAS' : 'GUIDES'}</span>
-            </button>
-
-            <button
-              onClick={() => handleSelect(onOpenSettings)}
-              onMouseEnter={handleHover}
-              className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 sm:px-5 py-3 rounded-full mb-btn-ice font-ui font-black text-xs sm:text-sm tracking-wide uppercase cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Settings className="w-4 h-4 text-[#1668F0]" />
-              <span>{isPt ? 'OPÇÕES' : 'SETTINGS'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Navigation hint */}
-        <p className="font-ui font-bold text-[10px] sm:text-xs text-[#0A1D3B] bg-white/95 border-2 border-[#0F2B5B] px-4 py-1 rounded-full shadow-[0_2px_0_#0F2B5B] tracking-wide text-center uppercase">
-          {isPt
-            ? 'NAVEGUE COM D-PAD / BOTÃO A OU TECLAS DIRECIONAIS'
-            : 'NAVIGATE WITH D-PAD / A BUTTON OR ARROW KEYS'}
-        </p>
+        <button
+          type="button"
+          onClick={() => handleSelect(onOpenSettings)}
+          onMouseEnter={handleHover}
+          className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl mb-btn-ice font-ui font-black text-xs tracking-wide uppercase cursor-pointer whitespace-nowrap shrink-0"
+        >
+          <Settings className="w-4 h-4 text-[#1668F0] dark:text-[#60A5FA] shrink-0" />
+          <span>{isPt ? 'OPÇÕES' : 'OPTIONS'}</span>
+        </button>
       </div>
     </div>
   );

@@ -9,8 +9,31 @@ import {
   getCols,
   getRows,
   isPlayerOverlappingBombAABB,
+  setGridCellItem,
 } from './types';
 import { tryPlaceBomb } from './bombSystem';
+import {
+  computeClassicHopperLandingSpot,
+  getAngleFromDirection,
+  getDirectionFromAngle,
+} from './abilitySystem';
+
+const SKULL_CURSES: ReadonlyArray<
+  'super_buff' | 'slow_slug' | 'blinking_invisible' | 'block_abilities' | 'bomb_block' | 'diarrhea'
+> = [
+  'super_buff',
+  'slow_slug',
+  'blinking_invisible',
+  'block_abilities',
+  'bomb_block',
+  'diarrhea',
+];
+
+function removePlayerIdInPlace(arr: number[] | undefined, playerId: number) {
+  if (!arr) return;
+  const idx = arr.indexOf(playerId);
+  if (idx !== -1) arr.splice(idx, 1);
+}
 
 function isPositionBlocked(
   state: GameState,
@@ -74,7 +97,7 @@ function isPositionBlocked(
         if (isPlayerOverlappingBombAABB(curX, curY, bomb.x, bomb.y, 0.005)) {
           continue;
         } else {
-          bomb.overlappingPlayerIds = bomb.overlappingPlayerIds?.filter((id) => id !== player.id);
+          removePlayerIdInPlace(bomb.overlappingPlayerIds, player.id);
         }
       }
 
@@ -96,14 +119,20 @@ function isPositionBlocked(
           const nextBX = Math.round(bomb.x) + stepX;
           const nextBY = Math.round(bomb.y) + stepY;
           const nextCell = state.grid[nextBY]?.[nextBX];
-          const blockedByBomb = state.bombs.some(
-            (other) =>
+          let blockedByBomb = false;
+          for (let ob = 0; ob < state.bombs.length; ob++) {
+            const other = state.bombs[ob];
+            if (
               other.id !== bomb.id &&
               !other.isFlying &&
               !other.isHeld &&
               Math.round(other.x) === nextBX &&
               Math.round(other.y) === nextBY
-          );
+            ) {
+              blockedByBomb = true;
+              break;
+            }
+          }
 
           if (nextCell && nextCell.type !== 'hard_block' && nextCell.type !== 'soft_block' && !blockedByBomb) {
             bomb.isMoving = true;
@@ -131,10 +160,46 @@ export function movePlayer(
   analogX = 0,
   analogY = 0
 ) {
+  const isVektorPrep = Boolean(player.vektorPrepTimer && player.vektorPrepTimer > 0);
+  const isHopperGroundPrep = Boolean(
+    player.isHopping &&
+      player.hopperJumpTimer !== undefined &&
+      (player.hopperDuration || 2.0) - player.hopperJumpTimer <= 0.7
+  );
+
+  if (isVektorPrep || isHopperGroundPrep) {
+    let aimVx = analogX;
+    let aimVy = analogY;
+    const aimMag = Math.hypot(aimVx, aimVy);
+    if (aimMag > 0.1) {
+      const nextAngle = Math.atan2(aimVx, aimVy);
+      player.specialAimAngle = nextAngle;
+      player.direction = getDirectionFromAngle(nextAngle);
+    } else if (dir !== 'none') {
+      const nextAngle = getAngleFromDirection(dir);
+      player.specialAimAngle = nextAngle;
+      player.direction = dir;
+    }
+    if (isHopperGroundPrep && player.specialAimAngle !== undefined) {
+      const land = computeClassicHopperLandingSpot(
+        state,
+        player.hopperStartX ?? player.x,
+        player.hopperStartY ?? player.y,
+        player.specialAimAngle
+      );
+      player.hopperTargetX = land.x;
+      player.hopperTargetY = land.y;
+    }
+    player.isMoving = false;
+    return;
+  }
+
   if (
     player.stunTimer > 0 ||
     (player.frozenTimer && player.frozenTimer > 0) ||
     player.isHopping ||
+    (player.mountJumpTimer && player.mountJumpTimer > 0) ||
+    Boolean(player.pendingMountAttack) ||
     player.isHeldByClamp != null ||
     player.isHeldByGlove != null ||
     player.clampThrownFlight ||
@@ -264,7 +329,7 @@ export function movePlayer(
       b.overlappingPlayerIds.includes(player.id) &&
       !isPlayerOverlappingBombAABB(player.x, player.y, b.x, b.y, 0.005)
     ) {
-      b.overlappingPlayerIds = b.overlappingPlayerIds.filter((id) => id !== player.id);
+      removePlayerIdInPlace(b.overlappingPlayerIds, player.id);
     }
   }
 
@@ -276,7 +341,7 @@ export function movePlayer(
       // Mounted players completely ignore mount eggs
     } else {
       collectItem(player, currentCell.item);
-      currentCell.item = null;
+      setGridCellItem(state, itemTileX, itemTileY, null);
     }
   }
 
@@ -293,8 +358,6 @@ export function movePlayer(
     else if (currentCell.type === 'conveyor_left') player.x -= conveyorSpeed;
     else if (currentCell.type === 'conveyor_right') player.x += conveyorSpeed;
   }
-
-  checkCurseTransfers(state);
 }
 
 /**
@@ -352,17 +415,7 @@ export function collectItem(player: PlayerStats, item: PowerUpType) {
       sound.playItemPickup();
       break;
     case 'skull': {
-      const curses: Array<
-        'super_buff' | 'slow_slug' | 'blinking_invisible' | 'block_abilities' | 'bomb_block' | 'diarrhea'
-      > = [
-        'super_buff',
-        'slow_slug',
-        'blinking_invisible',
-        'block_abilities',
-        'bomb_block',
-        'diarrhea',
-      ];
-      player.curseEffect = curses[Math.floor(Math.random() * curses.length)];
+      player.curseEffect = SKULL_CURSES[Math.floor(Math.random() * SKULL_CURSES.length)];
       player.curseTimer = 15.0;
       sound.playPlayerDie();
       break;
@@ -377,11 +430,19 @@ export function collectItem(player: PlayerStats, item: PowerUpType) {
   }
 }
 
+const _scatterCandidates: Array<{ item: PowerUpType; applyLoss: () => void }> = [];
+const _scatterLostList: PowerUpType[] = [];
+const _scatterPreferredX: number[] = [];
+const _scatterPreferredY: number[] = [];
+const _scatterFallbackX: number[] = [];
+const _scatterFallbackY: number[] = [];
+
 /**
  * Scatter part of collected items from player onto random empty cells across the arena when hit by a bomb
  */
 export function scatterLostItems(state: GameState, player: PlayerStats) {
-  const candidates: Array<{ item: PowerUpType; applyLoss: () => void }> = [];
+  const candidates = _scatterCandidates;
+  candidates.length = 0;
 
   if (player.speed > BASE_SPEED) {
     candidates.push({
@@ -461,47 +522,78 @@ export function scatterLostItems(state: GameState, player: PlayerStats) {
   // Shuffle collected candidates and drop ~half (at least 1, up to 4)
   for (let i = candidates.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    const tmp = candidates[i];
+    candidates[i] = candidates[j];
+    candidates[j] = tmp;
   }
   const dropCount = Math.min(4, Math.max(1, Math.ceil(candidates.length * 0.5)));
-  const lostList: PowerUpType[] = [];
+  const lostList = _scatterLostList;
+  lostList.length = 0;
   for (let i = 0; i < dropCount; i++) {
     candidates[i].applyLoss();
     lostList.push(candidates[i].item);
   }
+  candidates.length = 0;
 
   // Collect all valid open empty tiles across the arena (prefer tiles not right under any alive player)
   const rows = state.grid.length;
   const cols = state.grid[0]?.length || 0;
-  const preferredCells: Array<{ x: number; y: number }> = [];
-  const fallbackCells: Array<{ x: number; y: number }> = [];
+  _scatterPreferredX.length = 0;
+  _scatterPreferredY.length = 0;
+  _scatterFallbackX.length = 0;
+  _scatterFallbackY.length = 0;
 
   for (let gy = 1; gy < rows - 1; gy++) {
     for (let gx = 1; gx < cols - 1; gx++) {
       const cell = state.grid[gy]?.[gx];
       if (!cell || cell.type !== 'empty' || cell.item) continue;
-      const occupiedByPlayer = state.players.some(
-        (p) => p.isAlive && Math.hypot(p.x - gx, p.y - gy) < 0.75
-      );
+      let occupiedByPlayer = false;
+      for (let pi = 0; pi < state.players.length; pi++) {
+        const p = state.players[pi];
+        if (p.isAlive) {
+          const dx = p.x - gx;
+          const dy = p.y - gy;
+          if (dx * dx + dy * dy < 0.5625) {
+            occupiedByPlayer = true;
+            break;
+          }
+        }
+      }
       if (occupiedByPlayer) {
-        fallbackCells.push({ x: gx, y: gy });
+        _scatterFallbackX.push(gx);
+        _scatterFallbackY.push(gy);
       } else {
-        preferredCells.push({ x: gx, y: gy });
+        _scatterPreferredX.push(gx);
+        _scatterPreferredY.push(gy);
       }
     }
   }
 
-  for (let i = preferredCells.length - 1; i > 0; i--) {
+  for (let i = _scatterPreferredX.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [preferredCells[i], preferredCells[j]] = [preferredCells[j], preferredCells[i]];
+    const tx = _scatterPreferredX[i];
+    const ty = _scatterPreferredY[i];
+    _scatterPreferredX[i] = _scatterPreferredX[j];
+    _scatterPreferredY[i] = _scatterPreferredY[j];
+    _scatterPreferredX[j] = tx;
+    _scatterPreferredY[j] = ty;
   }
 
-  const dropSpots = [...preferredCells, ...fallbackCells];
-  for (let i = 0; i < lostList.length && i < dropSpots.length; i++) {
-    const spot = dropSpots[i];
-    const cell = state.grid[spot.y]?.[spot.x];
+  let dropped = 0;
+  for (let i = 0; i < _scatterPreferredX.length && dropped < lostList.length; i++) {
+    const sx = _scatterPreferredX[i];
+    const sy = _scatterPreferredY[i];
+    const cell = state.grid[sy]?.[sx];
     if (cell && cell.type === 'empty' && !cell.item) {
-      cell.item = lostList[i];
+      setGridCellItem(state, sx, sy, lostList[dropped++]);
+    }
+  }
+  for (let i = 0; i < _scatterFallbackX.length && dropped < lostList.length; i++) {
+    const sx = _scatterFallbackX[i];
+    const sy = _scatterFallbackY[i];
+    const cell = state.grid[sy]?.[sx];
+    if (cell && cell.type === 'empty' && !cell.item) {
+      setGridCellItem(state, sx, sy, lostList[dropped++]);
     }
   }
 }
@@ -551,6 +643,12 @@ export function killPlayer(player: PlayerStats) {
   player.isAlive = false;
   player.deathTimer = 0.75;
   player.mount = null;
+  player.pendingMountAttack = null;
   player.heldBomb = null;
+  player.isShieldedByAegis = false;
+  player.specialActiveTimer = 0;
+  player.vektorPrepTimer = 0;
+  player.vektorDashTimer = 0;
+  player.specialAimAngle = undefined;
   sound.playPlayerDie();
 }

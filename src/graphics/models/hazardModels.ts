@@ -5,6 +5,8 @@ import {
   getLavaFlowNormalTexture,
 } from '../textureGenerator';
 import { markShared } from './sharedCache';
+import { createStylizedMaterial } from '../stylizedLighting';
+import { attachInvertedHullOutline } from '../outlineUtils';
 
 /**
  * Generates an organic, repicked, irregular 2D shape for realistic lava trails & pools.
@@ -83,7 +85,7 @@ export function createLavaHazardMesh(): THREE.Group {
   const lavaTexture = getLavaFlowTexture();
   const lavaEmissive = getLavaFlowEmissiveTexture();
   const lavaNormal = getLavaFlowNormalTexture();
-  const lavaMat = new THREE.MeshStandardMaterial({
+  const lavaMat = createStylizedMaterial('matte', {
     map: lavaTexture,
     emissiveMap: lavaEmissive,
     normalMap: lavaNormal,
@@ -161,15 +163,6 @@ export function createLavaHazardMesh(): THREE.Group {
 }
 
 // Shared Shock Hazard Geometries & Materials (Fuse Frenetic Yellow Electric Sparks)
-const shockGroundRingGeom = markShared(new THREE.RingGeometry(0.14, 0.50, 24));
-const shockGroundRingMat = markShared(new THREE.MeshBasicMaterial({
-  color: 0xfacc15,
-  transparent: true,
-  opacity: 0.55,
-  blending: THREE.AdditiveBlending,
-  side: THREE.DoubleSide,
-  depthWrite: false,
-}));
 const shockGroundLinesGeom = markShared((() => {
   const groundBranches: number[] = [];
   for (let b = 0; b < 12; b++) {
@@ -215,28 +208,64 @@ const shockBoltGeoms: THREE.BufferGeometry[] = (() => {
 const shockBoltMats = [0xfde047, 0xfacc15, 0xfef08a, 0xffffff].map(
   (c) => markShared(new THREE.LineBasicMaterial({ color: c, transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending }))
 );
-const shockSparkGeoms = [
-  markShared(new THREE.OctahedronGeometry(0.036, 0)),
-  markShared(new THREE.TetrahedronGeometry(0.044)),
-  markShared(new THREE.BoxGeometry(0.016, 0.11, 0.016)),
-  markShared(new THREE.BoxGeometry(0.09, 0.014, 0.014)),
-];
-const shockSparkSharedMats = [0xfde047, 0xfacc15, 0xfef08a, 0xf59e0b, 0xffffff].map(
-  (c) => markShared(new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending }))
+const shockSparkDiamondGeom = markShared(new THREE.OctahedronGeometry(0.034, 0));
+const shockSparkNeedleGeom = markShared(new THREE.BoxGeometry(0.015, 0.115, 0.015));
+const shockSparkInstMat = markShared(
+  new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.96,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  })
 );
+const SHOCK_SPARK_PALETTE = [0xfde047, 0xfacc15, 0xfef08a, 0xf59e0b, 0xffffff];
+const SHOCK_DIAMOND_COUNT = 36;
+const SHOCK_NEEDLE_COUNT = 20;
+
+function initSparkInstancedSet(
+  count: number,
+  geom: THREE.BufferGeometry
+): { mesh: THREE.InstancedMesh; meta: Float32Array } {
+  const inst = new THREE.InstancedMesh(geom, shockSparkInstMat, count);
+  inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const meta = new Float32Array(count * 4);
+  const dummy = new THREE.Object3D();
+  const c = new THREE.Color();
+
+  for (let s = 0; s < count; s++) {
+    const a = (s * Math.PI * 2) / count + (s % 3) * 0.21;
+    const r = 0.08 + ((s * 7) % 10) * 0.044;
+    const h = 0.05 + ((s * 5) % 9) * 0.085;
+    const bx = Math.cos(a) * r;
+    const bz = Math.sin(a) * r;
+    const phase = s * 1.73 + (s % 4) * 0.41;
+
+    meta[s * 4 + 0] = bx;
+    meta[s * 4 + 1] = h;
+    meta[s * 4 + 2] = bz;
+    meta[s * 4 + 3] = phase;
+
+    dummy.position.set(bx, h, bz);
+    dummy.rotation.set(phase, phase * 1.3, 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    inst.setMatrixAt(s, dummy.matrix);
+
+    c.setHex(SHOCK_SPARK_PALETTE[s % SHOCK_SPARK_PALETTE.length]);
+    inst.setColorAt(s, c);
+  }
+  inst.instanceMatrix.needsUpdate = true;
+  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  return { mesh: inst, meta };
+}
 
 /**
- * 3D Electric Shock Hazard Field (5s duration, frenetic yellow sparks, Fuse immune)
+ * 3D Electric Shock Hazard Field (5s duration, frenetic yellow sparks without circular rings, Fuse immune)
  */
 export function createShockHazardMesh(): THREE.Group {
   const group = new THREE.Group();
   group.name = 'shock_hazard';
-
-  const groundRing = new THREE.Mesh(shockGroundRingGeom, shockGroundRingMat);
-  groundRing.rotation.x = -Math.PI / 2;
-  groundRing.position.y = 0.024;
-  groundRing.name = 'groundRing';
-  group.add(groundRing);
 
   const groundLines = new THREE.LineSegments(shockGroundLinesGeom, shockGroundLinesMat);
   groundLines.name = 'groundLines';
@@ -253,23 +282,17 @@ export function createShockHazardMesh(): THREE.Group {
 
   const sparkGroup = new THREE.Group();
   sparkGroup.name = 'sparkGroup';
-  const sparkCount = 20;
-  for (let s = 0; s < sparkCount; s++) {
-    const spark = new THREE.Mesh(
-      shockSparkGeoms[s % shockSparkGeoms.length],
-      shockSparkSharedMats[s % shockSparkSharedMats.length]
-    );
-    spark.name = `hazardSpark_${s}`;
-    const a = (s * Math.PI * 2) / sparkCount;
-    const r = 0.10 + (s % 5) * 0.09;
-    const h = 0.06 + (s % 6) * 0.11;
-    const bx = Math.cos(a) * r;
-    const bz = Math.sin(a) * r;
 
-    spark.position.set(bx, h, bz);
-    spark.userData = { baseX: bx, baseY: h, baseZ: bz, phase: s * 1.73 };
-    sparkGroup.add(spark);
-  }
+  const diamonds = initSparkInstancedSet(SHOCK_DIAMOND_COUNT, shockSparkDiamondGeom);
+  diamonds.mesh.name = 'sparkDiamonds';
+  sparkGroup.add(diamonds.mesh);
+
+  const needles = initSparkInstancedSet(SHOCK_NEEDLE_COUNT, shockSparkNeedleGeom);
+  needles.mesh.name = 'sparkNeedles';
+  sparkGroup.add(needles.mesh);
+
+  sparkGroup.userData.diamondsMeta = diamonds.meta;
+  sparkGroup.userData.needlesMeta = needles.meta;
   group.add(sparkGroup);
 
   return group;
@@ -281,6 +304,151 @@ const laserCoreGeom = markShared(new THREE.CylinderGeometry(0.04, 0.04, 1.18, 8)
 const laserFloorGeom = markShared(new THREE.PlaneGeometry(0.9, 0.9));
 const laserCoreMat = markShared(new THREE.MeshBasicMaterial({ color: 0xffffff }));
 const laserFloorMat = markShared(new THREE.MeshBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
+const laserBeamMat = markShared(new THREE.MeshBasicMaterial({
+  color: 0x00d2ff,
+  transparent: true,
+  opacity: 0.75,
+  blending: THREE.AdditiveBlending,
+  side: THREE.DoubleSide,
+}));
+
+export function getSharedLaserBeamMaterial(): THREE.MeshBasicMaterial {
+  return laserBeamMat;
+}
+
+// Connected Vektor Supersonic Trail (Translucent Unified Beam + Rounded Particles)
+const connectedTrailOuterGeom = markShared(new THREE.CylinderGeometry(0.24, 0.24, 1.0, 16, 1, true));
+const connectedTrailMidGeom = markShared(new THREE.CylinderGeometry(0.115, 0.115, 1.0, 12));
+const connectedTrailCoreGeom = markShared(new THREE.CylinderGeometry(0.036, 0.036, 1.0, 10));
+const connectedTrailFloorGeom = markShared(new THREE.PlaneGeometry(0.64, 1.0));
+const connectedTrailCapOuterGeom = markShared(new THREE.SphereGeometry(0.24, 14, 10));
+const connectedTrailCapInnerGeom = markShared(new THREE.SphereGeometry(0.115, 10, 8));
+const connectedTrailOrbGeom = markShared(new THREE.SphereGeometry(0.062, 10, 8));
+const TRAIL_ORB_COUNT = 28;
+const TRAIL_ORB_PALETTE = [0x00d2ff, 0x38bdf8, 0x7dd3fc, 0xe0f2fe];
+
+export function createConnectedLaserTrailMesh(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'connected_laser_trail';
+
+  const outerMat = new THREE.MeshBasicMaterial({
+    color: 0x00d2ff,
+    transparent: true,
+    opacity: 0.28,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const midMat = new THREE.MeshBasicMaterial({
+    color: 0x7dd3fc,
+    transparent: true,
+    opacity: 0.44,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0xf0f9ff,
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const floorMat = new THREE.MeshBasicMaterial({
+    color: 0x0284c7,
+    transparent: true,
+    opacity: 0.30,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const orbMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.76,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
+  const beamBody = new THREE.Group();
+  beamBody.name = 'beamBody';
+  beamBody.position.y = 0.56;
+
+  const outerCyl = new THREE.Mesh(connectedTrailOuterGeom, outerMat);
+  outerCyl.rotation.x = Math.PI / 2;
+  beamBody.add(outerCyl);
+
+  const midCyl = new THREE.Mesh(connectedTrailMidGeom, midMat);
+  midCyl.rotation.x = Math.PI / 2;
+  beamBody.add(midCyl);
+
+  const coreCyl = new THREE.Mesh(connectedTrailCoreGeom, coreMat);
+  coreCyl.rotation.x = Math.PI / 2;
+  beamBody.add(coreCyl);
+
+  group.add(beamBody);
+
+  const floorRibbon = new THREE.Mesh(connectedTrailFloorGeom, floorMat);
+  floorRibbon.name = 'floorRibbon';
+  floorRibbon.rotation.x = -Math.PI / 2;
+  floorRibbon.position.y = 0.025;
+  group.add(floorRibbon);
+
+  const startCap = new THREE.Group();
+  startCap.name = 'startCap';
+  startCap.position.y = 0.56;
+  startCap.add(new THREE.Mesh(connectedTrailCapOuterGeom, outerMat));
+  startCap.add(new THREE.Mesh(connectedTrailCapInnerGeom, midMat));
+  group.add(startCap);
+
+  const endCap = new THREE.Group();
+  endCap.name = 'endCap';
+  endCap.position.y = 0.56;
+  endCap.add(new THREE.Mesh(connectedTrailCapOuterGeom, outerMat));
+  endCap.add(new THREE.Mesh(connectedTrailCapInnerGeom, midMat));
+  group.add(endCap);
+
+  const orbInst = new THREE.InstancedMesh(connectedTrailOrbGeom, orbMat, TRAIL_ORB_COUNT);
+  orbInst.name = 'trailOrbs';
+  orbInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const orbMeta = new Float32Array(TRAIL_ORB_COUNT * 4);
+  const dummy = new THREE.Object3D();
+  const c = new THREE.Color();
+  for (let i = 0; i < TRAIL_ORB_COUNT; i++) {
+    const tPos = (i + 0.5) / TRAIL_ORB_COUNT - 0.5;
+    const rad = 0.08 + (i % 4) * 0.065;
+    const ang = i * 2.39996;
+    const speed = 0.14 + (i % 5) * 0.05;
+    orbMeta[i * 4 + 0] = tPos;
+    orbMeta[i * 4 + 1] = rad;
+    orbMeta[i * 4 + 2] = ang;
+    orbMeta[i * 4 + 3] = speed;
+    dummy.position.set(Math.cos(ang) * rad, 0.56 + Math.sin(ang) * rad, tPos);
+    dummy.scale.setScalar(0.75 + (i % 3) * 0.28);
+    dummy.updateMatrix();
+    orbInst.setMatrixAt(i, dummy.matrix);
+    c.setHex(TRAIL_ORB_PALETTE[i % TRAIL_ORB_PALETTE.length]);
+    orbInst.setColorAt(i, c);
+  }
+  orbInst.instanceMatrix.needsUpdate = true;
+  if (orbInst.instanceColor) orbInst.instanceColor.needsUpdate = true;
+  group.add(orbInst);
+
+  group.userData.trailParts = {
+    beamBody,
+    floorRibbon,
+    startCap,
+    endCap,
+    orbInst,
+    orbMeta,
+    outerMat,
+    midMat,
+    coreMat,
+    floorMat,
+    orbMat,
+  };
+
+  return group;
+}
 
 /**
  * 3D Blue Laser Trail Hazard (3s duration, body-height, Vektor immune)
@@ -289,15 +457,7 @@ export function createLaserHazardMesh(): THREE.Group {
   const group = new THREE.Group();
   group.name = 'laser_hazard';
 
-  const laserMat = new THREE.MeshBasicMaterial({
-    color: 0x00d2ff,
-    transparent: true,
-    opacity: 0.75,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-  });
-
-  const beam = new THREE.Mesh(laserBeamGeom, laserMat);
+  const beam = new THREE.Mesh(laserBeamGeom, laserBeamMat);
   beam.position.y = 0.58;
   beam.name = 'laserBeam';
   group.add(beam);
@@ -314,28 +474,243 @@ export function createLaserHazardMesh(): THREE.Group {
   return group;
 }
 
-const meteorRockGeom = markShared(new THREE.DodecahedronGeometry(0.36, 1));
-const meteorTailGeom = markShared(new THREE.ConeGeometry(0.24, 1.2, 12));
-const meteorRockMat = markShared(new THREE.MeshBasicMaterial({ color: 0xff5a1f }));
-const meteorTailMat = markShared(new THREE.MeshBasicMaterial({ color: 0xff7700, transparent: true, opacity: 0.85 }));
+// Nova Solar Mecha Missile (Pearl White, Crimson Red, Solar Gold & Incandescent Core)
+const novaMissileNoseGeom = markShared(new THREE.ConeGeometry(0.175, 0.36, 12));
+const novaMissileRingGeom = markShared(new THREE.CylinderGeometry(0.185, 0.185, 0.055, 12));
+const novaMissileBodyGeom = markShared(new THREE.CylinderGeometry(0.165, 0.182, 0.44, 12));
+const novaMissileCoreGeom = markShared(new THREE.CylinderGeometry(0.180, 0.180, 0.088, 12));
+const novaMissileNozzleGeom = markShared(new THREE.CylinderGeometry(0.118, 0.158, 0.12, 12));
+const novaMissileFinGeom = markShared((() => {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, -0.14);
+  shape.lineTo(0.19, 0.08);
+  shape.lineTo(0.17, 0.21);
+  shape.lineTo(0, 0.15);
+  shape.closePath();
+  const g = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.022,
+    bevelEnabled: true,
+    bevelThickness: 0.006,
+    bevelSize: 0.006,
+    bevelSegments: 2,
+  });
+  g.translate(0, 0, -0.011);
+  g.computeVertexNormals();
+  return g;
+})());
+const novaMissileFinAccentGeom = markShared(new THREE.BoxGeometry(0.036, 0.14, 0.03));
+const novaMissilePlumeOuterGeom = markShared(new THREE.ConeGeometry(0.165, 0.92, 12));
+const novaMissilePlumeCoreGeom = markShared(new THREE.ConeGeometry(0.088, 0.56, 10));
+const novaReticleOuterGeom = markShared(new THREE.RingGeometry(0.45, 0.62, 28));
+const novaReticleInnerGeom = markShared(new THREE.RingGeometry(0.20, 0.30, 24));
+const novaReticleDiscGeom = markShared(new THREE.CircleGeometry(0.32, 24));
+const novaReticleCrossGeom = markShared(new THREE.BoxGeometry(0.54, 0.012, 0.065));
 
-/**
- * 3D Falling Meteor Bomb (Nova)
- */
-export function createMeteorMesh(): THREE.Group {
+const novaMissileWhiteMat = markShared(createStylizedMaterial('painted_armor', {
+  color: 0xf8fafc,
+  roughness: 0.18,
+  metalness: 0.24,
+}));
+const novaMissileCrimsonMat = markShared(createStylizedMaterial('painted_armor', {
+  color: 0xdc2626,
+  roughness: 0.20,
+  metalness: 0.42,
+}));
+const novaMissileGoldMat = markShared(createStylizedMaterial('chrome_gold', {
+  color: 0xfacc15,
+  roughness: 0.16,
+  metalness: 0.88,
+}));
+const novaMissileDarkMetalMat = markShared(createStylizedMaterial('metal', {
+  color: 0x1e293b,
+  roughness: 0.36,
+  metalness: 0.78,
+}));
+const novaMissileSolarCoreMat = markShared(new THREE.MeshBasicMaterial({
+  color: 0xffaa00,
+}));
+const novaMissilePlumeOuterMat = markShared(new THREE.MeshBasicMaterial({
+  color: 0xff4d1a,
+  transparent: true,
+  opacity: 0.86,
+  depthWrite: false,
+}));
+const novaMissilePlumeCoreMat = markShared(new THREE.MeshBasicMaterial({
+  color: 0xfef08a,
+  transparent: true,
+  opacity: 0.96,
+  depthWrite: false,
+}));
+const novaReticleCrimsonMat = markShared(new THREE.MeshBasicMaterial({
+  color: 0xff1e1e,
+  transparent: true,
+  opacity: 0.9,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+}));
+const novaReticleInnerRedMat = markShared(new THREE.MeshBasicMaterial({
+  color: 0xff3b30,
+  transparent: true,
+  opacity: 0.72,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+}));
+
+let novaMissileTemplate: THREE.Group | null = null;
+
+function buildNovaMissileTemplate(): THREE.Group {
   const group = new THREE.Group();
   group.name = 'meteor';
 
-  const rock = new THREE.Mesh(meteorRockGeom, meteorRockMat);
-  rock.name = 'meteorRock';
-  group.add(rock);
+  const missileBody = new THREE.Group();
+  missileBody.name = 'meteorRock';
 
-  const tail = new THREE.Mesh(meteorTailGeom, meteorTailMat);
-  tail.rotation.x = Math.PI;
-  tail.position.y = 0.65;
-  group.add(tail);
+  // 1. Crimson Warhead Cone pointing straight down (-Y)
+  const nose = new THREE.Mesh(novaMissileNoseGeom, novaMissileCrimsonMat);
+  nose.rotation.x = Math.PI;
+  nose.position.y = -0.34;
+  missileBody.add(nose);
+
+  // 2. Solar Gold Forward Collar Ring
+  const frontCollar = new THREE.Mesh(novaMissileRingGeom, novaMissileGoldMat);
+  frontCollar.position.y = -0.14;
+  missileBody.add(frontCollar);
+
+  // 3. Pearl White Armored Fuselage
+  const fuselage = new THREE.Mesh(novaMissileBodyGeom, novaMissileWhiteMat);
+  fuselage.position.y = 0.11;
+  missileBody.add(fuselage);
+
+  // 4. Incandescent Solar Plasma Band + Aft Gold Ring
+  const solarCoreGlow = new THREE.Mesh(novaMissileCoreGeom, novaMissileSolarCoreMat);
+  solarCoreGlow.name = 'solarCoreGlow';
+  solarCoreGlow.position.y = 0.08;
+  missileBody.add(solarCoreGlow);
+
+  const aftCollar = new THREE.Mesh(novaMissileRingGeom, novaMissileGoldMat);
+  aftCollar.scale.set(0.92, 0.82, 0.92);
+  aftCollar.position.y = 0.31;
+  missileBody.add(aftCollar);
+
+  // 5. Four Swept Crimson Delta Stabilizer Fins with Gold Leading Stripes
+  for (let i = 0; i < 4; i++) {
+    const finHolder = new THREE.Group();
+    finHolder.rotation.y = (i * Math.PI) / 2 + Math.PI / 4;
+
+    const fin = new THREE.Mesh(novaMissileFinGeom, novaMissileCrimsonMat);
+    fin.position.set(0.155, 0.22, 0);
+    finHolder.add(fin);
+
+    const finStripe = new THREE.Mesh(novaMissileFinAccentGeom, novaMissileGoldMat);
+    finStripe.position.set(0.30, 0.28, 0);
+    finStripe.rotation.z = 0.32;
+    finHolder.add(finStripe);
+
+    missileBody.add(finHolder);
+  }
+
+  // 6. Dark Titanium Thruster Nozzle Bell
+  const nozzle = new THREE.Mesh(novaMissileNozzleGeom, novaMissileDarkMetalMat);
+  nozzle.position.y = 0.39;
+  missileBody.add(nozzle);
+
+  // Attach crisp toon silhouette around solid missile parts (*Glow parts skipped automatically)
+  attachInvertedHullOutline(missileBody, 1.045, 0x05050b);
+
+  // 7. Double-Layer Rocket Exhaust Plume shooting upward (+Y)
+  const plumeGroup = new THREE.Group();
+  plumeGroup.name = 'missilePlume';
+  plumeGroup.position.y = 0.44;
+
+  const outerPlume = new THREE.Mesh(novaMissilePlumeOuterGeom, novaMissilePlumeOuterMat);
+  outerPlume.name = 'outerPlumeGlow';
+  outerPlume.position.y = 0.44;
+  plumeGroup.add(outerPlume);
+
+  const innerPlume = new THREE.Mesh(novaMissilePlumeCoreGeom, novaMissilePlumeCoreMat);
+  innerPlume.name = 'innerPlumeGlow';
+  innerPlume.position.y = 0.27;
+  plumeGroup.add(innerPlume);
+
+  missileBody.add(plumeGroup);
+
+  group.add(missileBody);
+
+  // 8. Ground Target Impact Reticle (bright flashing red landing indicator kept flat on arena floor by syncMeteors)
+  const reticleGroup = new THREE.Group();
+  reticleGroup.name = 'meteorTargetReticle';
+
+  const outerRet = new THREE.Mesh(novaReticleOuterGeom, novaReticleCrimsonMat);
+  outerRet.name = 'reticleOuterRing';
+  outerRet.rotation.x = -Math.PI / 2;
+  reticleGroup.add(outerRet);
+
+  const innerRet = new THREE.Mesh(novaReticleInnerGeom, novaReticleCrimsonMat);
+  innerRet.name = 'reticleInnerRing';
+  innerRet.rotation.x = -Math.PI / 2;
+  innerRet.position.y = 0.004;
+  reticleGroup.add(innerRet);
+
+  const coreDisc = new THREE.Mesh(novaReticleDiscGeom, novaReticleInnerRedMat);
+  coreDisc.name = 'reticleDangerDisc';
+  coreDisc.rotation.x = -Math.PI / 2;
+  coreDisc.position.y = 0.002;
+  reticleGroup.add(coreDisc);
+
+  const crossH = new THREE.Mesh(novaReticleCrossGeom, novaReticleCrimsonMat);
+  crossH.name = 'reticleCrossH';
+  crossH.position.y = 0.005;
+  reticleGroup.add(crossH);
+
+  const crossV = new THREE.Mesh(novaReticleCrossGeom, novaReticleCrimsonMat);
+  crossV.name = 'reticleCrossV';
+  crossV.rotation.y = Math.PI / 2;
+  crossV.position.y = 0.005;
+  reticleGroup.add(crossV);
+
+  group.add(reticleGroup);
 
   return group;
+}
+
+/**
+ * 3D Nova Solar Mecha Missile (white hull, crimson warhead & delta fins, solar gold trim & glowing core)
+ */
+export function createMeteorMesh(): THREE.Group {
+  if (!novaMissileTemplate) {
+    novaMissileTemplate = buildNovaMissileTemplate();
+  }
+  const clone = novaMissileTemplate.clone();
+  const reticle = clone.getObjectByName('meteorTargetReticle');
+  if (reticle) {
+    const outerMat = new THREE.MeshBasicMaterial({
+      color: 0xff1a1a,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const innerMat = new THREE.MeshBasicMaterial({
+      color: 0xff3b30,
+      transparent: true,
+      opacity: 0.65,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const outerRing = reticle.getObjectByName('reticleOuterRing') as THREE.Mesh | undefined;
+    const innerRing = reticle.getObjectByName('reticleInnerRing') as THREE.Mesh | undefined;
+    const dangerDisc = reticle.getObjectByName('reticleDangerDisc') as THREE.Mesh | undefined;
+    const crossH = reticle.getObjectByName('reticleCrossH') as THREE.Mesh | undefined;
+    const crossV = reticle.getObjectByName('reticleCrossV') as THREE.Mesh | undefined;
+    if (outerRing) outerRing.material = outerMat;
+    if (innerRing) innerRing.material = outerMat;
+    if (crossH) crossH.material = outerMat;
+    if (crossV) crossV.material = outerMat;
+    if (dangerDisc) dangerDisc.material = innerMat;
+    reticle.userData.outerMat = outerMat;
+    reticle.userData.innerMat = innerMat;
+  }
+  return clone;
 }
 
 // Shared Erupting Volcano Lava Projectile Geometries & Materials (Zero-GC pooling)
@@ -359,7 +734,7 @@ const volcanoShotWarningCoreGeom = markShared(new THREE.CircleGeometry(0.20, 18)
 let sharedVolcanoShotMat: THREE.MeshStandardMaterial | null = null;
 function getVolcanoShotMat() {
   if (!sharedVolcanoShotMat) {
-    sharedVolcanoShotMat = markShared(new THREE.MeshStandardMaterial({
+    sharedVolcanoShotMat = markShared(createStylizedMaterial('matte', {
       map: getLavaFlowTexture(),
       emissiveMap: getLavaFlowEmissiveTexture(),
       normalMap: getLavaFlowNormalTexture(),

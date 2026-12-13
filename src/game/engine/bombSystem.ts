@@ -1,7 +1,36 @@
 import { BOMB_FUSE_TIME, FLAME_DURATION, getCharacterBombColor } from '../constants';
 import { BombEntity, FlameCell, Direction, PlayerStats } from '../types';
 import { sound } from '../../audio/soundEngine';
-import { GameState, getCols, getRows, getOverlappingPlayerIds } from './types';
+import { GameState, getCols, getRows, getOverlappingPlayerIds, setGridCellItem } from './types';
+
+const EXPLOSION_CARDINAL_DIRS: ReadonlyArray<{ dx: number; dy: number; dir: Direction }> = [
+  { dx: 0, dy: -1, dir: 'up' },
+  { dx: 0, dy: 1, dir: 'down' },
+  { dx: -1, dy: 0, dir: 'left' },
+  { dx: 1, dy: 0, dir: 'right' },
+];
+
+const PRISMATIC_DIAG_DIRS: ReadonlyArray<{ dx: number; dy: number; angle: number; dir: Direction }> = [
+  { dx: -1, dy: -1, angle: Math.PI * 0.75, dir: 'up_left' },
+  { dx: 1, dy: -1, angle: Math.PI * 1.25, dir: 'up_right' },
+  { dx: -1, dy: 1, angle: Math.PI * 0.25, dir: 'down_left' },
+  { dx: 1, dy: 1, angle: Math.PI * 1.75, dir: 'down_right' },
+];
+
+function findPlayerById(players: PlayerStats[], id: number): PlayerStats | undefined {
+  for (let i = 0; i < players.length; i++) {
+    if (players[i].id === id) return players[i];
+  }
+  return undefined;
+}
+
+function findGroundedBombAt(bombs: BombEntity[], x: number, y: number): BombEntity | undefined {
+  for (let i = 0; i < bombs.length; i++) {
+    const b = bombs[i];
+    if (!b.isFlying && !b.isHeld && b.x === x && b.y === y) return b;
+  }
+  return undefined;
+}
 
 /**
  * Try placing a bomb at the player's logical tile
@@ -9,12 +38,13 @@ import { GameState, getCols, getRows, getOverlappingPlayerIds } from './types';
 export function tryPlaceBomb(state: GameState, playerId: number): boolean {
   if (state.roundState !== 'active') return false;
 
-  const player = state.players.find((p) => p.id === playerId);
+  const player = findPlayerById(state.players, playerId);
   if (
     !player ||
     !player.isAlive ||
     player.stunTimer > 0 ||
     (player.frozenTimer && player.frozenTimer > 0) ||
+    (player.vektorPrepTimer && player.vektorPrepTimer > 0) ||
     player.isHeldByClamp != null ||
     (player.umbraWarp && player.umbraWarp.phase !== 'fade')
   ) {
@@ -39,8 +69,10 @@ export function tryPlaceBomb(state: GameState, playerId: number): boolean {
   player.lastBombPlacedTime = now;
 
   // Check if cell already contains a bomb
-  const existing = state.bombs.find((b) => b.x === targetX && b.y === targetY);
-  if (existing) return false;
+  for (let i = 0; i < state.bombs.length; i++) {
+    const b = state.bombs[i];
+    if (b.x === targetX && b.y === targetY) return false;
+  }
 
   // Check cell is walkable
   const cell = state.grid[targetY]?.[targetX];
@@ -121,7 +153,7 @@ export function throwHeldPlayer(state: GameState, player: PlayerStats) {
   player.heldPlayerId = null;
   player.heldPlayerTimer = 0;
 
-  const target = state.players.find((p) => p.id === heldId);
+  const target = findPlayerById(state.players, heldId);
   if (!target) return;
   target.isHeldByGlove = null;
   if (!target.isAlive) return;
@@ -157,7 +189,7 @@ export function throwHeldPlayer(state: GameState, player: PlayerStats) {
     targetY: landY,
   };
   target.stunTimer = Math.max(target.stunTimer, 1.0);
-  sound.playBombDrop();
+  sound.playGloveThrow();
 }
 
 /**
@@ -165,8 +197,8 @@ export function throwHeldPlayer(state: GameState, player: PlayerStats) {
  */
 export function handleBombButtonAction(state: GameState, playerId: number, isButtonDown: boolean) {
   if (state.roundState !== 'active') return;
-  const player = state.players.find((p) => p.id === playerId);
-  if (!player || !player.isAlive || player.stunTimer > 0) return;
+  const player = findPlayerById(state.players, playerId);
+  if (!player || !player.isAlive || player.stunTimer > 0 || (player.vektorPrepTimer && player.vektorPrepTimer > 0)) return;
 
   const wasHolding = player.isHoldingBombButton;
   player.isHoldingBombButton = isButtonDown;
@@ -176,32 +208,45 @@ export function handleBombButtonAction(state: GameState, playerId: number, isBut
     if (player.heldBomb || player.heldPlayerId != null) return;
 
     if (player.hasThrow && player.curseEffect !== 'block_abilities') {
-      const bombNear = state.bombs.find(
-        (b) => !b.isFlying && !b.isHeld && Math.hypot(b.x - player.x, b.y - player.y) <= 0.85
-      );
+      let bombNear: BombEntity | undefined;
+      for (let i = 0; i < state.bombs.length; i++) {
+        const b = state.bombs[i];
+        if (!b.isFlying && !b.isHeld) {
+          const dx = b.x - player.x;
+          const dy = b.y - player.y;
+          if (dx * dx + dy * dy <= 0.7225) {
+            bombNear = b;
+            break;
+          }
+        }
+      }
       if (bombNear) {
         bombNear.isHeld = true;
         bombNear.heldByPlayerId = player.id;
         bombNear.isMoving = false;
         player.heldBomb = bombNear;
-        sound.playItemPickup();
+        sound.playGloveGrab();
         return;
       }
 
-      const playerNear = state.players.find(
-        (other) =>
-          other.id !== player.id &&
-          other.isAlive &&
-          other.isHeldByClamp == null &&
-          other.isHeldByGlove == null &&
-          Math.hypot(other.x - player.x, other.y - player.y) <= 0.95
-      );
+      let playerNear: PlayerStats | undefined;
+      for (let i = 0; i < state.players.length; i++) {
+        const other = state.players[i];
+        if (other.id !== player.id && other.isAlive && other.isHeldByClamp == null && other.isHeldByGlove == null) {
+          const dx = other.x - player.x;
+          const dy = other.y - player.y;
+          if (dx * dx + dy * dy <= 0.9025) {
+            playerNear = other;
+            break;
+          }
+        }
+      }
       if (playerNear) {
         player.heldPlayerId = playerNear.id;
         player.heldPlayerTimer = 1.0;
         playerNear.isHeldByGlove = player.id;
         playerNear.isMoving = false;
-        sound.playItemPickup();
+        sound.playGloveGrab();
         return;
       }
     }
@@ -223,8 +268,8 @@ export function handleBombButtonAction(state: GameState, playerId: number, isBut
  */
 export function handleGloveButtonAction(state: GameState, playerId: number, isPressed: boolean, isHeld: boolean) {
   if (state.roundState !== 'active') return;
-  const player = state.players.find((p) => p.id === playerId);
-  if (!player || !player.isAlive || player.stunTimer > 0) return;
+  const player = findPlayerById(state.players, playerId);
+  if (!player || !player.isAlive || player.stunTimer > 0 || (player.vektorPrepTimer && player.vektorPrepTimer > 0)) return;
   if (!player.hasThrow || player.curseEffect === 'block_abilities') return;
 
   const wasHoldingGlove = Boolean(player.isHoldingGloveButton);
@@ -240,32 +285,45 @@ export function handleGloveButtonAction(state: GameState, playerId: number, isPr
       return;
     }
 
-    const bombNear = state.bombs.find(
-      (b) => !b.isFlying && !b.isHeld && Math.hypot(b.x - player.x, b.y - player.y) <= 0.95
-    );
+    let bombNear: BombEntity | undefined;
+    for (let i = 0; i < state.bombs.length; i++) {
+      const b = state.bombs[i];
+      if (!b.isFlying && !b.isHeld) {
+        const dx = b.x - player.x;
+        const dy = b.y - player.y;
+        if (dx * dx + dy * dy <= 0.9025) {
+          bombNear = b;
+          break;
+        }
+      }
+    }
     if (bombNear) {
       bombNear.isHeld = true;
       bombNear.heldByPlayerId = player.id;
       bombNear.isMoving = false;
       player.heldBomb = bombNear;
-      sound.playItemPickup();
+      sound.playGloveGrab();
       return;
     }
 
-    const playerNear = state.players.find(
-      (other) =>
-        other.id !== player.id &&
-        other.isAlive &&
-        other.isHeldByClamp == null &&
-        other.isHeldByGlove == null &&
-        Math.hypot(other.x - player.x, other.y - player.y) <= 0.95
-    );
+    let playerNear: PlayerStats | undefined;
+    for (let i = 0; i < state.players.length; i++) {
+      const other = state.players[i];
+      if (other.id !== player.id && other.isAlive && other.isHeldByClamp == null && other.isHeldByGlove == null) {
+        const dx = other.x - player.x;
+        const dy = other.y - player.y;
+        if (dx * dx + dy * dy <= 0.9025) {
+          playerNear = other;
+          break;
+        }
+      }
+    }
     if (playerNear) {
       player.heldPlayerId = playerNear.id;
       player.heldPlayerTimer = 1.0;
       playerNear.isHeldByGlove = player.id;
       playerNear.isMoving = false;
-      sound.playItemPickup();
+      sound.playGloveGrab();
     }
   } else if (!isHeld && wasHoldingGlove) {
     if (player.heldBomb) {
@@ -292,13 +350,16 @@ export function throwHeldBomb(state: GameState, player: PlayerStats) {
 
   // 1. Find nearest alive enemy player within 5 blocks
   let nearestEnemy: PlayerStats | null = null;
-  let nearestDist = 5.2;
+  let nearestDistSq = 27.04; // 5.2 * 5.2
 
-  for (const other of state.players) {
+  for (let i = 0; i < state.players.length; i++) {
+    const other = state.players[i];
     if (other.id !== player.id && other.isAlive) {
-      const d = Math.hypot(other.x - player.x, other.y - player.y);
-      if (d <= 5.2 && d < nearestDist) {
-        nearestDist = d;
+      const dx = other.x - player.x;
+      const dy = other.y - player.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= 27.04 && dSq < nearestDistSq) {
+        nearestDistSq = dSq;
         nearestEnemy = other;
       }
     }
@@ -356,7 +417,7 @@ export function throwHeldBomb(state: GameState, player: PlayerStats) {
   bomb.flyTimer = 0;
   bomb.flyDuration = 0.52;
 
-  sound.playBombDrop();
+  sound.playGloveThrow();
 }
 
 /**
@@ -364,8 +425,8 @@ export function throwHeldBomb(state: GameState, player: PlayerStats) {
  */
 export function punchForward(state: GameState, playerId: number): boolean {
   if (state.roundState !== 'active') return false;
-  const player = state.players.find((p) => p.id === playerId);
-  if (!player || !player.isAlive || !player.hasPunch || player.curseEffect === 'block_abilities') return false;
+  const player = findPlayerById(state.players, playerId);
+  if (!player || !player.isAlive || !player.hasPunch || player.curseEffect === 'block_abilities' || (player.vektorPrepTimer && player.vektorPrepTimer > 0)) return false;
 
   player.punchAnimationTimer = 0.35;
   sound.playPunchSwing();
@@ -385,9 +446,7 @@ export function punchForward(state: GameState, playerId: number): boolean {
   const punchTileY = Math.round(player.y + dy);
 
   // 1. Check if bomb is in front
-  const targetBomb = state.bombs.find(
-    (b) => !b.isFlying && !b.isHeld && b.x === punchTileX && b.y === punchTileY
-  );
+  const targetBomb = findGroundedBombAt(state.bombs, punchTileX, punchTileY);
   if (targetBomb) {
     let landX = punchTileX;
     let landY = punchTileY;
@@ -418,9 +477,18 @@ export function punchForward(state: GameState, playerId: number): boolean {
   }
 
   // 2. Check if another character is in front
-  const targetPlayer = state.players.find(
-    (p) => p.id !== player.id && p.isAlive && Math.hypot(p.x - punchTileX, p.y - punchTileY) < 0.75
-  );
+  let targetPlayer: PlayerStats | undefined;
+  for (let i = 0; i < state.players.length; i++) {
+    const p = state.players[i];
+    if (p.id !== player.id && p.isAlive) {
+      const pdx = p.x - punchTileX;
+      const pdy = p.y - punchTileY;
+      if (pdx * pdx + pdy * pdy < 0.5625) {
+        targetPlayer = p;
+        break;
+      }
+    }
+  }
   if (targetPlayer) {
     let landX = targetPlayer.x;
     let landY = targetPlayer.y;
@@ -454,12 +522,51 @@ export function punchForward(state: GameState, playerId: number): boolean {
  * Detonate a bomb and propagate flames
  */
 export function detonateBomb(state: GameState, bomb: BombEntity) {
-  const owner = state.players.find((p) => p.id === bomb.ownerId);
+  const owner = findPlayerById(state.players, bomb.ownerId);
   if (owner) {
     owner.activeBombs = Math.max(0, owner.activeBombs - 1);
   }
 
   sound.playExplosion();
+
+  if (bomb.sourceAbilityType === 'nova_meteor_impact') {
+    sound.playNovaMeteorImpact();
+  } else if (
+    bomb.isVolcanoBomb ||
+    bomb.isColossal ||
+    bomb.sourceAbilityType === 'bastion_volcano' ||
+    bomb.sourceAbilityType === 'bastion_colossal'
+  ) {
+    sound.playSpecialAbility('bastion');
+  } else if (
+    bomb.isElectricShockBomb ||
+    bomb.isLightning ||
+    bomb.sourceAbilityType === 'fuse_shock' ||
+    bomb.sourceAbilityType === 'fuse_lightning'
+  ) {
+    sound.playSpecialAbility('fuse');
+  } else if (
+    bomb.isNovaSolarBomb ||
+    bomb.isNovaEmpowered ||
+    bomb.sourceAbilityType === 'nova_solar' ||
+    bomb.sourceAbilityType === 'nova_core'
+  ) {
+    sound.playSpecialAbility('nova');
+  } else if (
+    bomb.isPrismatic ||
+    bomb.sourceAbilityType === 'prism_overload' ||
+    bomb.sourceAbilityType === 'prism_x'
+  ) {
+    sound.playSpecialAbility('prism');
+  } else if (
+    bomb.isEchoBomb ||
+    bomb.sourceAbilityType === 'echo_perimeter_wave' ||
+    bomb.sourceAbilityType === 'echo_bomb'
+  ) {
+    sound.playSpecialAbility('echo');
+  } else if (bomb.isSproutMine || bomb.sourceAbilityType === 'sprout_mine') {
+    sound.playSpecialAbility('sprout');
+  }
 
   const isSpecial = !!bomb.sourceAbilityOwnerId;
   const isMountFlame =
@@ -469,11 +576,26 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
 
   if (bomb.isColossal) colorTheme = 'colossal_red';
   else if (bomb.isPrismatic) colorTheme = 'prismatic';
-  else if (bomb.isLightning) colorTheme = 'lightning_orange';
   else if (bomb.isElectricShockBomb) colorTheme = 'electric_shock';
-  else if (bomb.isNovaEmpowered) colorTheme = 'nova_core';
+  else if (bomb.isLightning) colorTheme = bomb.colorHex || '#facc15';
+  else if (bomb.isNovaEmpowered || bomb.isNovaSolarBomb) colorTheme = 'nova_core';
 
-  // 1. Center flame
+  const destroyItems = state.settings.bombsDestroyItems !== false;
+
+  // 1. Center flame + item/bomb destruction on center tile
+  const centerCell = state.grid[bomb.y]?.[bomb.x];
+  if (destroyItems && centerCell?.item) {
+    setGridCellItem(state, bomb.x, bomb.y, null);
+  }
+  const centerChainedBomb = findGroundedBombAt(state.bombs, bomb.x, bomb.y);
+  if (centerChainedBomb) {
+    const chainStagger = 0.020 + Math.random() * 0.030;
+    if (centerChainedBomb.isSproutMine) centerChainedBomb.sproutMineArmed = false;
+    if (centerChainedBomb.timer > chainStagger) {
+      centerChainedBomb.timer = chainStagger;
+    }
+  }
+
   state.flames.push({
     x: bomb.x,
     y: bomb.y,
@@ -492,19 +614,13 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
   });
 
   // 2. Propagate in 4 cardinal directions
-  const directions: Array<{ dx: number; dy: number; dir: Direction }> = [
-    { dx: 0, dy: -1, dir: 'up' },
-    { dx: 0, dy: 1, dir: 'down' },
-    { dx: -1, dy: 0, dir: 'left' },
-    { dx: 1, dy: 0, dir: 'right' },
-  ];
-
   const allBlastedCells: Array<{ x: number; y: number }> = [{ x: bomb.x, y: bomb.y }];
 
   const cols = getCols(state);
   const rows = getRows(state);
 
-  for (const d of directions) {
+  for (let dIdx = 0; dIdx < 4; dIdx++) {
+    const d = EXPLOSION_CARDINAL_DIRS[dIdx];
     const rayCells: FlameCell[] = [];
     let cumulativeStagger = 0;
 
@@ -550,18 +666,17 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
         continue;
       }
 
-      const chainedBomb = state.bombs.find(
-        (b) => !b.isFlying && !b.isHeld && b.x === fx && b.y === fy
-      );
+      const chainedBomb = findGroundedBombAt(state.bombs, fx, fy);
       if (chainedBomb) {
         const chainStagger = 0.020 + Math.random() * 0.030;
+        if (chainedBomb.isSproutMine) chainedBomb.sproutMineArmed = false;
         if (chainedBomb.timer > chainStagger) {
           chainedBomb.timer = chainStagger;
         }
       }
 
-      if (cell.item) {
-        cell.item = null;
+      if (destroyItems && cell.item) {
+        setGridCellItem(state, fx, fy, null);
       }
 
       rayCells.push({
@@ -639,34 +754,19 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
   }
 
   if (bomb.isEchoBomb) {
-    const edgeCoords = [
-      { x: Math.max(1, Math.min(cols - 2, bomb.x)), y: 1 },
-      { x: Math.max(1, Math.min(cols - 2, bomb.x)), y: rows - 2 },
-      { x: 1, y: Math.max(1, Math.min(rows - 2, bomb.y)) },
-      { x: cols - 2, y: Math.max(1, Math.min(rows - 2, bomb.y)) },
-    ];
-    for (const ec of edgeCoords) {
-      spawnEchoBlastWave(
-        state,
-        ec.x,
-        ec.y,
-        bomb.fireRadius,
-        bomb.ownerId,
-        bomb.colorHex || getCharacterBombColor('echo')
-      );
-    }
+    const clampedX = Math.max(1, Math.min(cols - 2, bomb.x));
+    const clampedY = Math.max(1, Math.min(rows - 2, bomb.y));
+    const echoColor = bomb.colorHex || getCharacterBombColor('echo');
+    spawnEchoBlastWave(state, clampedX, 1, bomb.fireRadius, bomb.ownerId, echoColor);
+    spawnEchoBlastWave(state, clampedX, rows - 2, bomb.fireRadius, bomb.ownerId, echoColor);
+    spawnEchoBlastWave(state, 1, clampedY, bomb.fireRadius, bomb.ownerId, echoColor);
+    spawnEchoBlastWave(state, cols - 2, clampedY, bomb.fireRadius, bomb.ownerId, echoColor);
   }
 
   if (bomb.isPrismatic) {
-    const diagonals = [
-      { dx: -1, dy: -1, angle: Math.PI * 0.75, dir: 'up_left' },
-      { dx: 1, dy: -1, angle: Math.PI * 1.25, dir: 'up_right' },
-      { dx: -1, dy: 1, angle: Math.PI * 0.25, dir: 'down_left' },
-      { dx: 1, dy: 1, angle: Math.PI * 1.75, dir: 'down_right' },
-    ];
-
     const diagRadius = Math.min(2, Math.max(1, Math.floor(bomb.fireRadius * 0.75)));
-    for (const d of diagonals) {
+    for (let dIdx = 0; dIdx < 4; dIdx++) {
+      const d = PRISMATIC_DIAG_DIRS[dIdx];
       const diagRayCells: FlameCell[] = [];
       let diagStagger = 0;
 
@@ -702,17 +802,16 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
           break;
         }
 
-        const chainedBomb = state.bombs.find(
-          (b) => !b.isFlying && !b.isHeld && b.x === fx && b.y === fy
-        );
+        const chainedBomb = findGroundedBombAt(state.bombs, fx, fy);
         if (chainedBomb) {
           const chainStagger = 0.020 + Math.random() * 0.030;
+          if (chainedBomb.isSproutMine) chainedBomb.sproutMineArmed = false;
           if (chainedBomb.timer > chainStagger) {
             chainedBomb.timer = chainStagger;
           }
         }
 
-        if (cell.item) cell.item = null;
+        if (destroyItems && cell.item) setGridCellItem(state, fx, fy, null);
 
         diagRayCells.push({
           x: fx,
@@ -754,6 +853,15 @@ function spawnEchoBlastWave(
   ownerId: number,
   colorTheme: string
 ) {
+  const destroyItems = state.settings.bombsDestroyItems !== false;
+  const centerCell = state.grid[cy]?.[cx];
+  if (destroyItems && centerCell?.item) setGridCellItem(state, cx, cy, null);
+  const centerChained = findGroundedBombAt(state.bombs, cx, cy);
+  if (centerChained) {
+    if (centerChained.isSproutMine) centerChained.sproutMineArmed = false;
+    if (centerChained.timer > 0.03) centerChained.timer = 0.03;
+  }
+
   state.flames.push({
     x: cx,
     y: cy,
@@ -770,17 +878,11 @@ function spawnEchoBlastWave(
     staggerDelay: 0,
   });
 
-  const dirs: Array<{ dx: number; dy: number; dir: Direction }> = [
-    { dx: 0, dy: -1, dir: 'up' },
-    { dx: 0, dy: 1, dir: 'down' },
-    { dx: -1, dy: 0, dir: 'left' },
-    { dx: 1, dy: 0, dir: 'right' },
-  ];
-
   const cols = getCols(state);
   const rows = getRows(state);
 
-  for (const d of dirs) {
+  for (let dIdx = 0; dIdx < 4; dIdx++) {
+    const d = EXPLOSION_CARDINAL_DIRS[dIdx];
     const rayCells: FlameCell[] = [];
     for (let r = 1; r <= radius; r++) {
       const fx = cx + d.dx * r;
@@ -810,7 +912,12 @@ function spawnEchoBlastWave(
         break;
       }
 
-      if (cell.item) cell.item = null;
+      const rayChained = findGroundedBombAt(state.bombs, fx, fy);
+      if (rayChained) {
+        if (rayChained.isSproutMine) rayChained.sproutMineArmed = false;
+        if (rayChained.timer > 0.04) rayChained.timer = 0.04;
+      }
+      if (destroyItems && cell.item) setGridCellItem(state, fx, fy, null);
       rayCells.push({
         x: fx,
         y: fy,
@@ -860,9 +967,7 @@ export function resolveBombLandingTile(
   for (let attempt = 0; attempt < cols + rows; attempt++) {
     const cell = state.grid[curY]?.[curX];
     const isSolid = !cell || cell.type === 'hard_block' || cell.type === 'soft_block';
-    const isOccupiedByBomb = state.bombs.some(
-      (b) => !b.isFlying && !b.isHeld && b.x === curX && b.y === curY
-    );
+    const isOccupiedByBomb = !!findGroundedBombAt(state.bombs, curX, curY);
 
     if (!isSolid && !isOccupiedByBomb) {
       return { x: curX, y: curY };
