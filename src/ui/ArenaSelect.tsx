@@ -9,7 +9,8 @@ import { ArenaTheme, GameSettings, PowerUpType, DEFAULT_CUSTOM_ITEMS } from '../
 import { ARENAS } from '../game/constants';
 import { inputManager } from '../game/inputManager';
 import { appResourceManager } from '../graphics/appResourceManager';
-import { sound } from '../audio/soundEngine';
+import { sessionCoordinator } from '../core/sessionCoordinator';
+import { uiAudio } from '../audio/gameAudioBridge';
 import {
   ChevronLeft,
   ChevronRight,
@@ -119,7 +120,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
 
   useEffect(() => {
     if (!showBattleSettings && !showItemEditor) return;
-    return appResourceManager.acquireBlockingModal();
+    return sessionCoordinator.acquireBlockingModal();
   }, [showBattleSettings, showItemEditor]);
 
   const themeIndex = THEME_LIST.indexOf(selectedTheme);
@@ -156,7 +157,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
   }, [selectedTheme, safeThemeIndex]);
 
   const cycleTheme = (dir: -1 | 1) => {
-    sound.playMenuMove();
+    uiAudio.playMove();
     const nextIdx = (safeThemeIndex + dir + THEME_LIST.length) % THEME_LIST.length;
     const nextTheme = THEME_LIST[nextIdx];
     onUpdateSettings({ theme: nextTheme });
@@ -183,7 +184,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
   }, [showBattleSettings, showItemEditor]);
 
   const selectThemeAt = (idx: number) => {
-    sound.playMenuMove();
+    uiAudio.playMove();
     const target = THEME_LIST[idx];
     if (target) onUpdateSettings({ theme: target });
   };
@@ -198,10 +199,10 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
     const curVal = currentItems[itemType] || 0;
     const newVal = Math.max(0, curVal + delta);
     if (delta > 0 && totalItemsCount >= 30) {
-      sound.playMenuCancel();
+      uiAudio.playCancel();
       return;
     }
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     onUpdateSettings({
       customItems: {
         ...currentItems,
@@ -211,7 +212,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
   };
 
   const applyItemPreset = (preset: 'balanced' | 'max_chaos' | 'speed_kick' | 'clear') => {
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     if (preset === 'balanced') {
       onUpdateSettings({ customItems: DEFAULT_CUSTOM_ITEMS });
     } else if (preset === 'max_chaos') {
@@ -282,7 +283,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
           <button
             data-back-button="true"
             onClick={() => {
-              sound.playMenuSelect();
+              uiAudio.playSelect();
               onBack();
             }}
             className="w-9 h-9 rounded-xl mb-btn-ice flex items-center justify-center cursor-pointer shrink-0"
@@ -293,7 +294,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
 
           <button
             onClick={() => {
-              sound.playMenuSelect();
+              uiAudio.playSelect();
               onBack();
             }}
             className="hidden sm:flex px-3.5 h-9 rounded-xl mb-btn-ice items-center justify-center font-ui font-black text-xs sm:text-sm tracking-wide uppercase cursor-pointer shrink-0 whitespace-nowrap"
@@ -313,7 +314,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => {
-              sound.playMenuSelect();
+              uiAudio.playSelect();
               setShowBattleSettings(true);
             }}
             className="flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-2 rounded-full mb-btn-blue font-ui font-black text-xs sm:text-sm tracking-wide uppercase cursor-pointer whitespace-nowrap"
@@ -327,7 +328,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
           <button
             data-autofocus="true"
             onClick={() => {
-              sound.playMenuSelect();
+              uiAudio.playSelect();
               onStartBattle();
             }}
             className="flex items-center gap-1.5 sm:gap-2 px-5 sm:px-7 py-2 rounded-full mb-btn-gold font-ui font-black text-xs sm:text-sm tracking-wide uppercase cursor-pointer whitespace-nowrap"
@@ -426,7 +427,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
               <button
                 data-back-button="true"
                 onClick={() => {
-                  sound.playMenuCancel();
+                  uiAudio.playCancel();
                   setShowBattleSettings(false);
                 }}
                 className="p-1.5 mb-btn-ice cursor-pointer"
@@ -455,7 +456,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                       <button
                         key={winsCount}
                         onClick={() => {
-                          sound.playMenuSelect();
+                          uiAudio.playSelect();
                           onUpdateSettings({ roundsToWin: winsCount });
                         }}
                         className={`py-2.5 rounded-xl font-ui font-black text-xs flex flex-col items-center justify-center gap-1 cursor-pointer transition-all ${
@@ -492,7 +493,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                     value={Math.max(1, Math.min(6, Math.round((settings.roundDuration || 180) / 60)))}
                     onChange={(e) => {
                       const mins = parseInt(e.target.value, 10) || 3;
-                      sound.playMenuMove();
+                      uiAudio.playMove();
                       onUpdateSettings({ roundDuration: mins * 60 });
                     }}
                     className="w-full accent-[#1668F0] cursor-pointer h-2.5 bg-[#DBEAFE] dark:bg-slate-800 rounded-lg border border-[#93C5FD] dark:border-slate-700"
@@ -516,7 +517,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                   </span>
                   <button
                     onClick={() => {
-                      sound.playMenuSelect();
+                      uiAudio.playSelect();
                       onUpdateSettings({ suddenDeath: !settings.suddenDeath });
                     }}
                     className={`px-4 py-2 rounded-xl font-ui font-black text-xs cursor-pointer whitespace-nowrap ${
@@ -540,7 +541,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       onClick={() => {
-                        sound.playMenuSelect();
+                        uiAudio.playSelect();
                         onUpdateSettings({ arenaMode: 'standard' });
                       }}
                       className={`py-2 rounded-xl font-ui font-black text-xs cursor-pointer whitespace-nowrap ${
@@ -553,7 +554,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                     </button>
                     <button
                       onClick={() => {
-                        sound.playMenuSelect();
+                        uiAudio.playSelect();
                         onUpdateSettings({ arenaMode: 'clean' });
                       }}
                       className={`py-2 rounded-xl font-ui font-black text-xs cursor-pointer whitespace-nowrap ${
@@ -582,7 +583,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
                       <button
                         key={sz}
                         onClick={() => {
-                          sound.playMenuSelect();
+                          uiAudio.playSelect();
                           onUpdateSettings({ arenaSize: sz });
                         }}
                         className={`py-2 rounded-xl font-ui font-black text-xs cursor-pointer tabular-nums ${
@@ -616,7 +617,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
 
                 <button
                   onClick={() => {
-                    sound.playMenuSelect();
+                    uiAudio.playSelect();
                     setShowItemEditor(true);
                   }}
                   className="flex items-center gap-2 px-4 py-2 mb-btn-blue font-ui font-black text-xs cursor-pointer whitespace-nowrap"
@@ -646,7 +647,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
 
                 <button
                   onClick={() => {
-                    sound.playMenuSelect();
+                    uiAudio.playSelect();
                     onUpdateSettings({ bombsDestroyItems: settings.bombsDestroyItems === false });
                   }}
                   className={`px-4 py-2 rounded-xl font-ui font-black text-xs cursor-pointer whitespace-nowrap ${
@@ -664,7 +665,7 @@ export const ArenaSelect: React.FC<ArenaSelectProps> = ({
             <div className="p-4 border-t-2 border-[#0F2B5B] dark:border-[#254885] bg-gradient-to-b from-[#F1F6FF] to-[#DFECFF] dark:from-[#131e36] dark:to-[#0c1426] flex justify-end">
               <button
                 onClick={() => {
-                  sound.playMenuSelect();
+                  uiAudio.playSelect();
                   setShowBattleSettings(false);
                 }}
                 className="px-6 py-2.5 mb-btn-gold font-ui font-black text-xs sm:text-sm cursor-pointer whitespace-nowrap"

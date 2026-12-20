@@ -87,7 +87,12 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '', isDa
     updateCameraFraming(width, height);
 
     const prefs = readViewerGraphicsPrefs();
-    const useRealShadows = !prefs.isSoftwareGl && prefs.preset !== 'performance';
+    const useRealShadows =
+      prefs.shadowsEnabled &&
+      !prefs.isSoftwareGl &&
+      !prefs.isLowEndDevice &&
+      !prefs.isMobile &&
+      prefs.preset === 'ultra';
     const renderer = new THREE.WebGLRenderer({
       antialias: shouldUseUiViewerAntialias(prefs),
       alpha: false,
@@ -101,21 +106,23 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '', isDa
     renderer.toneMappingExposure = 1.1;
     renderer.shadowMap.enabled = useRealShadows;
     if (useRealShadows) {
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
     }
     container.appendChild(renderer.domElement);
 
-    // Studio IBL environment for metallic gold trims, steel turrets & Borealis crystal wings
+    // Studio IBL environment on capable presets/devices
     let envRenderTarget: THREE.WebGLRenderTarget | null = null;
-    try {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const roomEnv = new RoomEnvironment();
-      envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
-      scene.environment = envRenderTarget.texture;
-      roomEnv.dispose();
-      pmrem.dispose();
-    } catch {
-      envRenderTarget = null;
+    if (!prefs.isSoftwareGl && prefs.preset !== 'performance' && !prefs.isLowEndDevice) {
+      try {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        const roomEnv = new RoomEnvironment();
+        envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
+        scene.environment = envRenderTarget.texture;
+        roomEnv.dispose();
+        pmrem.dispose();
+      } catch {
+        envRenderTarget = null;
+      }
     }
 
     // 1. Streamlined High-Contrast 3-Point Arena Lighting + Real Directional Shadows
@@ -698,9 +705,6 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '', isDa
       requestRender: () => renderLoop.requestRender(),
     };
 
-    // Paint initial frame synchronously so Title Screen displays cleanly right away
-    renderFrame(0.016, 0);
-
     return () => {
       themeRefs.current = null;
       renderLoop.stop();
@@ -726,8 +730,14 @@ export const TitleArena3D: React.FC<TitleArena3DProps> = ({ className = '', isDa
   useEffect(() => {
     const refs = themeRefs.current;
     if (!refs) return;
-    refs.scene.background = new THREE.Color(isDark ? 0x0b152b : 0xdbeafe);
-    refs.scene.fog = new THREE.FogExp2(isDark ? 0x1e3a8a : 0xdbeafe, 0.013);
+    if (refs.scene.background instanceof THREE.Color) {
+      refs.scene.background.setHex(isDark ? 0x0b152b : 0xdbeafe);
+    } else {
+      refs.scene.background = new THREE.Color(isDark ? 0x0b152b : 0xdbeafe);
+    }
+    if (refs.scene.fog instanceof THREE.FogExp2) {
+      refs.scene.fog.color.setHex(isDark ? 0x1e3a8a : 0xdbeafe);
+    }
     refs.stage.setTheme(isDark);
     refs.hemiLight.color.setHex(isDark ? 0x60a5fa : 0xe0f2fe);
     refs.hemiLight.groundColor.setHex(isDark ? 0x0f172a : 0x64748b);

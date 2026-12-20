@@ -1,6 +1,6 @@
 import { getLavaVolcanoPositions, getCharacterBombColor } from '../constants';
 import { BombEntity, PlayerStats } from '../types';
-import { sound } from '../../audio/soundEngine';
+import { gameAudioEvents } from '../events/gameAudioEvents';
 import {
   GameState,
   CARDINAL_DIRS,
@@ -10,9 +10,10 @@ import {
   isPlayerOverlappingBombAABB,
   setGridCellItem,
 } from './types';
+import { nextEngineId } from './engineHelpers';
 import { getSpiralOrder } from './gridGenerator';
 import { tryPlaceBomb, detonateBomb, resolveBombLandingTile } from './bombSystem';
-import { scatterLostItems, checkCurseTransfers, killPlayer } from './movementSystem';
+import { scatterLostItems, checkCurseTransfers, dismountPlayer, killPlayer } from './movementSystem';
 import {
   hurlClampTarget,
   executeVektorDash,
@@ -22,6 +23,8 @@ import {
   fireBorealisFrost,
   fireMogumoguDrill,
 } from './abilitySystem';
+import { isStoryTileBlocked } from '../story/storyWorldGenerator';
+import { dispatchStoryDamageToEntity } from '../story/storyCombatResolver';
 
 const HEAD_RICOCHET_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [1, 0],
@@ -37,6 +40,14 @@ const HEAD_RICOCHET_OFFSETS: ReadonlyArray<readonly [number, number]> = [
 const _vulnerablePlayers: PlayerStats[] = [];
 const _playerByIdMap = new Map<number, PlayerStats>();
 
+function swapRemoveAt<T>(arr: T[], idx: number): void {
+  const last = arr.length - 1;
+  if (idx !== last) {
+    arr[idx] = arr[last];
+  }
+  arr.pop();
+}
+
 function triggerAegisShieldBurst(state: GameState, player: PlayerStats) {
   const burstRadius = 2.25;
   const burstRadiusSq = burstRadius * burstRadius;
@@ -50,18 +61,20 @@ function triggerAegisShieldBurst(state: GameState, player: PlayerStats) {
     const dx = other.x - player.x;
     const dy = other.y - player.y;
     if (dx * dx + dy * dy <= burstRadiusSq) {
-      if (other.mount) {
-        other.mount = null;
+      if (state.story) {
+        dispatchStoryDamageToEntity(state, other, player.id, `aegis_${player.id}_${Math.floor((state.simTime ?? 0) * 10)}`);
+      } else if (other.mount) {
+        dismountPlayer(other);
         other.isInvulnerable = true;
         other.invulnerableTimer = 1.8;
-        sound.playMountDeath();
+        gameAudioEvents.playMountDeath();
       } else if (other.hasHeart) {
         other.hasHeart = false;
         other.isInvulnerable = true;
         other.invulnerableTimer = 3.0;
         other.heartSaved = true;
         other.heartEffectTimer = 3.0;
-        sound.playMountHit();
+        gameAudioEvents.playMountHit();
       } else {
         killPlayer(other);
       }
@@ -70,7 +83,7 @@ function triggerAegisShieldBurst(state: GameState, player: PlayerStats) {
 
   if (!state.mountEffects) state.mountEffects = [];
   state.mountEffects.push({
-    id: `aegis_burst_${Date.now()}_${player.id}_${Math.random()}`,
+    id: nextEngineId('aegis_burst'),
     type: 'aegis_burst',
     ownerId: player.id,
     x: player.x,
@@ -80,8 +93,8 @@ function triggerAegisShieldBurst(state: GameState, player: PlayerStats) {
     duration: 0.58,
   });
 
-  sound.playSpecialAbility('aegis');
-  sound.playExplosion();
+  gameAudioEvents.playSpecialAbility('aegis');
+  gameAudioEvents.playExplosion();
 }
 
 function findPlayerById(players: PlayerStats[], id: number): PlayerStats | undefined {
@@ -113,6 +126,7 @@ function hasOtherGroundedBombAt(bombs: BombEntity[], excludeId: string, x: numbe
  * Main game simulation update step
  */
 export function updateGame(state: GameState, deltaTime: number) {
+  state.simTime = (state.simTime ?? 0) + deltaTime;
   _playerByIdMap.clear();
   for (let i = 0; i < state.players.length; i++) {
     _playerByIdMap.set(state.players[i].id, state.players[i]);
@@ -122,8 +136,8 @@ export function updateGame(state: GameState, deltaTime: number) {
     state.roundStateTimer -= deltaTime;
     if (state.roundStateTimer <= 0) {
       state.roundState = 'active';
-      sound.playWhistleStart();
-      sound.startMusic('battle');
+      gameAudioEvents.playWhistleStart();
+      gameAudioEvents.startMusic('battle');
     }
   }
 
@@ -147,7 +161,7 @@ export function updateGame(state: GameState, deltaTime: number) {
     ) {
       state.suddenDeathBannerShown = true;
       state.suddenDeathBannerTimer = 3.0;
-      sound.playHurryUp();
+      gameAudioEvents.playHurryUp();
     }
 
     if (state.timeRemaining <= 0) {
@@ -166,17 +180,17 @@ export function updateGame(state: GameState, deltaTime: number) {
         }
         state.roundState = 'round_over';
         state.roundStateTimer = 3.0;
-        sound.stopMusic();
+        gameAudioEvents.stopMusic();
         if (aliveCount === 1 && survivor) {
           state.winnerPlayerId = survivor.id;
           survivor.wins++;
-          sound.playVictoryFanfare();
+          gameAudioEvents.playVictoryFanfare();
           if (survivor.wins >= state.settings.roundsToWin) {
             state.roundState = 'match_over';
           }
         } else {
           state.winnerPlayerId = null;
-          sound.playPlayerDie();
+          gameAudioEvents.playPlayerDie();
         }
         return;
       }
@@ -245,11 +259,11 @@ export function updateGame(state: GameState, deltaTime: number) {
               if (!b.isFlying && !b.isHeld && Math.round(b.x) === fp.x && Math.round(b.y) === fp.y) {
                 const owner = findPlayerById(state.players, b.ownerId);
                 if (owner) owner.activeBombs = Math.max(0, owner.activeBombs - 1);
-                state.bombs.splice(bi, 1);
+                swapRemoveAt(state.bombs, bi);
               }
             }
 
-            sound.playFallingBlockImpact();
+            gameAudioEvents.playFallingBlockImpact();
 
             for (let pi = 0; pi < state.players.length; pi++) {
               const p = state.players[pi];
@@ -326,7 +340,7 @@ export function updateGame(state: GameState, deltaTime: number) {
             headVictim.curseEffect = 'none';
           }
           scatterLostItems(state, headVictim);
-          sound.playMountHit();
+          gameAudioEvents.playMountHit();
           bomb.flyLastHitPlayerId = headVictim.id;
 
           let fallbackX = rx;
@@ -384,7 +398,11 @@ export function updateGame(state: GameState, deltaTime: number) {
 
         // B. If bomb landed on a pillar, soft block, or existing bomb -> bounce 1 block at a time in launch direction
         const cell = state.grid[ry]?.[rx];
-        const isBlockedTile = !cell || cell.type === 'hard_block' || cell.type === 'soft_block';
+        const isBlockedTile =
+          !cell ||
+          cell.type === 'hard_block' ||
+          cell.type === 'soft_block' ||
+          (state.story ? isStoryTileBlocked(state, rx, ry) : false);
         const hasOtherBomb = hasOtherGroundedBombAt(state.bombs, bomb.id, rx, ry);
 
         if ((isBlockedTile || hasOtherBomb) && hops < (bCols + bRows) * 2) {
@@ -420,7 +438,7 @@ export function updateGame(state: GameState, deltaTime: number) {
           bomb.flyBounceHops = hops + 1;
           bomb.flyTimer = 0;
           bomb.flyDuration = 0.20;
-          sound.playBombKick();
+          gameAudioEvents.playBombKick();
           continue;
         }
 
@@ -442,7 +460,7 @@ export function updateGame(state: GameState, deltaTime: number) {
         bomb.y = resolved.y;
         bomb.overlappingPlayerIds = getOverlappingPlayerIds(state, bomb.x, bomb.y);
 
-        sound.playBombKick();
+        gameAudioEvents.playBombKick();
 
         if (bomb.isRubber && (bomb.bounceRemaining === undefined || bomb.bounceRemaining > 0)) {
           bomb.bounceRemaining = (bomb.bounceRemaining ?? 3) - 1;
@@ -512,6 +530,7 @@ export function updateGame(state: GameState, deltaTime: number) {
         !targetCell ||
         targetCell.type === 'hard_block' ||
         targetCell.type === 'soft_block' ||
+        (state.story && isStoryTileBlocked(state, targetCellX, targetCellY)) ||
         hasOtherBomb
       ) {
         bomb.isMoving = false;
@@ -535,7 +554,7 @@ export function updateGame(state: GameState, deltaTime: number) {
         if (dx * dx + dy * dy < 0.4225) {
           bomb.sproutMineArmed = false;
           bomb.timer = 0.05;
-          sound.playWhistleStart();
+          gameAudioEvents.playWhistleStart();
           break;
         }
       }
@@ -547,7 +566,7 @@ export function updateGame(state: GameState, deltaTime: number) {
       if (bomb.timer <= 0) {
         bomb.x = Math.round(bomb.x);
         bomb.y = Math.round(bomb.y);
-        state.bombs.splice(i, 1);
+        swapRemoveAt(state.bombs, i);
         detonateBomb(state, bomb);
       }
     }
@@ -570,7 +589,7 @@ export function updateGame(state: GameState, deltaTime: number) {
     const flame = state.flames[i];
     flame.timer -= deltaTime;
     if (flame.timer <= 0) {
-      state.flames.splice(i, 1);
+      swapRemoveAt(state.flames, i);
       continue;
     }
 
@@ -579,8 +598,10 @@ export function updateGame(state: GameState, deltaTime: number) {
       if (!player.isAlive || player.isInvulnerable) continue;
 
       const dx = player.x - flame.x;
+      const dxSq = dx * dx;
+      if (dxSq >= 0.4225) continue;
       const dy = player.y - flame.y;
-      if (dx * dx + dy * dy < 0.4225) {
+      if (dxSq + dy * dy < 0.4225) {
         if (player.umbraWarp && (player.umbraWarp.phase === 'suck' || player.umbraWarp.phase === 'emerge')) {
           continue;
         }
@@ -593,18 +614,25 @@ export function updateGame(state: GameState, deltaTime: number) {
           continue;
         }
 
-        if (player.mount) {
-          player.mount = null;
+        if (state.story) {
+          dispatchStoryDamageToEntity(
+            state,
+            player,
+            flame.bombOwnerId ?? flame.sourceOwnerId,
+            flame.attackId
+          );
+        } else if (player.mount) {
+          dismountPlayer(player);
           player.isInvulnerable = true;
           player.invulnerableTimer = 1.8;
-          sound.playMountDeath();
+          gameAudioEvents.playMountDeath();
         } else if (player.hasHeart) {
           player.hasHeart = false;
           player.isInvulnerable = true;
           player.invulnerableTimer = 3.0;
           player.heartSaved = true;
           player.heartEffectTimer = 3.0;
-          sound.playMountHit();
+          gameAudioEvents.playMountHit();
         } else {
           killPlayer(player);
         }
@@ -669,17 +697,23 @@ export function updateGame(state: GameState, deltaTime: number) {
         }
       }
 
-      const pool = preferredTargets.length >= 3 ? preferredTargets : [...preferredTargets, ...fallbackTargets];
+      const pool = preferredTargets;
+      if (pool.length < 3) {
+        for (let fi = 0; fi < fallbackTargets.length; fi++) {
+          pool.push(fallbackTargets[fi]);
+        }
+      }
       const shotCount = Math.min(pool.length, Math.random() < 0.5 ? 2 : 3);
       if (shotCount > 0) {
-        sound.playExplosion();
+        gameAudioEvents.playExplosion();
         for (let k = 0; k < shotCount; k++) {
           const tIdx = Math.floor(Math.random() * pool.length);
-          const target = pool.splice(tIdx, 1)[0];
+          const target = pool[tIdx];
+          swapRemoveAt(pool, tIdx);
           const v = shuffledVolcanoes[k % shuffledVolcanoes.length];
           const flightDuration = 1.05 + k * 0.08;
           state.volcanoLavaShots.push({
-            id: `vshot_${Date.now()}_${k}_${Math.random().toString(36).slice(2, 6)}`,
+            id: nextEngineId('vshot'),
             startX: v.x,
             startY: v.craterY,
             startZ: v.z,
@@ -707,7 +741,7 @@ export function updateGame(state: GameState, deltaTime: number) {
       shot.currentY = shot.startY * (1.0 - t) + 0.06 * t + Math.sin(t * Math.PI) * 3.8;
 
       if (shot.timer <= 0) {
-        state.volcanoLavaShots.splice(i, 1);
+        swapRemoveAt(state.volcanoLavaShots, i);
         state.lavaHazards.push({
           id: `volc_lava_${shot.id}`,
           x: shot.targetX,
@@ -753,14 +787,19 @@ export function updateGame(state: GameState, deltaTime: number) {
       let impactY = Math.max(1, Math.min(rows - 2, ty));
 
       if (!impact) {
-        if (tx < 1 || tx > cols - 2 || ty < 1 || ty > rows - 2 || proj.traveledDistance >= proj.maxDistance) {
+        const isOpenStory = Boolean(state.story && !state.story.isShipInterior);
+        const minEdge = isOpenStory ? 0 : 1;
+        const maxColEdge = isOpenStory ? cols - 1 : cols - 2;
+        const maxRowEdge = isOpenStory ? rows - 1 : rows - 2;
+
+        if (tx < minEdge || tx > maxColEdge || ty < minEdge || ty > maxRowEdge || proj.traveledDistance >= proj.maxDistance) {
           impact = true;
-          impactX = Math.max(1, Math.min(cols - 2, Math.round(prevX)));
-          impactY = Math.max(1, Math.min(rows - 2, Math.round(prevY)));
+          impactX = Math.max(minEdge, Math.min(maxColEdge, Math.round(prevX)));
+          impactY = Math.max(minEdge, Math.min(maxRowEdge, Math.round(prevY)));
           const fallbackCell = state.grid[impactY]?.[impactX];
           if (fallbackCell?.type === 'hard_block') {
-            impactX = Math.max(1, Math.min(cols - 2, impactX - Math.round(proj.dx)));
-            impactY = Math.max(1, Math.min(rows - 2, impactY - Math.round(proj.dy)));
+            impactX = Math.max(minEdge, Math.min(maxColEdge, impactX - Math.round(proj.dx)));
+            impactY = Math.max(minEdge, Math.min(maxRowEdge, impactY - Math.round(proj.dy)));
           }
         } else {
           const cell = state.grid[ty]?.[tx];
@@ -770,20 +809,23 @@ export function updateGame(state: GameState, deltaTime: number) {
             state.destroyedBlocks.push({ x: tx, y: ty, timer: 0.5 });
             impactX = tx;
             impactY = ty;
-          } else if (cell && cell.type === 'hard_block') {
+          } else if (
+            (cell && cell.type === 'hard_block') ||
+            (state.story && isStoryTileBlocked(state, tx, ty))
+          ) {
             impact = true;
-            impactX = Math.max(1, Math.min(cols - 2, Math.round(prevX)));
-            impactY = Math.max(1, Math.min(rows - 2, Math.round(prevY)));
+            impactX = Math.max(minEdge, Math.min(maxColEdge, Math.round(prevX)));
+            impactY = Math.max(minEdge, Math.min(maxRowEdge, Math.round(prevY)));
             if (state.grid[impactY]?.[impactX]?.type === 'hard_block') {
-              impactX = Math.max(1, Math.min(cols - 2, tx - Math.round(proj.dx)));
-              impactY = Math.max(1, Math.min(rows - 2, ty - Math.round(proj.dy)));
+              impactX = Math.max(minEdge, Math.min(maxColEdge, tx - Math.round(proj.dx)));
+              impactY = Math.max(minEdge, Math.min(maxRowEdge, ty - Math.round(proj.dy)));
             }
           }
         }
       }
 
       if (impact) {
-        state.mountProjectiles.splice(i, 1);
+        swapRemoveAt(state.mountProjectiles, i);
         detonateBomb(state, {
           id: proj.id,
           x: impactX,
@@ -811,7 +853,7 @@ export function updateGame(state: GameState, deltaTime: number) {
       const eff = state.mountEffects[i];
       eff.timer += deltaTime;
       if (eff.timer >= eff.duration) {
-        state.mountEffects.splice(i, 1);
+        swapRemoveAt(state.mountEffects, i);
         continue;
       }
 
@@ -861,7 +903,7 @@ export function updateGame(state: GameState, deltaTime: number) {
             other.frozenTimer = 4.0;
             other.isMoving = false;
             if (!wasFrozen) {
-              sound.playFrostFreeze();
+              gameAudioEvents.playFrostFreeze();
             }
           }
         }
@@ -874,7 +916,7 @@ export function updateGame(state: GameState, deltaTime: number) {
     const lava = state.lavaHazards[i];
     lava.timer -= deltaTime;
     if (lava.timer <= 0) {
-      state.lavaHazards.splice(i, 1);
+      swapRemoveAt(state.lavaHazards, i);
       continue;
     }
 
@@ -882,21 +924,25 @@ export function updateGame(state: GameState, deltaTime: number) {
       const player = vulnPlayers[pi];
       if (!player.isAlive || player.isInvulnerable || player.id === lava.ownerId) continue;
       const dx = player.x - lava.x;
+      const dxSq = dx * dx;
+      if (dxSq >= 0.4225) continue;
       const dy = player.y - lava.y;
-      if (dx * dx + dy * dy < 0.4225) {
+      if (dxSq + dy * dy < 0.4225) {
         if (player.isShieldedByAegis) continue;
-        if (player.mount) {
-          player.mount = null;
+        if (state.story) {
+          dispatchStoryDamageToEntity(state, player, lava.ownerId === -1 ? undefined : lava.ownerId, lava.id);
+        } else if (player.mount) {
+          dismountPlayer(player);
           player.isInvulnerable = true;
           player.invulnerableTimer = 1.8;
-          sound.playMountDeath();
+          gameAudioEvents.playMountDeath();
         } else if (player.hasHeart) {
           player.hasHeart = false;
           player.isInvulnerable = true;
           player.invulnerableTimer = 3.0;
           player.heartSaved = true;
           player.heartEffectTimer = 3.0;
-          sound.playMountHit();
+          gameAudioEvents.playMountHit();
         } else {
           killPlayer(player);
         }
@@ -909,7 +955,7 @@ export function updateGame(state: GameState, deltaTime: number) {
     const shock = state.shockHazards[i];
     shock.timer -= deltaTime;
     if (shock.timer <= 0) {
-      state.shockHazards.splice(i, 1);
+      swapRemoveAt(state.shockHazards, i);
       continue;
     }
 
@@ -917,21 +963,25 @@ export function updateGame(state: GameState, deltaTime: number) {
       const player = vulnPlayers[pi];
       if (!player.isAlive || player.isInvulnerable || player.id === shock.ownerId) continue;
       const dx = player.x - shock.x;
+      const dxSq = dx * dx;
+      if (dxSq >= 0.4225) continue;
       const dy = player.y - shock.y;
-      if (dx * dx + dy * dy < 0.4225) {
+      if (dxSq + dy * dy < 0.4225) {
         if (player.isShieldedByAegis) continue;
-        if (player.mount) {
-          player.mount = null;
+        if (state.story) {
+          dispatchStoryDamageToEntity(state, player, shock.ownerId, shock.id);
+        } else if (player.mount) {
+          dismountPlayer(player);
           player.isInvulnerable = true;
           player.invulnerableTimer = 1.8;
-          sound.playMountDeath();
+          gameAudioEvents.playMountDeath();
         } else if (player.hasHeart) {
           player.hasHeart = false;
           player.isInvulnerable = true;
           player.invulnerableTimer = 3.0;
           player.heartSaved = true;
           player.heartEffectTimer = 3.0;
-          sound.playMountHit();
+          gameAudioEvents.playMountHit();
         } else {
           killPlayer(player);
         }
@@ -944,7 +994,7 @@ export function updateGame(state: GameState, deltaTime: number) {
     const laser = state.laserHazards[i];
     laser.timer -= deltaTime;
     if (laser.timer <= 0) {
-      state.laserHazards.splice(i, 1);
+      swapRemoveAt(state.laserHazards, i);
       continue;
     }
 
@@ -952,21 +1002,25 @@ export function updateGame(state: GameState, deltaTime: number) {
       const player = vulnPlayers[pi];
       if (!player.isAlive || player.isInvulnerable || player.id === laser.ownerId) continue;
       const dx = player.x - laser.x;
+      const dxSq = dx * dx;
+      if (dxSq >= 0.4225) continue;
       const dy = player.y - laser.y;
-      if (dx * dx + dy * dy < 0.4225) {
+      if (dxSq + dy * dy < 0.4225) {
         if (player.isShieldedByAegis) continue;
-        if (player.mount) {
-          player.mount = null;
+        if (state.story) {
+          dispatchStoryDamageToEntity(state, player, laser.ownerId, laser.id);
+        } else if (player.mount) {
+          dismountPlayer(player);
           player.isInvulnerable = true;
           player.invulnerableTimer = 1.8;
-          sound.playMountDeath();
+          gameAudioEvents.playMountDeath();
         } else if (player.hasHeart) {
           player.hasHeart = false;
           player.isInvulnerable = true;
           player.invulnerableTimer = 3.0;
           player.heartSaved = true;
           player.heartEffectTimer = 3.0;
-          sound.playMountHit();
+          gameAudioEvents.playMountHit();
         } else {
           killPlayer(player);
         }
@@ -980,7 +1034,7 @@ export function updateGame(state: GameState, deltaTime: number) {
     m.timer -= deltaTime;
     m.currentZ = Math.max(0, (m.timer / m.duration) * 9.0);
     if (m.timer <= 0) {
-      state.meteorStrikes.splice(i, 1);
+      swapRemoveAt(state.meteorStrikes, i);
       const meteorBomb: BombEntity = {
         id: m.id,
         x: m.targetX,
@@ -1004,7 +1058,7 @@ export function updateGame(state: GameState, deltaTime: number) {
   for (let i = state.destroyedBlocks.length - 1; i >= 0; i--) {
     state.destroyedBlocks[i].timer -= deltaTime;
     if (state.destroyedBlocks[i].timer <= 0) {
-      state.destroyedBlocks.splice(i, 1);
+      swapRemoveAt(state.destroyedBlocks, i);
     }
   }
 
@@ -1018,7 +1072,7 @@ export function updateGame(state: GameState, deltaTime: number) {
         player.specialAimAngle = undefined;
         player.x = player.hopperTargetX ?? player.x;
         player.y = player.hopperTargetY ?? player.y;
-        sound.playHopperLand();
+        gameAudioEvents.playHopperLand();
       } else {
         const total = player.hopperDuration || 2.0;
         const elapsed = total - player.hopperJumpTimer;
@@ -1060,7 +1114,7 @@ export function updateGame(state: GameState, deltaTime: number) {
         if (player.direction.includes('left')) fdx = -1;
         else if (player.direction.includes('right')) fdx = 1;
         if (fdx === 0 && fdy === 0) fdy = 1;
-        const flen = Math.hypot(fdx, fdy) || 1;
+        const flen = fdx !== 0 && fdy !== 0 ? Math.SQRT2 : 1;
         const holdX = player.x + (fdx / flen) * 0.82;
         const holdY = player.y + (fdy / flen) * 0.82;
 
@@ -1119,7 +1173,7 @@ export function updateGame(state: GameState, deltaTime: number) {
           heldP.x = Math.round(player.x);
           heldP.y = Math.round(player.y);
           heldP.isMoving = false;
-          sound.playBombDrop();
+          gameAudioEvents.playBombDrop();
         } else {
           heldP.x = player.x;
           heldP.y = player.y;
@@ -1148,7 +1202,7 @@ export function updateGame(state: GameState, deltaTime: number) {
         player.clampThrownFlight = null;
         player.x = f.targetX;
         player.y = f.targetY;
-        sound.playBombKick();
+        gameAudioEvents.playBombKick();
       }
     }
 
@@ -1240,7 +1294,7 @@ export function updateGame(state: GameState, deltaTime: number) {
         if (warp.timer >= warp.duration) {
           // Origin black hole vanishes in a level-3 explosion!
           detonateBomb(state, {
-            id: `umbra_origin_blast_${Date.now()}_${player.id}`,
+            id: nextEngineId('umbra_origin_blast'),
             x: warp.originX,
             y: warp.originY,
             ownerId: -1,
@@ -1254,7 +1308,7 @@ export function updateGame(state: GameState, deltaTime: number) {
             sourceAbilityOwnerId: player.id,
             sourceAbilityType: 'umbra_blackhole',
           });
-          sound.playExplosion();
+          gameAudioEvents.playExplosion();
           player.x = warp.targetX;
           player.y = warp.targetY;
           warp.phase = 'emerge';
@@ -1262,7 +1316,7 @@ export function updateGame(state: GameState, deltaTime: number) {
           warp.duration = 1.0;
           if (!state.mountEffects) state.mountEffects = [];
           state.mountEffects.push({
-            id: `umbra_bh_dest_${Date.now()}_${Math.random()}`,
+            id: nextEngineId('umbra_bh_dest'),
             type: 'umbra_blackhole',
             ownerId: player.id,
             x: warp.targetX,
@@ -1399,7 +1453,7 @@ export function updateGame(state: GameState, deltaTime: number) {
         player.x = player.punchedFlight.targetX;
         player.y = player.punchedFlight.targetY;
         player.punchedFlight = null;
-        sound.playBombDrop();
+        gameAudioEvents.playBombDrop();
       }
     }
 
@@ -1417,7 +1471,7 @@ export function updateGame(state: GameState, deltaTime: number) {
       player.curseEffect = 'none';
       player.curseTimer = 0;
       player.diarrheaTimer = 0;
-      player.mount = null;
+      dismountPlayer(player);
       player.heldBomb = null;
       player.heldPlayerId = null;
       player.isHeldByGlove = null;
@@ -1426,12 +1480,6 @@ export function updateGame(state: GameState, deltaTime: number) {
       player.clampThrownFlight = null;
       player.punchedFlight = null;
       player.isHopping = false;
-      player.isElevatedOnBlock = false;
-      player.umbraWarp = null;
-      player.mountJumpTimer = 0;
-      player.mountAbilityAnimationTimer = 0;
-      player.mountAbilityAnimDuration = undefined;
-      player.pendingMountAttack = null;
       player.clampGrabTimer = 0;
       player.clampThrowTimer = 0;
       player.isShieldedByAegis = false;
@@ -1462,8 +1510,8 @@ export function updateGame(state: GameState, deltaTime: number) {
   // 6b. Check curse transfers between touching players
   checkCurseTransfers(state);
 
-  // 8. Check Round Win Condition (disabled in endless Test Room)
-  if (state.roundState === 'active' && !state.isTestRoom) {
+  // 8. Check Round Win Condition (disabled in endless Test Room and open-world Story Mode)
+  if (state.roundState === 'active' && !state.isTestRoom && !state.story) {
     let aliveCount = 0;
     let soleSurvivor: PlayerStats | null = null;
     for (let i = 0; i < state.players.length; i++) {
@@ -1477,19 +1525,19 @@ export function updateGame(state: GameState, deltaTime: number) {
     if (aliveCount <= 1) {
       state.roundState = 'round_over';
       state.roundStateTimer = 3.0;
-      sound.stopMusic();
+      gameAudioEvents.stopMusic();
 
       if (aliveCount === 1 && soleSurvivor) {
         state.winnerPlayerId = soleSurvivor.id;
         soleSurvivor.wins++;
-        sound.playVictoryFanfare();
+        gameAudioEvents.playVictoryFanfare();
 
         if (soleSurvivor.wins >= state.settings.roundsToWin) {
           state.roundState = 'match_over';
         }
       } else {
         state.winnerPlayerId = null;
-        sound.playPlayerDie();
+        gameAudioEvents.playPlayerDie();
       }
     }
   }

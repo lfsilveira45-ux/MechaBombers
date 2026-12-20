@@ -295,8 +295,8 @@ function findNearestDesiredItem(
 
   let best: { x: number; y: number; dist: number; item: string } | null = null;
   for (let i = 0; i < keys.length; i++) {
-    const gx = keys[i] & 63;
-    const gy = keys[i] >> 6;
+    const gx = keys[i] & 255;
+    const gy = keys[i] >> 8;
     const item = state.grid[gy]?.[gx]?.item;
     if (!item) continue;
     if (item === 'egg' && bot.mount !== null) continue;

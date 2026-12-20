@@ -12,8 +12,8 @@ import {
   GamepadButtonMapping,
   RemappableGamepadAction,
 } from '../game/inputManager';
-import { sound } from '../audio/soundEngine';
-import { appResourceManager } from '../graphics/appResourceManager';
+import { uiAudio } from '../audio/gameAudioBridge';
+import { sessionCoordinator } from '../core/sessionCoordinator';
 import {
   Gamepad2,
   X,
@@ -199,7 +199,7 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    return appResourceManager.acquireBlockingModal();
+    return sessionCoordinator.acquireBlockingModal();
   }, [isOpen]);
 
   // Lock spatial UI nav and Back/Select/Esc while mapping a button
@@ -248,7 +248,7 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
                   inputManager.notifyButtonCaptured(selectedPadIndex, b);
                   inputManager.setMapping(selectedPadIndex, { [listeningFor]: b });
                   setMapping(inputManager.getMapping(selectedPadIndex));
-                  sound.playMenuSelect();
+                  uiAudio.playSelect();
                   setListeningFor(null);
                   break;
                 }
@@ -279,14 +279,14 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
   const currentMapping = inputManager.getMapping(selectedPadIndex) || mapping;
 
   const handleResetDefaults = () => {
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     inputManager.resetMapping(selectedPadIndex);
     setMapping(inputManager.getMapping(selectedPadIndex));
     setListeningFor(null);
   };
 
   const handleAutoAssignAll = () => {
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     const ordered = inputManager.getConnectedGamepads();
     for (let pId = 1; pId <= 6; pId++) {
       const pad = ordered[pId - 1];
@@ -302,7 +302,7 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
 
   const handleRequestClose = () => {
     if (listeningFor || inputManager.isUiNavigationSuppressed()) return;
-    sound.playMenuCancel();
+    uiAudio.playCancel();
     onClose();
   };
 
@@ -391,7 +391,7 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
                     type="button"
                     disabled={listeningFor !== null}
                     onClick={() => {
-                      sound.playMenuSelect();
+                      uiAudio.playSelect();
                       setSelectedPadIndex(pad.index);
                     }}
                     className={`p-2.5 rounded-xl text-left flex items-center justify-between transition-all cursor-pointer ${
@@ -506,7 +506,7 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        sound.playMenuMove();
+                        uiAudio.playMove();
                         setListeningFor(isListeningThis ? null : field.key);
                       }}
                       className={`px-2.5 py-1.5 rounded-lg text-[10px] font-ui font-black uppercase cursor-pointer whitespace-nowrap shrink-0 ${
@@ -562,7 +562,7 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
                       value={currentDev}
                       disabled={listeningFor !== null}
                       onChange={(e) => {
-                        sound.playMenuSelect();
+                        uiAudio.playSelect();
                         onUpdatePlayerDevice(pId, e.target.value as InputDevice);
                       }}
                       className="w-full bg-white dark:bg-[#172542] text-[11px] font-ui font-bold text-[#0A1D3B] dark:text-slate-100 border-2 border-[#0F2B5B] dark:border-[#335596] rounded-lg px-1.5 py-1 focus:outline-none cursor-pointer"
@@ -593,7 +593,7 @@ export const GamepadMappingModal: React.FC<GamepadMappingModalProps> = ({
             disabled={listeningFor !== null}
             onClick={() => {
               if (listeningFor || inputManager.isUiNavigationSuppressed()) return;
-              sound.playMenuSelect();
+              uiAudio.playSelect();
               onClose();
             }}
             className={`px-6 py-2 mb-btn-gold font-ui font-black text-xs sm:text-sm whitespace-nowrap ${

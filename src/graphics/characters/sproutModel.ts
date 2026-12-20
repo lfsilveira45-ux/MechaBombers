@@ -45,22 +45,22 @@ function markDetail(obj: THREE.Object3D, name?: string): THREE.Object3D {
 }
 
 interface SproutPBRMaterials {
-  whitePrimary: THREE.MeshPhysicalMaterial;
-  whiteSecondary: THREE.MeshPhysicalMaterial;
-  greenMain: THREE.MeshPhysicalMaterial;
-  greenDeep: THREE.MeshPhysicalMaterial;
-  leafUpper: THREE.MeshPhysicalMaterial;
+  whitePrimary: THREE.MeshStandardMaterial;
+  whiteSecondary: THREE.MeshStandardMaterial;
+  greenMain: THREE.MeshStandardMaterial;
+  greenDeep: THREE.MeshStandardMaterial;
+  leafUpper: THREE.MeshStandardMaterial;
   leafVeinDark: THREE.MeshStandardMaterial;
-  dewdrop: THREE.MeshPhysicalMaterial;
+  dewdrop: THREE.MeshStandardMaterial;
   bioLimeGlow: THREE.MeshStandardMaterial;
   bioCoreGlow: THREE.MeshStandardMaterial;
-  coreGlass: THREE.MeshPhysicalMaterial;
+  coreGlass: THREE.MeshStandardMaterial;
   graphite: THREE.MeshStandardMaterial;
   cavityDark: THREE.MeshStandardMaterial;
   steelTrim: THREE.MeshStandardMaterial;
   copperBolt: THREE.MeshStandardMaterial;
-  visorScreen: THREE.MeshStandardMaterial;
-  visorGlass: THREE.MeshPhysicalMaterial;
+  visorScreen: THREE.MeshLambertMaterial;
+  visorGlass: THREE.MeshBasicMaterial;
 }
 
 function createSproutMaterials(): SproutPBRMaterials {
@@ -71,60 +71,48 @@ function createSproutMaterials(): SproutPBRMaterials {
   const leafTex = getSproutLeafSurfaceTexture();
   const visorTex = getRobotVisorTexture('sprout', 'idle');
 
-  const whitePrimary = new THREE.MeshPhysicalMaterial({
+  const whitePrimary = new THREE.MeshStandardMaterial({
     color: 0xeef4f6,
     roughness: 0.28,
     roughnessMap: armorRough,
     metalness: 0.14,
-    clearcoat: 0.78,
-    clearcoatRoughness: 0.12,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.32, 0.32),
     envMapIntensity: 1.08,
   });
 
-  const whiteSecondary = new THREE.MeshPhysicalMaterial({
+  const whiteSecondary = new THREE.MeshStandardMaterial({
     color: 0xd8e2e8,
     roughness: 0.34,
     roughnessMap: armorRough,
     metalness: 0.18,
-    clearcoat: 0.66,
-    clearcoatRoughness: 0.16,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.30, 0.30),
     envMapIntensity: 1.0,
   });
 
-  const greenMain = new THREE.MeshPhysicalMaterial({
+  const greenMain = new THREE.MeshStandardMaterial({
     color: 0x32cf16,
     roughness: 0.32,
     roughnessMap: armorRough,
     metalness: 0.18,
-    clearcoat: 0.48,
-    clearcoatRoughness: 0.18,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.28, 0.28),
     envMapIntensity: 0.94,
   });
 
-  const greenDeep = new THREE.MeshPhysicalMaterial({
+  const greenDeep = new THREE.MeshStandardMaterial({
     color: 0x073b16,
     roughness: 0.40,
     metalness: 0.16,
-    clearcoat: 0.36,
-    clearcoatRoughness: 0.22,
     envMapIntensity: 0.76,
   });
 
-  const leafUpper = new THREE.MeshPhysicalMaterial({
+  const leafUpper = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: leafTex,
     roughness: 0.30,
     metalness: 0.04,
-    clearcoat: 0.42,
-    clearcoatRoughness: 0.18,
-    sheen: 0.28,
-    sheenColor: new THREE.Color(0xa6ff58),
     envMapIntensity: 0.92,
   });
 
@@ -135,12 +123,10 @@ function createSproutMaterials(): SproutPBRMaterials {
     envMapIntensity: 0.84,
   });
 
-  const dewdrop = new THREE.MeshPhysicalMaterial({
+  const dewdrop = new THREE.MeshStandardMaterial({
     color: 0xeefff5,
     roughness: 0.03,
     metalness: 0.05,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.02,
     transparent: true,
     opacity: 0.88,
     depthWrite: false,
@@ -165,14 +151,12 @@ function createSproutMaterials(): SproutPBRMaterials {
     toneMapped: false,
   });
 
-  const coreGlass = new THREE.MeshPhysicalMaterial({
+  const coreGlass = new THREE.MeshStandardMaterial({
     color: 0xa7f3d0,
     emissive: 0x24cc14,
     emissiveIntensity: 0.18,
     roughness: 0.05,
     metalness: 0.04,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.03,
     transparent: true,
     opacity: 0.14,
     depthWrite: false,
@@ -518,7 +502,6 @@ function buildHead(mats: SproutPBRMaterials): LimbAssembly {
   chinHalo.position.set(0, -0.151, 0.273);
   chinHalo.rotation.x = 0.36;
   head.add(chinHalo);
-  ex.add(chinHalo);
 
   // 5. Panoramic Rounded Glossy Black Visor Screen + Clear Glass Lens
   const visorScreen = new THREE.Mesh(
@@ -610,7 +593,6 @@ function buildHead(mats: SproutPBRMaterials): LimbAssembly {
     earGlowHalo.rotation.y = s * (Math.PI / 2);
     earGlowHalo.position.set(s * 0.052, 0.001, 0);
     earPod.add(earGlowHalo);
-    ex.add(earGlowHalo);
 
     head.add(earPod);
   }
@@ -780,7 +762,6 @@ function buildHead(mats: SproutPBRMaterials): LimbAssembly {
       drop.position.copy(dropPos);
       drop.scale.set(1.12, 0.72, 1.05);
       markDetail(drop, `dewdrop_${side}_${di}`);
-      ex.add(drop);
       bladeCarrier.add(drop);
     }
 
@@ -788,10 +769,16 @@ function buildHead(mats: SproutPBRMaterials): LimbAssembly {
     return leafPivot;
   };
 
-  leafStem.add(buildLeafUnit('left'));
-  leafStem.add(buildLeafUnit('right'));
+  const leftLeaf = buildLeafUnit('left');
+  const rightLeaf = buildLeafUnit('right');
+  leafStem.add(leftLeaf);
+  leafStem.add(rightLeaf);
   sproutTop.add(leafStem);
   head.add(sproutTop);
+  ex.add(leftLeaf);
+  ex.add(rightLeaf);
+  ex.add(leafStem);
+  ex.add(sproutTop);
 
   return { group: head, exclude: ex };
 }
@@ -927,7 +914,6 @@ function buildTorso(mats: SproutPBRMaterials): LimbAssembly {
     ribHalo.position.set(s * 0.110, -0.040, 0.123);
     ribHalo.rotation.set(0.06, s * 0.44, -s * 0.18);
     torso.add(ribHalo);
-    ex.add(ribHalo);
   }
 
   // Clean White Dorsal Back Armor seated flush against shoulder yoke
@@ -1038,13 +1024,11 @@ function buildTorso(mats: SproutPBRMaterials): LimbAssembly {
   coreDomeLens.scale.set(1.0, 0.35, 1.0);
   coreDomeLens.position.z = 0.018;
   markDetail(coreDomeLens, 'chest_core_glass');
-  ex.add(coreDomeLens);
   coreGroup.add(coreDomeLens);
 
   const coreHalo = createCharacterLedOrbHalo(0x52ff22, 0.135, 0.36, 'chest_core_halo');
   coreHalo.position.z = 0.032;
   coreGroup.add(coreHalo);
-  ex.add(coreHalo);
 
   torso.add(coreGroup);
 
@@ -1084,7 +1068,6 @@ function buildTorso(mats: SproutPBRMaterials): LimbAssembly {
   const buckleHalo = createCharacterLedDiscHalo(0x4cff22, 0.048, 0.32, 'belt_buckle_halo');
   buckleHalo.position.set(0, -0.114, 0.144);
   torso.add(buckleHalo);
-  ex.add(buckleHalo);
 
   const codpieceWhite = new THREE.Mesh(
     getCachedSproutBeveledPlate(
@@ -1269,7 +1252,6 @@ function buildArm(mats: SproutPBRMaterials, side: 'left' | 'right'): LimbAssembl
   const forearmRingHalo = createCharacterLedOrbHalo(0x4cff22, 0.110, 0.24, `forearm_ring_halo_${side}`);
   forearmRingHalo.position.set(0, -0.036, 0);
   forearm.add(forearmRingHalo);
-  ex.add(forearmRingHalo);
 
   // Beveled white lower wrist cuff guard below the glowing ring
   const wristWhiteCuff = new THREE.Mesh(
@@ -1443,7 +1425,6 @@ function buildLeg(mats: SproutPBRMaterials, side: 'left' | 'right'): LimbAssembl
   shinLightHalo.position.set(0, -0.184, 0.082);
   shinLightHalo.rotation.x = -0.10;
   leg.add(shinLightHalo);
-  ex.add(shinLightHalo);
 
   // Micro rivets on outer lower shin armor
   const shinBolt = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.012, 8), mats.steelTrim);
@@ -1495,7 +1476,6 @@ function buildLeg(mats: SproutPBRMaterials, side: 'left' | 'right'): LimbAssembl
   ankleHalo.rotation.y = sign * (Math.PI / 2);
   ankleHalo.position.set(sign * 0.032, 0.001, 0);
   anklePod.add(ankleHalo);
-  ex.add(ankleHalo);
 
   leg.add(anklePod);
 
@@ -1562,7 +1542,6 @@ function buildLeg(mats: SproutPBRMaterials, side: 'left' | 'right'): LimbAssembl
   const toeHalo = createCharacterLedDiscHalo(0x4eff24, 0.080, 0.34, `toe_light_halo_${side}`);
   toeHalo.position.set(0, -0.298, 0.138);
   leg.add(toeHalo);
-  ex.add(toeHalo);
 
   // Dark graphite lugged boot sole: center y = -0.326, height = 0.028 => bottom exactly -0.340!
   const soleBase = new THREE.Mesh(new THREE.BoxGeometry(0.184, 0.028, 0.214), mats.graphite);

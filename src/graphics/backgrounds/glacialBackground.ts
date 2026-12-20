@@ -406,7 +406,8 @@ export function createGlacialBackground(
       ctx.fillRect(rng() * w, rng() * h, 2, 2);
     }
   }, 'glacial_tundra_snow_v4');
-  snowTex.repeat.set(16, 16);
+  const snowRep = options?.isStoryOpenWorld ? 28 : 16;
+  snowTex.repeat.set(snowRep, snowRep);
 
   const snowNorm = getCachedTex(256, 256, (ctx, w, h) => {
     const rng = makeRng(2102);
@@ -425,7 +426,7 @@ export function createGlacialBackground(
       ctx.fill();
     }
   }, 'glacial_tundra_snow_norm_v4', false);
-  snowNorm.repeat.set(16, 16);
+  snowNorm.repeat.set(snowRep, snowRep);
 
   const nordicStoneTex = getCachedTex(512, 512, (ctx, w, h) => {
     const rng = makeRng(2103);
@@ -847,10 +848,22 @@ export function createGlacialBackground(
       wz <= southEdge + 0.1;
 
     if (inArenaBox) {
-      tPos.setY(i, -0.08);
-      tColors[i * 3] = 0.72;
-      tColors[i * 3 + 1] = 0.86;
-      tColors[i * 3 + 2] = 0.98;
+      if (options?.isStoryOpenWorld) {
+        const drift =
+          Math.sin(wx * 0.34) * Math.cos(wz * 0.31) * 0.30 +
+          Math.sin(wx * 0.75 + wz * 0.55) * 0.10;
+        const shadeAmt = THREE.MathUtils.clamp(0.32 - drift * 0.7, 0.08, 0.52);
+        tmpColor.copy(cWhite).lerp(cShadow, shadeAmt);
+        tPos.setY(i, -0.04);
+        tColors[i * 3] = tmpColor.r;
+        tColors[i * 3 + 1] = tmpColor.g;
+        tColors[i * 3 + 2] = tmpColor.b;
+      } else {
+        tPos.setY(i, -0.08);
+        tColors[i * 3] = 0.72;
+        tColors[i * 3 + 1] = 0.86;
+        tColors[i * 3 + 2] = 0.98;
+      }
       continue;
     }
 

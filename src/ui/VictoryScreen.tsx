@@ -10,7 +10,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GameState } from '../game/logic';
 import { CHARACTERS } from '../game/constants';
-import { sound } from '../audio/soundEngine';
+import { gameAudioEvents } from '../game/events/gameAudioEvents';
 import { Trophy } from 'lucide-react';
 import { createBombermanMesh, setRobotVisorExpression } from '../graphics/models';
 import { disposeObjectSafely } from '../graphics/outlineUtils';
@@ -277,7 +277,7 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
         burstList.push({ mesh: fMesh, vel, life: 1.0 });
       }
       fireworkBursts.push({ particles: burstList });
-      sound.playExplosion();
+      gameAudioEvents.playExplosion();
     };
 
     let fireworkTimer = 0;
@@ -358,7 +358,7 @@ export const VictoryScreen: React.FC<VictoryScreenProps> = ({
           hasPlayedChime = true;
           setTrophyLanded(true);
           if (hasWinner) {
-            sound.playItemPickup();
+            gameAudioEvents.playItemPickup();
           }
         }
       }

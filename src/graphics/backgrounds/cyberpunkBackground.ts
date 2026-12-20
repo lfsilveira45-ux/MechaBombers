@@ -632,6 +632,23 @@ export function createNeoTokyoBackground(
 
   // Arena steel base plinth & narrow curb apron (y = -1.86 -> 0.0)
   addPart(darkIronGeoms, new THREE.BoxGeometry(cols + 2.6, 1.94, rows + 2.6), centerX, -0.99, centerZ);
+  if (options?.isStoryOpenWorld) {
+    const storyAsphaltW = cols + 2.6;
+    const storyAsphaltD = rows + 2.6;
+    const storyAsphaltGeom = new THREE.PlaneGeometry(storyAsphaltW, storyAsphaltD);
+    const uvAttr = storyAsphaltGeom.attributes.uv;
+    for (let i = 0; i < uvAttr.count; i++) {
+      uvAttr.setXY(i, uvAttr.getX(i) * (storyAsphaltW / 4.2), uvAttr.getY(i) * (storyAsphaltD / 4.2));
+    }
+    const storyAsphaltMesh = new THREE.Mesh(storyAsphaltGeom, roadCorridorMat);
+    storyAsphaltMesh.rotation.x = -Math.PI / 2;
+    storyAsphaltMesh.position.set(centerX, -0.012, centerZ);
+    storyAsphaltMesh.receiveShadow = shadowsEnabled;
+    storyAsphaltMesh.matrixAutoUpdate = false;
+    storyAsphaltMesh.updateMatrix();
+    group.add(storyAsphaltMesh);
+    mergedGeometries.push(storyAsphaltGeom);
+  }
   addPart(sidewalkGeoms, new THREE.BoxGeometry(cols + 3.0, 0.18, rows + 3.0), centerX, -1.95, centerZ);
   // Crisp beveled curb around inner arena island
   addPart(curbGeoms, new THREE.BoxGeometry(cols + 3.04, 0.20, 0.18), centerX, -1.93, -2.0);
@@ -1743,9 +1760,6 @@ export function createNeoTokyoBackground(
     occluders,
     update: (deltaTime: number, time: number, state?: GameState | null) => {
       trafficSystem.update(deltaTime, time);
-      if (enableLiveJumbotron) {
-        updateCameraTarget(time, state);
-      }
       updateItemTelemetry(time, state);
     },
     preRender: (renderer: THREE.WebGLRenderer, scene: THREE.Scene, state?: GameState | null, time?: number) => {

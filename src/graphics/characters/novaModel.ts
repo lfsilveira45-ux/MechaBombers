@@ -45,7 +45,7 @@ function markDetail<T extends THREE.Object3D>(obj: T, name?: string): T {
 export interface NovaEnergyMaterials {
   solarEmissive: THREE.MeshStandardMaterial;
   solarHotCore: THREE.MeshStandardMaterial;
-  solarGlassOuter: THREE.MeshPhysicalMaterial;
+  solarGlassOuter: THREE.MeshStandardMaterial;
   launcherIndicatorMat: THREE.MeshStandardMaterial;
 }
 
@@ -67,18 +67,18 @@ export interface NovaRigRefs {
 }
 
 interface NovaPBRMaterials extends NovaEnergyMaterials {
-  redPrimary: THREE.MeshPhysicalMaterial;
-  redSecondary: THREE.MeshPhysicalMaterial;
-  whiteArmor: THREE.MeshPhysicalMaterial;
-  goldMetallic: THREE.MeshPhysicalMaterial;
-  foreheadCrystalMat: THREE.MeshPhysicalMaterial;
-  missileSolarConeMat: THREE.MeshPhysicalMaterial;
+  redPrimary: THREE.MeshStandardMaterial;
+  redSecondary: THREE.MeshStandardMaterial;
+  whiteArmor: THREE.MeshStandardMaterial;
+  goldMetallic: THREE.MeshStandardMaterial;
+  foreheadCrystalMat: THREE.MeshStandardMaterial;
+  missileSolarConeMat: THREE.MeshStandardMaterial;
   chestSolarTexMat: THREE.MeshStandardMaterial;
   graphiteStructural: THREE.MeshStandardMaterial;
   cavityDark: THREE.MeshStandardMaterial;
   silverMetallic: THREE.MeshStandardMaterial;
-  visorScreen: THREE.MeshStandardMaterial;
-  visorGlass: THREE.MeshPhysicalMaterial;
+  visorScreen: THREE.MeshLambertMaterial;
+  visorGlass: THREE.MeshBasicMaterial;
 }
 
 function createNovaMaterials(): NovaPBRMaterials {
@@ -90,76 +90,63 @@ function createNovaMaterials(): NovaPBRMaterials {
   const solarCoreTex = getNovaSolarCoreTexture();
   const visorTex = getRobotVisorTexture('nova', 'idle');
 
-  const redPrimary = new THREE.MeshPhysicalMaterial({
+  const redPrimary = new THREE.MeshStandardMaterial({
     color: 0xe01c26,
     roughness: 0.34,
     roughnessMap: armorRough,
     metalness: 0.38,
-    clearcoat: 0.62,
-    clearcoatRoughness: 0.14,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.18, 0.18),
     envMapIntensity: 1.05,
   });
 
-  const redSecondary = new THREE.MeshPhysicalMaterial({
+  const redSecondary = new THREE.MeshStandardMaterial({
     color: 0xad121c,
     roughness: 0.38,
     roughnessMap: armorRough,
     metalness: 0.44,
-    clearcoat: 0.48,
-    clearcoatRoughness: 0.18,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.18, 0.18),
     envMapIntensity: 0.98,
   });
 
-  const whiteArmor = new THREE.MeshPhysicalMaterial({
+  const whiteArmor = new THREE.MeshStandardMaterial({
     color: 0xe2e6ee,
     roughness: 0.30,
     roughnessMap: armorRough,
     metalness: 0.28,
-    clearcoat: 0.66,
-    clearcoatRoughness: 0.14,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.16, 0.16),
     envMapIntensity: 1.08,
   });
 
-  const goldMetallic = new THREE.MeshPhysicalMaterial({
+  const goldMetallic = new THREE.MeshStandardMaterial({
     color: 0xffb81e,
     roughness: 0.24,
     roughnessMap: armorRough,
     metalness: 0.86,
-    clearcoat: 0.68,
-    clearcoatRoughness: 0.10,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.12, 0.12),
     envMapIntensity: 1.32,
   });
 
-  const foreheadCrystalMat = new THREE.MeshPhysicalMaterial({
+  const foreheadCrystalMat = new THREE.MeshStandardMaterial({
     color: 0xffcc2a,
     emissive: 0xff8c00,
     emissiveIntensity: 0.26,
     roughness: 0.14,
     metalness: 0.65,
-    clearcoat: 0.92,
-    clearcoatRoughness: 0.06,
-    ior: 1.9,
     normalMap: crystalNormal,
     normalScale: new THREE.Vector2(0.24, 0.24),
     envMapIntensity: 1.45,
   });
 
-  const missileSolarConeMat = new THREE.MeshPhysicalMaterial({
+  const missileSolarConeMat = new THREE.MeshStandardMaterial({
     color: 0xffc632,
     emissive: 0xff7e00,
     emissiveIntensity: 1.25,
     roughness: 0.16,
     metalness: 0.45,
-    clearcoat: 0.78,
-    clearcoatRoughness: 0.08,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.08, 0.08),
     envMapIntensity: 1.25,
@@ -220,15 +207,12 @@ function createNovaMaterials(): NovaPBRMaterials {
     toneMapped: false,
   });
 
-  const solarGlassOuter = new THREE.MeshPhysicalMaterial({
+  const solarGlassOuter = new THREE.MeshStandardMaterial({
     color: 0xffaa1d,
     emissive: 0xff7700,
     emissiveIntensity: 0.55,
     roughness: 0.06,
     metalness: 0.06,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
-    ior: 1.85,
     normalMap: crystalNormal,
     normalScale: new THREE.Vector2(0.14, 0.14),
     transparent: true,
@@ -609,7 +593,6 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
   rearHeadHalo.position.set(0, -0.142, -0.294);
   rearHeadHalo.rotation.set(0.34, Math.PI, 0);
   headShell.add(rearHeadHalo);
-  headEx.add(rearHeadHalo);
 
   // Red arched Top Crest (`TopArmor`) sweeping cleanly over crown & rear dome + white raised bevel ridge
   const topCrest = markDetail(
@@ -726,7 +709,6 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
   const foreheadCrystalHalo = createCharacterLedOrbHalo(0xffc833, 0.056, 0.24, 'ForeheadCrystalHalo');
   foreheadCrystalHalo.position.set(0, 0.150, 0.324);
   head.add(foreheadCrystalHalo);
-  headEx.add(foreheadCrystalHalo);
 
   // Curved Panoramic Glossy Black OLED Visor + Clear Protective Glass Dome
   const visorGroup = new THREE.Group();
@@ -1229,7 +1211,6 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     tassetHalo.position.set(s * 0.250, -0.172, 0.010);
     tassetHalo.rotation.y = s * (Math.PI / 2);
     torso.add(tassetHalo);
-    torsoEx.add(tassetHalo);
 
     const tassetBolt = markDetail(
       new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.014, 12), mats.silverMetallic),
@@ -1298,7 +1279,6 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
   const waistHalo = createCharacterLedDiscHalo(0xffa61f, 0.072, 0.40, 'WaistEnergyHalo');
   waistHalo.position.set(0, -0.145, 0.174);
   torso.add(waistHalo);
-  torsoEx.add(waistHalo);
 
   // Red armored codpiece below buckle + crisp center ridge & dark hip axle
   const codpiece = new THREE.Mesh(
@@ -1382,7 +1362,6 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
   const backVentHalo = createCharacterLedOrbHalo(0xff941a, 0.058, 0.36, 'BackpackSolarHalo');
   backVentHalo.position.set(0, 0.030, -0.220);
   torso.add(backVentHalo);
-  torsoEx.add(backVentHalo);
 
   for (const s of [-1, 1] as const) {
     // Upper backpack gold manifold cap + twin dark cooling louver slits
@@ -1429,7 +1408,6 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     const thrusterHalo = createCharacterLedOrbHalo(0xffa21f, 0.046, 0.34, `BackThrusterHalo_${s < 0 ? 'L' : 'R'}`);
     thrusterHalo.position.set(s * 0.088, -0.128, -0.184);
     torso.add(thrusterHalo);
-    torsoEx.add(thrusterHalo);
   }
 
   // Twin Dorsal Shoulder-Mounted Missile Launchers (`LeftMissileLauncher`, `RightMissileLauncher`)
@@ -1785,7 +1763,6 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     const shoulderHalo = createCharacterLedDiscHalo(0xff9a1a, 0.058, 0.38, `${arm.name}_ShoulderHalo`);
     shoulderHalo.position.set(sign * 0.032, -0.022, 0.112);
     pauldronGroup.add(shoulderHalo);
-    ex.add(shoulderHalo);
 
     const upperWhiteCap = new THREE.Mesh(
       getCachedNovaBeveledPlate(
@@ -1947,7 +1924,6 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     forearmHalo.position.set(sign * 0.136, 0.022, 0.020);
     forearmHalo.rotation.y = sign * (Math.PI / 2) - sign * 0.18;
     forearmGroup.add(forearmHalo);
-    ex.add(forearmHalo);
 
     // Thick Red Wrist Collar + Recessed Solar Wrist Panel
     const wristCollar = new THREE.Mesh(
@@ -1992,7 +1968,6 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     wristHalo.position.set(sign * 0.128, -0.058, 0.016);
     wristHalo.rotation.y = sign * (Math.PI / 2) - sign * 0.18;
     forearmGroup.add(wristHalo);
-    ex.add(wristHalo);
 
     // Articulated 5-Finger Dark Graphite Fist
     const fist = createArticulatedFist(
@@ -2175,7 +2150,6 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     const kneeHalo = createCharacterLedDiscHalo(0xff9a1a, 0.054, 0.38, `${leg.name}_KneeHalo`);
     kneeHalo.position.set(0, -0.004, 0.034);
     kneeGroup.add(kneeHalo);
-    ex.add(kneeHalo);
 
     // Upper Red Calf Collar + Sculpted White Shin Armor + Chiseled Front Shin Plate + Outer Calf Pod
     const upperShinCollar = new THREE.Mesh(
@@ -2374,7 +2348,6 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     const toeHalo = createCharacterLedDiscHalo(0xff9a1a, 0.096, 0.46, `${leg.name}_ToeHalo`);
     toeHalo.position.set(0, -0.016, 0.148);
     boot.add(toeHalo);
-    ex.add(toeHalo);
 
     // Rear heel thruster housing block
     const heelBlock = markDetail(
@@ -2446,7 +2419,6 @@ export function buildNovaModel(charDef: CharacterDef): THREE.Group {
     sideSolarHalo.position.set(sign * 0.134, -0.018, -0.030);
     sideSolarHalo.rotation.y = sign * (Math.PI / 2);
     boot.add(sideSolarHalo);
-    ex.add(sideSolarHalo);
 
     return { group: leg, exclude: ex };
   };

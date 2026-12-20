@@ -463,7 +463,7 @@ export class VictorySystem {
           | {
               bioLimeGlow: THREE.MeshStandardMaterial;
               bioCoreGlow: THREE.MeshStandardMaterial;
-              coreGlass: THREE.MeshPhysicalMaterial;
+              coreGlass: THREE.MeshStandardMaterial;
             }
           | undefined;
         if (sproutMats) {
@@ -509,9 +509,9 @@ export class VictorySystem {
         const prismMats = pMesh.userData.prismEnergyMats as
           | {
               cyanGlow: THREE.MeshStandardMaterial;
-              cyanCrystalOuter: THREE.MeshPhysicalMaterial;
+              cyanCrystalOuter: THREE.MeshStandardMaterial;
               cyanCrystalCore: THREE.MeshStandardMaterial;
-              pinkCrystalOuter: THREE.MeshPhysicalMaterial;
+              pinkCrystalOuter: THREE.MeshStandardMaterial;
               pinkCrystalCore: THREE.MeshStandardMaterial;
             }
           | undefined;
@@ -653,7 +653,7 @@ export class VictorySystem {
           | {
               cyanEmissive: THREE.MeshStandardMaterial;
               cyanHotCore: THREE.MeshStandardMaterial;
-              cyanCrystalOuter: THREE.MeshPhysicalMaterial;
+              cyanCrystalOuter: THREE.MeshStandardMaterial;
               cyanCrystalCore: THREE.MeshStandardMaterial;
               dorsalHexMat: THREE.ShaderMaterial;
             }
@@ -753,9 +753,9 @@ export class VictorySystem {
           | {
               pinkEmissive: THREE.MeshStandardMaterial;
               pinkHotCore: THREE.MeshStandardMaterial;
-              pinkSpringMetallic: THREE.MeshPhysicalMaterial;
+              pinkSpringMetallic: THREE.MeshStandardMaterial;
               pinkCrystalCore: THREE.MeshStandardMaterial;
-              pinkCrystalOuter: THREE.MeshPhysicalMaterial;
+              pinkCrystalOuter: THREE.MeshStandardMaterial;
               earPanelMat: THREE.MeshStandardMaterial;
               bootPropulsionMat: THREE.MeshStandardMaterial;
             }

@@ -11,7 +11,7 @@ import type { PlayerSlotConfig } from '../game/matchFactory';
 import { VALID_CHARACTER_IDS } from '../game/matchFactory';
 import { CHARACTERS } from '../game/constants';
 import { DeathmatchSettings, TeamId } from '../game/deathmatch';
-import { sound } from '../audio/soundEngine';
+import { uiAudio } from '../audio/gameAudioBridge';
 import { appResourceManager } from '../graphics/appResourceManager';
 import {
   ArrowLeft,
@@ -25,7 +25,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react';
-import { CharacterSpotlight3D } from './CharacterSpotlight3D';
+import { CHARACTER_SECONDARY_COLORS, CharacterSpotlight3D } from './CharacterSpotlight3D';
 import type { PlayableGameMode } from './ModeSelectScreen';
 
 export type { PlayerSlotConfig };
@@ -111,6 +111,7 @@ interface SequentialTarget {
 
 interface CharacterSelectProps {
   mode: PlayableGameMode;
+  storyMode?: boolean;
   settings: GameSettings;
   slots: PlayerSlotConfig[];
   onUpdateSlots: (updatedSlots: PlayerSlotConfig[]) => void;
@@ -118,11 +119,13 @@ interface CharacterSelectProps {
   onUpdateDmSettings: (next: DeathmatchSettings) => void;
   onGridReady?: () => void;
   onAdvanceToNextStep: () => void;
+  onCompleteStory?: (resolvedSlots: PlayerSlotConfig[]) => void;
   onBack: () => void;
 }
 
 export const CharacterSelect: React.FC<CharacterSelectProps> = ({
   mode,
+  storyMode = false,
   settings,
   slots,
   onUpdateSlots,
@@ -130,11 +133,12 @@ export const CharacterSelect: React.FC<CharacterSelectProps> = ({
   onUpdateDmSettings,
   onGridReady,
   onAdvanceToNextStep,
+  onCompleteStory,
   onBack,
 }) => {
   const isPt = settings.language === 'pt';
   const isDark = settings.uiTheme === 'dark';
-  const isTeamMode = mode === 'deathmatch' || mode === 'defense';
+  const isTeamMode = !storyMode && (mode === 'deathmatch' || mode === 'defense');
 
   const targets: SequentialTarget[] = useMemo(() => {
     if (isTeamMode) {
@@ -194,7 +198,7 @@ export const CharacterSelect: React.FC<CharacterSelectProps> = ({
   }, [browsedChar]);
 
   const cycleChar = (dir: -1 | 1) => {
-    sound.playMenuMove();
+    uiAudio.playMove();
     setPickRandom(false);
     const idx = VALID_CHARACTER_IDS.indexOf(browsedChar);
     const safeCharIdx = idx >= 0 ? idx : 0;
@@ -206,9 +210,10 @@ export const CharacterSelect: React.FC<CharacterSelectProps> = ({
 
   const handleConfirmCurrentSlot = () => {
     if (!currentTarget) return;
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     void appResourceManager.preloadCharacterAssets(browsedChar);
 
+    let updatedSlots: PlayerSlotConfig[] | null = null;
     if (isTeamMode) {
       onUpdateDmSettings({
         ...dmSettings,
@@ -219,19 +224,27 @@ export const CharacterSelect: React.FC<CharacterSelectProps> = ({
         ),
       });
     } else {
-      onUpdateSlots(
-        slots.map((s) =>
-          s.id === currentTarget.keyId
-            ? { ...s, character: browsedChar, isRandom: pickRandom }
-            : s
-        )
+      updatedSlots = slots.map((s) =>
+        s.id === currentTarget.keyId
+          ? { ...s, character: browsedChar, isRandom: pickRandom }
+          : s
       );
+      onUpdateSlots(updatedSlots);
     }
 
     if (safeIdx + 1 < targets.length) {
       const nextSlotIdx = safeIdx + 1;
       setMaxUnlockedIdx((prev) => Math.max(prev, nextSlotIdx));
       setActiveIdx(nextSlotIdx);
+    } else if (storyMode && onCompleteStory && updatedSlots) {
+      const resolved = updatedSlots.map((s) => ({
+        ...s,
+        character: s.isRandom
+          ? VALID_CHARACTER_IDS[Math.floor(Math.random() * VALID_CHARACTER_IDS.length)]
+          : s.character,
+        isRandom: false,
+      }));
+      onCompleteStory(resolved);
     } else {
       onAdvanceToNextStep();
     }
@@ -258,6 +271,7 @@ export const CharacterSelect: React.FC<CharacterSelectProps> = ({
   });
 
   const charDef = CHARACTERS[browsedChar] || CHARACTERS.vektor;
+  const secColor = (CHARACTER_SECONDARY_COLORS[browsedChar] || CHARACTER_SECONDARY_COLORS.vektor).hex;
   const effectCopy = ABILITY_EFFECTS_ONLY[browsedChar] || ABILITY_EFFECTS_ONLY.vektor;
   const isFinalSlot = safeIdx === targets.length - 1;
 
@@ -286,7 +300,7 @@ export const CharacterSelect: React.FC<CharacterSelectProps> = ({
               type="button"
               data-back-button="true"
               onClick={() => {
-                sound.playMenuCancel();
+                uiAudio.playCancel();
                 if (safeIdx > 0) {
                   setActiveIdx(safeIdx - 1);
                 } else {
@@ -308,7 +322,7 @@ export const CharacterSelect: React.FC<CharacterSelectProps> = ({
             <button
               type="button"
               onClick={() => {
-                sound.playMenuCancel();
+                uiAudio.playCancel();
                 onBack();
               }}
               aria-label={isPt ? 'Jogadores' : 'Players'}
@@ -333,7 +347,7 @@ export const CharacterSelect: React.FC<CharacterSelectProps> = ({
                   disabled={!canRevisit}
                   onClick={() => {
                     if (!canRevisit) return;
-                    sound.playMenuMove();
+                    uiAudio.playMove();
                     setActiveIdx(idx);
                   }}
                   className={`h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl border-2 flex items-center gap-1 text-left transition-all shrink-0 ${
@@ -445,7 +459,13 @@ export const CharacterSelect: React.FC<CharacterSelectProps> = ({
           <aside className="shrink-0 [@media(orientation:landscape)]:col-span-6 lg:col-span-5 flex flex-col justify-center items-end min-h-0">
             <div className="w-full sm:max-w-[445px] max-h-[52dvh] [@media(orientation:landscape)]:max-h-full overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden flex flex-col gap-1.5 sm:gap-2.5 [@media(max-height:460px)]:gap-1.5 pointer-events-auto">
               {/* THE WINDOW: Strictly Character Name + Ability Name & Combat Effect ONLY */}
-              <div className="mb-panel bg-white/95 dark:bg-[#0b1529]/95 p-3 sm:p-5 [@media(max-height:460px)]:p-2.5 space-y-1.5 sm:space-y-3 [@media(max-height:460px)]:space-y-1 shadow-[0_12px_28px_rgba(10,29,59,0.28)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.65)]">
+              <div
+                className="mb-lobby-panel rounded-2xl p-3 sm:p-5 [@media(max-height:460px)]:p-2.5 space-y-1.5 sm:space-y-3 [@media(max-height:460px)]:space-y-1 shadow-[0_14px_32px_rgba(4,10,24,0.45)] relative overflow-hidden"
+                style={{
+                  borderTopWidth: '4px',
+                  borderTopColor: pickRandom ? '#9333EA' : secColor,
+                }}
+              >
                 <div className="pb-1.5 sm:pb-2.5 [@media(max-height:460px)]:pb-1 border-b border-[#CBD5E1] dark:border-slate-700/80 flex items-center justify-between gap-2">
                   <h2 className="font-arcade text-lg sm:text-2xl lg:text-3xl [@media(max-height:460px)]:text-base text-[#0A1D3B] dark:text-white tracking-wide leading-none truncate">
                     {pickRandom
@@ -504,7 +524,7 @@ export const CharacterSelect: React.FC<CharacterSelectProps> = ({
                       key={cid}
                       type="button"
                       onClick={() => {
-                        sound.playMenuMove();
+                        uiAudio.playMove();
                         setPickRandom(false);
                         setBrowsedChar(cid);
                       }}
@@ -515,8 +535,8 @@ export const CharacterSelect: React.FC<CharacterSelectProps> = ({
                       }`}
                     >
                       <span
-                        className="w-1.5 h-1.5 rounded-full border border-[#0A1D3B] shrink-0"
-                        style={{ backgroundColor: c.suitColor }}
+                        className="w-2 h-2 rounded-full border border-[#0A1D3B] shrink-0"
+                        style={{ backgroundColor: (CHARACTER_SECONDARY_COLORS[cid] || CHARACTER_SECONDARY_COLORS.vektor).hex }}
                       />
                       <span className="truncate">{c.name}</span>
                     </button>
@@ -528,7 +548,7 @@ export const CharacterSelect: React.FC<CharacterSelectProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    sound.playMenuSelect();
+                    uiAudio.playSelect();
                     setPickRandom((prev) => !prev);
                   }}
                   className={`h-9 sm:h-11 [@media(max-height:460px)]:h-8 px-3 sm:px-4 rounded-xl font-ui font-black text-[11px] sm:text-xs uppercase flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
@@ -548,7 +568,11 @@ export const CharacterSelect: React.FC<CharacterSelectProps> = ({
                   <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3] shrink-0" />
                   <span className="truncate">
                     {isFinalSlot
-                      ? isPt
+                      ? storyMode
+                        ? isPt
+                          ? `CONFIRMAR P${currentTarget?.displayNum} E EMBARCAR`
+                          : `CONFIRM P${currentTarget?.displayNum} & BOARD`
+                        : isPt
                         ? `CONFIRMAR P${currentTarget?.displayNum} E AVANÇAR`
                         : `CONFIRM P${currentTarget?.displayNum} & NEXT`
                       : isPt

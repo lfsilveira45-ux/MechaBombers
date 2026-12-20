@@ -6,10 +6,11 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { GameSettings } from '../game/types';
-import { sound } from '../audio/soundEngine';
-import { ArrowLeft, ChevronLeft, ChevronRight, Flame, Shield, Swords, Wrench } from 'lucide-react';
+import { uiAudio } from '../audio/gameAudioBridge';
+import { ArrowLeft, ChevronLeft, ChevronRight, Flame, Rocket, Shield, Swords, Wrench } from 'lucide-react';
 import { ArcadeSpeedStripes } from './ArcadeSpeedStripes';
 
+import storyArt from '../assets/images/mode_story_screen_1797651037028.jpg';
 import battleArt from '../assets/images/mode_battle_screen.jpg';
 import deathmatchArt from '../assets/images/mode_deathmatch_screen.jpg';
 import defenseArt from '../assets/images/mode_defense_screen.jpg';
@@ -20,12 +21,13 @@ export type PlayableGameMode = 'battle' | 'deathmatch' | 'defense';
 interface ModeSelectScreenProps {
   settings: GameSettings;
   onSelectMode: (mode: PlayableGameMode) => void;
+  onSelectStory: () => void;
   onSelectTraining: () => void;
   onBack: () => void;
 }
 
 interface ModeCardDef {
-  id: 'battle' | 'deathmatch' | 'defense' | 'training';
+  id: 'story' | 'battle' | 'deathmatch' | 'defense' | 'training';
   titlePt: string;
   titleEn: string;
   descPt: string;
@@ -41,6 +43,22 @@ interface ModeCardDef {
 }
 
 const MODE_CARDS: ModeCardDef[] = [
+  {
+    id: 'story',
+    titlePt: 'MODO HISTÓRIA',
+    titleEn: 'STORY MODE',
+    descPt: 'Explore 10 planetas abertos com a nave Bomber-One, invada arenas, derrote tropas e destrua Torres.',
+    descEn: 'Explore 10 open sectors aboard Bomber-One, breach battle arenas, defeat troops & shatter Towers.',
+    ctaPt: 'INICIAR JORNADA',
+    ctaEn: 'START JOURNEY',
+    image: storyArt,
+    fadeBaseRgb: '11, 20, 48',
+    accentGradient: 'from-[#2563EB] via-[#1E1B4B] to-[#0B1430]',
+    borderClass:
+      'border-[#1D4ED8] dark:border-[#60A5FA]/80 hover:border-[#FACC15] dark:hover:border-[#FACC15]',
+    ctaClass: 'bg-[#FFD014] text-[#0A1D3B] border-[#0F2B5B]',
+    icon: <Rocket className="w-5 h-5 text-[#FACC15]" />,
+  },
   {
     id: 'battle',
     titlePt: 'BATALHA',
@@ -110,6 +128,7 @@ const MODE_CARDS: ModeCardDef[] = [
 export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
   settings,
   onSelectMode,
+  onSelectStory,
   onSelectTraining,
   onBack,
 }) => {
@@ -151,7 +170,7 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
   const slideBy = useCallback((dir: -1 | 1) => {
     const el = trackRef.current;
     if (!el) return;
-    sound.playMenuMove();
+    uiAudio.playMove();
     const step = Math.max(300, Math.round(el.clientWidth * 0.45));
     el.scrollBy({ left: dir * step, behavior: 'smooth' });
   }, []);
@@ -161,7 +180,7 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
     if (!el) return;
     const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
     const targetLeft = (idx / Math.max(1, MODE_CARDS.length - 1)) * maxScroll;
-    sound.playMenuMove();
+    uiAudio.playMove();
     el.scrollTo({ left: targetLeft, behavior: 'smooth' });
   }, []);
 
@@ -178,8 +197,10 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
   }, [slideBy]);
 
   const handleChoose = (cardId: ModeCardDef['id']) => {
-    sound.playMenuSelect();
-    if (cardId === 'training') {
+    uiAudio.playSelect();
+    if (cardId === 'story') {
+      onSelectStory();
+    } else if (cardId === 'training') {
       onSelectTraining();
     } else {
       onSelectMode(cardId);
@@ -229,7 +250,7 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
                 type="button"
                 data-autofocus={idx === 0 ? 'true' : undefined}
                 onClick={() => handleChoose(card.id)}
-                onMouseEnter={() => sound.playMenuMove()}
+                onMouseEnter={() => uiAudio.playMove()}
                 className={`group relative flex-none w-[74vw] max-w-[320px] sm:w-[270px] md:w-[320px] lg:w-[375px] h-full max-h-[480px] snap-center rounded-[18px] sm:rounded-[22px] overflow-hidden border-[3px] ${card.borderClass} bg-gradient-to-b ${card.accentGradient} shadow-[0_8px_20px_rgba(10,29,59,0.28)] dark:shadow-[0_12px_26px_rgba(0,0,0,0.6)] flex flex-col justify-end text-left cursor-pointer transition-all duration-200 hover:-translate-y-1`}
               >
                 {/* Upper Arena Image + Seamless Fade Gradient into Card Body */}
@@ -311,7 +332,7 @@ export const ModeSelectScreen: React.FC<ModeSelectScreenProps> = ({
           type="button"
           data-back-button="true"
           onClick={() => {
-            sound.playMenuCancel();
+            uiAudio.playCancel();
             onBack();
           }}
           className="h-9 sm:h-10 px-3.5 sm:px-4 rounded-xl mb-btn-ice flex items-center justify-center gap-1.5 cursor-pointer font-ui font-black text-xs uppercase whitespace-nowrap"

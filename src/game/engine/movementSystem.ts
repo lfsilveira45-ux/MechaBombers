@@ -1,11 +1,12 @@
 import { BASE_SPEED, SPEED_STEP, MAX_SPEED } from '../constants';
 import { PlayerStats, Direction, PowerUpType } from '../types';
-import { sound } from '../../audio/soundEngine';
+import { gameAudioEvents } from '../events/gameAudioEvents';
 import {
   GameState,
   PLAYER_RADIUS,
   BOMB_HALF_EXTENT,
   MOUNT_TYPES,
+  pickFairMountFromPool,
   getCols,
   getRows,
   isPlayerOverlappingBombAABB,
@@ -16,7 +17,8 @@ import {
   computeClassicHopperLandingSpot,
   getAngleFromDirection,
   getDirectionFromAngle,
-} from './abilitySystem';
+} from './engineHelpers';
+import { isStoryTileBlocked } from '../story/storyWorldGenerator';
 
 const SKULL_CURSES: ReadonlyArray<
   'super_buff' | 'slow_slug' | 'blinking_invisible' | 'block_abilities' | 'bomb_block' | 'diarrhea'
@@ -52,14 +54,19 @@ function isPositionBlocked(
   const pMinY = targetY - RADIUS;
   const pMaxY = targetY + RADIUS;
 
-  if (pMinX < 0.5 || pMaxX > cols - 1.5 || pMinY < 0.5 || pMaxY > rows - 1.5) {
+  const isOpenStoryWorld = Boolean(state.story && !state.story.isShipInterior);
+  const boundMin = isOpenStoryWorld ? -0.45 : 0.5;
+  const boundMaxX = isOpenStoryWorld ? cols - 0.55 : cols - 1.5;
+  const boundMaxY = isOpenStoryWorld ? rows - 0.55 : rows - 1.5;
+
+  if (pMinX < boundMin || pMaxX > boundMaxX || pMinY < boundMin || pMaxY > boundMaxY) {
     return true;
   }
 
-  const startCheckX = Math.max(0, Math.floor(targetX - 1));
-  const endCheckX = Math.min(cols - 1, Math.ceil(targetX + 1));
-  const startCheckY = Math.max(0, Math.floor(targetY - 1));
-  const endCheckY = Math.min(rows - 1, Math.ceil(targetY + 1));
+  const startCheckX = Math.max(0, Math.floor(pMinX + 0.5));
+  const endCheckX = Math.min(cols - 1, Math.ceil(pMaxX - 0.5));
+  const startCheckY = Math.max(0, Math.floor(pMinY + 0.5));
+  const endCheckY = Math.min(rows - 1, Math.ceil(pMaxY - 0.5));
 
   for (let gy = startCheckY; gy <= endCheckY; gy++) {
     for (let gx = startCheckX; gx <= endCheckX; gx++) {
@@ -68,7 +75,8 @@ function isPositionBlocked(
 
       if (
         cell.type === 'hard_block' ||
-        (cell.type === 'soft_block' && !(player.mount === 'blue_raptor' && player.isElevatedOnBlock))
+        (cell.type === 'soft_block' && !(player.mount === 'blue_raptor' && player.isElevatedOnBlock)) ||
+        (state.story && isStoryTileBlocked(state, gx, gy))
       ) {
         const bMinX = gx - 0.5;
         const bMaxX = gx + 0.5;
@@ -134,10 +142,16 @@ function isPositionBlocked(
             }
           }
 
-          if (nextCell && nextCell.type !== 'hard_block' && nextCell.type !== 'soft_block' && !blockedByBomb) {
+          if (
+            nextCell &&
+            nextCell.type !== 'hard_block' &&
+            nextCell.type !== 'soft_block' &&
+            !(state.story && isStoryTileBlocked(state, nextBX, nextBY)) &&
+            !blockedByBomb
+          ) {
             bomb.isMoving = true;
             bomb.moveDirection = kickDir;
-            sound.playBombKick();
+            gameAudioEvents.playBombKick();
           }
         }
       }
@@ -351,7 +365,12 @@ export function movePlayer(
     }
   }
 
-  if (currentCell && currentCell.type.startsWith('conveyor_')) {
+  if (
+    currentCell &&
+    currentCell.type !== 'empty' &&
+    currentCell.type !== 'soft_block' &&
+    currentCell.type !== 'hard_block'
+  ) {
     const conveyorSpeed = 1.4 * deltaTime;
     if (currentCell.type === 'conveyor_up') player.y -= conveyorSpeed;
     else if (currentCell.type === 'conveyor_down') player.y += conveyorSpeed;
@@ -367,64 +386,70 @@ export function collectItem(player: PlayerStats, item: PowerUpType) {
   switch (item) {
     case 'bomb_up':
       player.maxBombs = Math.min(10, player.maxBombs + 1);
-      sound.playItemPickup();
+      gameAudioEvents.playItemPickup();
       break;
     case 'fire_up':
       player.fireRadius = Math.min(15, player.fireRadius + 1);
-      sound.playItemPickup();
+      gameAudioEvents.playItemPickup();
       break;
     case 'speed_up':
       player.speed = Math.min(MAX_SPEED, player.speed + SPEED_STEP);
-      sound.playItemPickup();
+      gameAudioEvents.playItemPickup();
       break;
     case 'full_fire':
       player.fireRadius = 15;
-      sound.playItemPickup();
+      gameAudioEvents.playItemPickup();
       break;
     case 'bomb_kick':
       player.hasKick = true;
-      sound.playItemPickup();
+      gameAudioEvents.playItemPickup();
       break;
     case 'bomb_throw':
       player.hasThrow = true;
-      sound.playItemPickup();
+      gameAudioEvents.playItemPickup();
       break;
     case 'punch':
       player.hasPunch = true;
-      sound.playItemPickup();
+      gameAudioEvents.playItemPickup();
       break;
     case 'heart':
       player.hasHeart = true;
-      sound.playItemPickup();
+      gameAudioEvents.playItemPickup();
       break;
     case 'pierce_bomb':
       player.hasPierce = true;
-      sound.playItemPickup();
+      gameAudioEvents.playItemPickup();
       break;
     case 'rubber_bomb':
       player.hasRubber = true;
-      sound.playItemPickup();
+      gameAudioEvents.playItemPickup();
       break;
     case 'remote_bomb':
       player.hasRemote = true;
-      sound.playItemPickup();
+      gameAudioEvents.playItemPickup();
       break;
     case 'vest':
       player.isInvulnerable = true;
       player.invulnerableTimer = 10.0;
-      sound.playItemPickup();
+      gameAudioEvents.playItemPickup();
       break;
     case 'skull': {
       player.curseEffect = SKULL_CURSES[Math.floor(Math.random() * SKULL_CURSES.length)];
       player.curseTimer = 15.0;
-      sound.playPlayerDie();
+      gameAudioEvents.playPlayerDie();
       break;
     }
     case 'egg': {
-      const randomMount = MOUNT_TYPES[Math.floor(Math.random() * MOUNT_TYPES.length)];
+      if (player.mount !== null) break;
+      const randomMount = pickFairMountFromPool(MOUNT_TYPES);
       player.mount = randomMount;
+      player.isElevatedOnBlock = false;
       player.mountingTimer = 0.55;
-      sound.playMountPickup();
+      player.mountMaxCooldown =
+        randomMount === 'blue_raptor' || randomMount === 'pink_digger' ? 1.0 : 30.0;
+      const savedCd = player.mountCooldowns?.[randomMount] ?? 0;
+      player.mountCooldown = Math.min(player.mountMaxCooldown, Math.max(0, savedCd));
+      gameAudioEvents.playMountPickup();
       break;
     }
   }
@@ -631,7 +656,7 @@ export function checkCurseTransfers(state: GameState) {
           p1.diarrheaTimer = 0;
           p1.curseTransferCooldown = 1.0;
 
-          sound.playMountHit();
+          gameAudioEvents.playMountHit();
           break;
         }
       }
@@ -639,16 +664,31 @@ export function checkCurseTransfers(state: GameState) {
   }
 }
 
+export function dismountPlayer(player: PlayerStats): void {
+  const prevMount = player.mount;
+  if (prevMount) {
+    if (!player.mountCooldowns) player.mountCooldowns = {};
+    player.mountCooldowns[prevMount] = Math.max(0, player.mountCooldown || 0);
+  }
+  player.mount = null;
+  player.isElevatedOnBlock = false;
+  player.mountJumpTimer = 0;
+  player.mountAbilityAnimationTimer = 0;
+  player.mountAbilityAnimDuration = undefined;
+  player.pendingMountAttack = null;
+  player.umbraWarp = null;
+  player.mountingTimer = 0;
+}
+
 export function killPlayer(player: PlayerStats) {
   player.isAlive = false;
   player.deathTimer = 0.75;
-  player.mount = null;
-  player.pendingMountAttack = null;
+  dismountPlayer(player);
   player.heldBomb = null;
   player.isShieldedByAegis = false;
   player.specialActiveTimer = 0;
   player.vektorPrepTimer = 0;
   player.vektorDashTimer = 0;
   player.specialAimAngle = undefined;
-  sound.playPlayerDie();
+  gameAudioEvents.playPlayerDie();
 }

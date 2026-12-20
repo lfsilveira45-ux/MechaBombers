@@ -75,20 +75,28 @@ function getLavaShapePreset(idx: number) {
 let lavaPresetCounter = 0;
 const lavaBlisterGeom = markShared(new THREE.SphereGeometry(0.085, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55));
 
-/**
- * Photorealistic Textured Volcanic Lava Pool Hazard (7s duration, shared by Bastion & ground volcanoes)
- */
-export function createLavaHazardMesh(): THREE.Group {
-  const group = new THREE.Group();
-  group.name = 'lava_hazard';
+const LAVA_LIFECYCLE_STEPS = 64;
+interface LavaStepMaterials {
+  bedMat: THREE.MeshStandardMaterial;
+  coreMat: THREE.MeshBasicMaterial | null;
+  heatMat: THREE.MeshBasicMaterial | null;
+}
+const lavaStepMatCache: Array<LavaStepMaterials | undefined> = new Array(LAVA_LIFECYCLE_STEPS);
 
-  const lavaTexture = getLavaFlowTexture();
-  const lavaEmissive = getLavaFlowEmissiveTexture();
-  const lavaNormal = getLavaFlowNormalTexture();
-  const lavaMat = createStylizedMaterial('matte', {
-    map: lavaTexture,
-    emissiveMap: lavaEmissive,
-    normalMap: lavaNormal,
+export function getSharedLavaStepMaterials(progress: number): LavaStepMaterials {
+  const clamped = Math.max(0, Math.min(0.9999, progress));
+  const step = Math.min(LAVA_LIFECYCLE_STEPS - 1, Math.max(0, (clamped * LAVA_LIFECYCLE_STEPS) | 0));
+  const cached = lavaStepMatCache[step];
+  if (cached) return cached;
+
+  const p = step / (LAVA_LIFECYCLE_STEPS - 1);
+  const globalOpacity = p >= 0.8 ? Math.max(0, 1.0 - (p - 0.8) / 0.2) : 1.0;
+  const isFading = globalOpacity < 0.995;
+
+  const bedMat = createStylizedMaterial('matte', {
+    map: getLavaFlowTexture(),
+    emissiveMap: getLavaFlowEmissiveTexture(),
+    normalMap: getLavaFlowNormalTexture(),
     normalScale: new THREE.Vector2(0.85, 0.85),
     color: 0xffffff,
     emissive: 0xff6218,
@@ -98,46 +106,91 @@ export function createLavaHazardMesh(): THREE.Group {
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
+    transparent: isFading,
+    opacity: globalOpacity,
   });
 
+  if (p < 0.45) {
+    bedMat.color.setHex(0xffffff);
+    bedMat.emissive.setHex(0xff6218);
+    bedMat.emissiveIntensity = 1.95 * (1.0 - p * 0.45);
+  } else if (p < 0.8) {
+    const coolT = (p - 0.45) / 0.35;
+    bedMat.color.setRGB(
+      1.0 - coolT * (1.0 - 0.38),
+      1.0 - coolT * (1.0 - 0.24),
+      1.0 - coolT * (1.0 - 0.18)
+    );
+    bedMat.emissive.setRGB(
+      1.0 - coolT * 0.85,
+      0.35 * (1.0 - coolT),
+      0.08 * (1.0 - coolT)
+    );
+    bedMat.emissiveIntensity = Math.max(0.05, 1.45 * (1.0 - coolT));
+  } else {
+    bedMat.color.setHex(0x2e1c14);
+    bedMat.emissive.setHex(0x000000);
+    bedMat.emissiveIntensity = 0;
+  }
+  markShared(bedMat);
+
+  let coreMat: THREE.MeshBasicMaterial | null = null;
+  let heatMat: THREE.MeshBasicMaterial | null = null;
+  if (p < 0.45) {
+    const heatAlpha = (1.0 - p / 0.45) * globalOpacity;
+    coreMat = markShared(
+      new THREE.MeshBasicMaterial({
+        color: 0xff8a24,
+        transparent: true,
+        opacity: 0.34 * heatAlpha,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    heatMat = markShared(
+      new THREE.MeshBasicMaterial({
+        color: 0xff4200,
+        transparent: true,
+        opacity: 0.45 * heatAlpha,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+  }
+
+  const entry: LavaStepMaterials = { bedMat, coreMat, heatMat };
+  lavaStepMatCache[step] = entry;
+  return entry;
+}
+
+/**
+ * Photorealistic Textured Volcanic Lava Pool Hazard (7s duration, shared by Bastion & ground volcanoes)
+ */
+export function createLavaHazardMesh(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'lava_hazard';
+
+  const initialMats = getSharedLavaStepMaterials(0);
   const preset = getLavaShapePreset(lavaPresetCounter++);
 
   // 1. Textured Molten Magma + Basalt Crust Pool Patch
-  const pool = new THREE.Mesh(preset.poolGeom, lavaMat);
+  const pool = new THREE.Mesh(preset.poolGeom, initialMats.bedMat);
   pool.rotation.x = -Math.PI / 2;
   pool.position.y = 0.014;
   pool.name = 'lavaFluidBed';
   group.add(pool);
 
   // 2. Subtle Shimmering Magma Hot-Spot Glow (Preserves full crust/vein texture readability)
-  const coreDisc = new THREE.Mesh(
-    preset.coreGeom,
-    new THREE.MeshBasicMaterial({
-      color: 0xff8a24,
-      transparent: true,
-      opacity: 0.34,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    })
-  );
+  const coreDisc = new THREE.Mesh(preset.coreGeom, initialMats.coreMat!);
   coreDisc.rotation.x = -Math.PI / 2;
   coreDisc.position.y = 0.018;
   coreDisc.name = 'lavaCore';
   group.add(coreDisc);
 
   // 3. Soft Outer Heat Radiation Ground Halo
-  const heatRing = new THREE.Mesh(
-    preset.heatGeom,
-    new THREE.MeshBasicMaterial({
-      color: 0xff4200,
-      transparent: true,
-      opacity: 0.45,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    })
-  );
+  const heatRing = new THREE.Mesh(preset.heatGeom, initialMats.heatMat!);
   heatRing.rotation.x = -Math.PI / 2;
   heatRing.position.y = 0.006;
   heatRing.name = 'lavaHeatRing';
@@ -152,7 +205,7 @@ export function createLavaHazardMesh(): THREE.Group {
     { x: -0.03, z: 0.19, s: 0.72 },
   ];
   blisterOffsets.forEach((bo) => {
-    const b = new THREE.Mesh(lavaBlisterGeom, lavaMat);
+    const b = new THREE.Mesh(lavaBlisterGeom, initialMats.bedMat);
     b.position.set(bo.x, 0.012, bo.z);
     b.scale.set(bo.s, bo.s, bo.s);
     blisterGroup.add(b);
@@ -729,6 +782,25 @@ function buildNovaMissileTemplate(): THREE.Group {
   return group;
 }
 
+const novaReticleOuterOnMat = markShared(new THREE.MeshBasicMaterial({
+  color: 0xff1e1e,
+  transparent: true,
+  opacity: 0.96,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+}));
+const novaReticleOuterOffMat = markShared(new THREE.MeshBasicMaterial({
+  color: 0x991b1b,
+  transparent: true,
+  opacity: 0.16,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+}));
+
+export function getSharedMeteorOuterReticleMats() {
+  return { on: novaReticleOuterOnMat, off: novaReticleOuterOffMat };
+}
+
 /**
  * 3D Nova Solar Mecha Missile (white hull, crimson warhead & delta fins, solar gold trim & glowing core)
  */
@@ -739,13 +811,6 @@ export function createMeteorMesh(): THREE.Group {
   const clone = novaMissileTemplate.clone();
   const reticle = clone.getObjectByName('meteorTargetReticle');
   if (reticle) {
-    const outerMat = new THREE.MeshBasicMaterial({
-      color: 0xff1a1a,
-      transparent: true,
-      opacity: 0.92,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
     const innerMat = new THREE.MeshBasicMaterial({
       color: 0xff3b30,
       transparent: true,
@@ -758,12 +823,12 @@ export function createMeteorMesh(): THREE.Group {
     const dangerDisc = reticle.getObjectByName('reticleDangerDisc') as THREE.Mesh | undefined;
     const crossH = reticle.getObjectByName('reticleCrossH') as THREE.Mesh | undefined;
     const crossV = reticle.getObjectByName('reticleCrossV') as THREE.Mesh | undefined;
-    if (outerRing) outerRing.material = outerMat;
-    if (innerRing) innerRing.material = outerMat;
-    if (crossH) crossH.material = outerMat;
-    if (crossV) crossV.material = outerMat;
+    if (outerRing) outerRing.material = novaReticleOuterOnMat;
+    if (innerRing) innerRing.material = novaReticleOuterOnMat;
+    if (crossH) crossH.material = novaReticleOuterOnMat;
+    if (crossV) crossV.material = novaReticleOuterOnMat;
     if (dangerDisc) dangerDisc.material = innerMat;
-    reticle.userData.outerMat = outerMat;
+    reticle.userData.outerMeshes = [outerRing, innerRing, crossH, crossV].filter(Boolean);
     reticle.userData.innerMat = innerMat;
   }
   return clone;

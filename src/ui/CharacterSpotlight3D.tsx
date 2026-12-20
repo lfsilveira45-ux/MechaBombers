@@ -1,8 +1,8 @@
 /**
  * MechaBombers - Exclusive Full-Screen 3D Showcase Stage
- * Renders a full-bleed mecha hangar stage with the inspected subject (character,
- * mount, or power-up item) framed cleanly on the LEFT side of the viewport so
- * the right-side info window never overlaps it.
+ * Renders a full-bleed spaceship orbital hangar bay with the inspected subject
+ * grounded squarely on the launch deck floor (Y = 0), framed cleanly on the LEFT
+ * side of the viewport, and LoL-inspired secondary-color particle bursts on swap.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -39,7 +39,11 @@ import {
 } from '../graphics/characters/novaModel';
 import { disposeObjectSafely } from '../graphics/outlineUtils';
 import { getCharacterNeonColor } from '../graphics/textureGenerator';
-import { createStylizedMaterial, updateStylizedLightingContext } from '../graphics/stylizedLighting';
+import { updateStylizedLightingContext } from '../graphics/stylizedLighting';
+import {
+  buildSpaceshipHangarStage,
+  type SpaceshipHangarStageHandle,
+} from '../graphics/spaceshipHangarStage';
 import {
   getUiViewerDpr,
   isRendererContextLost,
@@ -68,6 +72,25 @@ interface CharacterSpotlight3DProps {
   screenGroup?: GameScreen | GameScreen[] | null;
 }
 
+/**
+ * Distinct secondary signature colors for each Mecha (inspired by LoL champion select VFX).
+ */
+export const CHARACTER_SECONDARY_COLORS: Record<
+  CharacterId,
+  { primary: number; glow: number; hex: string }
+> = {
+  vektor: { primary: 0x2563eb, glow: 0x60a5fa, hex: '#2563eb' },
+  bastion: { primary: 0xff5500, glow: 0xff922b, hex: '#ff5500' },
+  sprout: { primary: 0x16a34a, glow: 0x4ade80, hex: '#16a34a' },
+  prism: { primary: 0xeab308, glow: 0xfde047, hex: '#eab308' },
+  fuse: { primary: 0xf59e0b, glow: 0xfcd34d, hex: '#f59e0b' },
+  aegis: { primary: 0x14b8a6, glow: 0x5eead4, hex: '#14b8a6' },
+  hopper: { primary: 0xec4899, glow: 0xf472b6, hex: '#ec4899' },
+  echo: { primary: 0x1d4ed8, glow: 0x38bdf8, hex: '#1d4ed8' },
+  clamp: { primary: 0xd97706, glow: 0xfbbf24, hex: '#d97706' },
+  nova: { primary: 0xdc2626, glow: 0xf87171, hex: '#dc2626' },
+};
+
 const ITEM_ACCENT_COLORS: Record<PowerUpType, number> = {
   speed_up: 0x38bdf8,
   fire_up: 0xf97316,
@@ -95,112 +118,15 @@ const MOUNT_ACCENT_COLORS: Record<MountType, number> = {
   shadow_panther: 0xc084fc,
 };
 
-const _moteDummy = new THREE.Object3D();
 const _measureBox = new THREE.Box3();
+const _leftLegBox = new THREE.Box3();
+const _rightLegBox = new THREE.Box3();
 const _measureSize = new THREE.Vector3();
 const _measureCenter = new THREE.Vector3();
+const _shardDummy = new THREE.Object3D();
 
-function createHangarBackdropTexture(isDark: boolean): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 4;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    if (isDark) {
-      grad.addColorStop(0.0, '#040a17');
-      grad.addColorStop(0.45, '#0b1833');
-      grad.addColorStop(0.78, '#13274f');
-      grad.addColorStop(1.0, '#1c325e');
-    } else {
-      grad.addColorStop(0.0, '#38bdf8');
-      grad.addColorStop(0.42, '#bae6fd');
-      grad.addColorStop(0.78, '#e0f2fe');
-      grad.addColorStop(1.0, '#fef3c7');
-    }
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 4, 256);
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createHangarFloorTexture(isDark: boolean, maxAniso: number): THREE.CanvasTexture {
-  const size = 1024;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const cx = size / 2;
-    const cy = size / 2;
-
-    const bgGrad = ctx.createRadialGradient(cx, cy, 40, cx, cy, size * 0.52);
-    if (isDark) {
-      bgGrad.addColorStop(0, '#1b2c4c');
-      bgGrad.addColorStop(0.45, '#111d35');
-      bgGrad.addColorStop(1, '#091122');
-    } else {
-      bgGrad.addColorStop(0, '#f8fafc');
-      bgGrad.addColorStop(0.45, '#dbeafe');
-      bgGrad.addColorStop(1, '#93c5fd');
-    }
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, size, size);
-
-    ctx.strokeStyle = isDark ? 'rgba(56, 189, 248, 0.12)' : 'rgba(15, 43, 91, 0.10)';
-    ctx.lineWidth = 2;
-    const step = 64;
-    for (let x = 0; x <= size; x += step) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, size);
-      ctx.stroke();
-    }
-    for (let y = 0; y <= size; y += step) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(size, y);
-      ctx.stroke();
-    }
-
-    const ringRadii = [145, 220, 320, 440];
-    ringRadii.forEach((r, idx) => {
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.strokeStyle =
-        idx === 1
-          ? isDark
-            ? 'rgba(250, 204, 21, 0.35)'
-            : 'rgba(234, 179, 8, 0.45)'
-          : isDark
-          ? 'rgba(125, 211, 252, 0.22)'
-          : 'rgba(29, 78, 216, 0.2)';
-      ctx.lineWidth = idx === 1 ? 5 : 2.5;
-      if (idx === 2) ctx.setLineDash([18, 14]);
-      else ctx.setLineDash([]);
-      ctx.stroke();
-    });
-    ctx.setLineDash([]);
-
-    ctx.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.25)' : 'rgba(15, 43, 91, 0.22)';
-    ctx.lineWidth = 3;
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2;
-      const rIn = i % 2 === 0 ? 238 : 252;
-      const rOut = 278;
-      ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * rIn, cy + Math.sin(a) * rIn);
-      ctx.lineTo(cx + Math.cos(a) * rOut, cy + Math.sin(a) * rOut);
-      ctx.stroke();
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(8, maxAniso);
-  return tex;
-}
+const SWAP_SHARD_COUNT = 54;
+const SWAP_BURST_DURATION_SEC = 0.86;
 
 function createRadialContactShadowTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -208,16 +134,39 @@ function createRadialContactShadowTexture(): THREE.CanvasTexture {
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
-    grad.addColorStop(0.0, 'rgba(10, 18, 36, 0.58)');
-    grad.addColorStop(0.55, 'rgba(10, 18, 36, 0.22)');
-    grad.addColorStop(1.0, 'rgba(10, 18, 36, 0.0)');
+    const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
+    grad.addColorStop(0.0, 'rgba(6, 12, 28, 0.72)');
+    grad.addColorStop(0.55, 'rgba(8, 16, 36, 0.30)');
+    grad.addColorStop(1.0, 'rgba(8, 16, 36, 0.0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 128, 128);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+/**
+ * Measures the exact lowest Y coordinate of a character's boot soles after scale/transform,
+ * ignoring wide floating shields or dorsal rings so feet rest squarely at Y = 0.
+ */
+function measureCharacterBootMinY(mesh: THREE.Object3D, parts: CharacterAnimParts): number {
+  mesh.updateMatrixWorld(true);
+  let minY = Infinity;
+
+  if (parts.leftLeg) {
+    _leftLegBox.setFromObject(parts.leftLeg);
+    if (!_leftLegBox.isEmpty()) minY = Math.min(minY, _leftLegBox.min.y);
+  }
+  if (parts.rightLeg) {
+    _rightLegBox.setFromObject(parts.rightLeg);
+    if (!_rightLegBox.isEmpty()) minY = Math.min(minY, _rightLegBox.min.y);
+  }
+  if (!Number.isFinite(minY)) {
+    _measureBox.setFromObject(mesh);
+    if (!_measureBox.isEmpty()) minY = _measureBox.min.y;
+  }
+  return Number.isFinite(minY) ? minY : 0;
 }
 
 export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
@@ -242,13 +191,6 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
 
   const autoSpin = controlledSpin !== undefined ? controlledSpin : internalSpin;
   const isWalking = controlledWalking !== undefined ? controlledWalking : internalWalking;
-
-  useEffect(() => {
-    if (poseBurstCount > 0) {
-      setActionBurstUntil(performance.now() + 1800);
-      renderLoopRef.current?.requestRender();
-    }
-  }, [poseBurstCount]);
 
   const autoSpinRef = useRef(autoSpin);
   autoSpinRef.current = autoSpin;
@@ -278,24 +220,19 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
 
   const sceneRefs = useRef<{
     scene: THREE.Scene;
-    bgTex: THREE.Texture;
-    floorTex: THREE.Texture;
-    floorMat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial;
-    maxAniso: number;
+    stage: SpaceshipHangarStageHandle;
     turntable: THREE.Group;
     subjectContainer: THREE.Group;
-    pedestalRingMat: THREE.MeshBasicMaterial;
-    archAccentMat: THREE.MeshBasicMaterial;
     rimLight: THREE.DirectionalLight;
     accentPointLight: THREE.PointLight;
-    underGlowMat: THREE.MeshBasicMaterial;
-    moteMat: THREE.MeshBasicMaterial;
     targetYaw: number;
     currentYaw: number;
     isDragging: boolean;
     heroTarget: THREE.Vector3;
+    triggerSwapBurst: (primaryHex: number, glowHex: number) => void;
     activeCharacter: (CharacterAnimParts & {
       mesh: THREE.Group;
+      baseY: number;
       aegisShield: THREE.Object3D | null;
       echoSonarWaveGroup: THREE.Object3D | null;
       echoSonarGroundRing: THREE.Object3D | null;
@@ -312,6 +249,17 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
   } | null>(null);
 
   useEffect(() => {
+    if (poseBurstCount > 0) {
+      setActionBurstUntil(performance.now() + 1800);
+      if (subjectTypeRef.current === 'character') {
+        const pal = CHARACTER_SECONDARY_COLORS[charIdRef.current] || CHARACTER_SECONDARY_COLORS.vektor;
+        sceneRefs.current?.triggerSwapBurst(pal.primary, pal.glow);
+      }
+      renderLoopRef.current?.requestRender();
+    }
+  }, [poseBurstCount]);
+
+  useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
@@ -319,9 +267,8 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
     const height = Math.max(container.clientHeight || 480, 240);
 
     const scene = new THREE.Scene();
-    const bgTex = createHangarBackdropTexture(isDarkRef.current);
-    scene.background = bgTex;
-    scene.fog = new THREE.FogExp2(isDarkRef.current ? 0x0b1833 : 0xdbeafe, 0.022);
+    scene.background = new THREE.Color(isDarkRef.current ? 0x040a17 : 0x0f2547);
+    scene.fog = new THREE.FogExp2(isDarkRef.current ? 0x071226 : 0x162d52, 0.022);
 
     const camera = new THREE.PerspectiveCamera(35, width / Math.max(1, height), 0.1, 60);
     const prefs = readViewerGraphicsPrefs();
@@ -336,25 +283,32 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
     renderer.setPixelRatio(getUiViewerDpr(prefs, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
+    renderer.toneMappingExposure = 1.15;
     renderer.shadowMap.enabled = false;
     container.appendChild(renderer.domElement);
 
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envRT = pmremGenerator.fromScene(roomEnv, 0.04);
-    scene.environment = envRT.texture;
-    roomEnv.dispose();
-    pmremGenerator.dispose();
+    let envRT: THREE.WebGLRenderTarget | null = null;
+    if (!prefs.isSoftwareGl && prefs.preset !== 'performance' && !prefs.isLowEndDevice) {
+      try {
+        const pmremGenerator = new THREE.PMREMGenerator(renderer);
+        const roomEnv = new RoomEnvironment();
+        envRT = pmremGenerator.fromScene(roomEnv, 0.04);
+        scene.environment = envRT.texture;
+        roomEnv.dispose();
+        pmremGenerator.dispose();
+      } catch {
+        envRT = null;
+      }
+    }
 
-    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.78);
+    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.85);
     scene.add(hemiLight);
 
     const keyLight = new THREE.DirectionalLight(0xfffbeb, 2.25);
     keyLight.position.set(3.4, 5.8, 5.2);
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.86);
+    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.92);
     fillLight.position.set(-4.2, 2.6, 3.4);
     scene.add(fillLight);
 
@@ -362,158 +316,173 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
     rimLight.position.set(-0.6, 3.6, -4.6);
     scene.add(rimLight);
 
-    const accentPointLight = new THREE.PointLight(0x38bdf8, 1.45, 4.8, 1.8);
-    accentPointLight.position.set(0.55, 0.92, 1.35);
+    const accentPointLight = new THREE.PointLight(0x38bdf8, 1.45, 5.2, 1.7);
+    accentPointLight.position.set(0.45, 0.92, 1.35);
     scene.add(accentPointLight);
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    const floorTex = createHangarFloorTexture(isDarkRef.current, maxAniso);
-    const floorMat = new THREE.MeshStandardMaterial({
-      map: floorTex,
-      roughness: 0.72,
-      metalness: 0.14,
-    });
-    const floorMesh = new THREE.Mesh(new THREE.CircleGeometry(16, 64), floorMat);
-    floorMesh.rotation.x = -Math.PI / 2;
-    floorMesh.position.y = -0.16;
-    scene.add(floorMesh);
-
-    const archGroup = new THREE.Group();
-    scene.add(archGroup);
-    const frameMat = createStylizedMaterial('metal', {
-      color: isDarkRef.current ? 0x1e293b : 0x334155,
-    });
-    const archAccentMat = new THREE.MeshBasicMaterial({ color: 0x00d2ff });
-
-    const ribDepths = [-2.2, -3.8, -5.6, -7.6];
-    ribDepths.forEach((zPos, i) => {
-      const span = 2.65 + i * 0.85;
-      const heightArch = 2.65 + i * 0.42;
-      const rib = new THREE.Group();
-      rib.position.set(0.45, -0.16, zPos);
-
-      const colGeo = new THREE.BoxGeometry(0.24, heightArch, 0.34);
-      const leftCol = new THREE.Mesh(colGeo, frameMat);
-      leftCol.position.set(-span, heightArch / 2, 0);
-      leftCol.rotation.z = -0.12;
-      rib.add(leftCol);
-
-      const rightCol = new THREE.Mesh(colGeo, frameMat);
-      rightCol.position.set(span, heightArch / 2, 0);
-      rightCol.rotation.z = 0.12;
-      rib.add(rightCol);
-
-      const topBeam = new THREE.Mesh(
-        new THREE.BoxGeometry(span * 1.94, 0.22, 0.32),
-        frameMat
-      );
-      topBeam.position.set(0, heightArch, 0);
-      rib.add(topBeam);
-
-      const stripGeo = new THREE.BoxGeometry(0.065, heightArch * 0.78, 0.07);
-      const leftStrip = new THREE.Mesh(stripGeo, archAccentMat);
-      leftStrip.position.set(-span + 0.14, heightArch * 0.46, 0.16);
-      leftStrip.rotation.z = -0.12;
-      rib.add(leftStrip);
-
-      const rightStrip = new THREE.Mesh(stripGeo, archAccentMat);
-      rightStrip.position.set(span - 0.14, heightArch * 0.46, 0.16);
-      rightStrip.rotation.z = 0.12;
-      rib.add(rightStrip);
-
-      const topStrip = new THREE.Mesh(
-        new THREE.BoxGeometry(span * 1.2, 0.055, 0.07),
-        archAccentMat
-      );
-      topStrip.position.set(0, heightArch - 0.1, 0.16);
-      rib.add(topStrip);
-
-      archGroup.add(rib);
-    });
-
-    const moteCount = 26;
-    const moteGeo = new THREE.OctahedronGeometry(0.04, 0);
-    const moteMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.65,
-    });
-    const moteInstanced = new THREE.InstancedMesh(moteGeo, moteMat, moteCount);
-    scene.add(moteInstanced);
-    const moteSeeds = Array.from({ length: moteCount }, (_, i) => ({
-      x: ((i * 1.93) % 7.4) - 3.7,
-      baseY: 0.2 + ((i * 0.67) % 2.8),
-      z: -0.6 - ((i * 0.91) % 5.6),
-      speed: 0.35 + (i % 5) * 0.11,
-      phase: i * 1.37,
-    }));
+    const stage = buildSpaceshipHangarStage(scene, maxAniso, isDarkRef.current);
 
     const turntable = new THREE.Group();
     scene.add(turntable);
 
-    const pedBaseMat = createStylizedMaterial('painted_armor', { color: 0xf8fafc });
-    const pedBase = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.92, 0.16, 8), pedBaseMat);
-    pedBase.position.y = -0.08;
-    turntable.add(pedBase);
-
-    const pedTopMat = createStylizedMaterial('metal', { color: 0x1e293b });
-    const pedTop = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.72, 0.02, 8), pedTopMat);
-    pedTop.position.y = -0.002;
-    turntable.add(pedTop);
-
-    const pedestalRingMat = new THREE.MeshBasicMaterial({ color: 0x00d2ff });
-    const pedestalRing = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.026, 12, 48), pedestalRingMat);
-    pedestalRing.rotation.x = Math.PI / 2;
-    pedestalRing.position.y = 0.008;
-    turntable.add(pedestalRing);
-
-    const underGlowMat = new THREE.MeshBasicMaterial({
-      color: 0x00d2ff,
-      transparent: true,
-      opacity: 0.3,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const underGlow = new THREE.Mesh(new THREE.RingGeometry(0.8, 1.18, 48), underGlowMat);
-    underGlow.rotation.x = -Math.PI / 2;
-    underGlow.position.y = -0.152;
-    scene.add(underGlow);
-
+    // Flush contact shadow directly on the hangar floor (y = 0.003)
     const shadowTex = createRadialContactShadowTexture();
     const shadowMat = new THREE.MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.94,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
     });
-    const contactShadow = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 1.18), shadowMat);
+    const contactShadow = new THREE.Mesh(new THREE.PlaneGeometry(1.22, 1.22), shadowMat);
     contactShadow.rotation.x = -Math.PI / 2;
-    contactShadow.position.y = 0.012;
+    contactShadow.position.y = 0.003;
     turntable.add(contactShadow);
 
     const subjectContainer = new THREE.Group();
     turntable.add(subjectContainer);
 
+    // ----------------------------------------------------------------------
+    // LoL-Inspired Champion Swap Particle Burst Pool (Zero Per-Frame Allocs)
+    // ----------------------------------------------------------------------
+    const burstGroup = new THREE.Group();
+    scene.add(burstGroup);
+
+    const shardGeo = new THREE.OctahedronGeometry(0.055, 0);
+    shardGeo.scale(0.65, 2.15, 0.65);
+    const shardMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const shardInst = new THREE.InstancedMesh(shardGeo, shardMat, SWAP_SHARD_COUNT);
+    shardInst.visible = false;
+    shardInst.frustumCulled = false;
+    burstGroup.add(shardInst);
+
+    const ringInnerGeo = new THREE.RingGeometry(0.32, 0.45, 40);
+    const ringInnerMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ringInner = new THREE.Mesh(ringInnerGeo, ringInnerMat);
+    ringInner.rotation.x = -Math.PI / 2;
+    ringInner.position.y = 0.012;
+    ringInner.visible = false;
+    burstGroup.add(ringInner);
+
+    const ringRuneGeo = new THREE.RingGeometry(0.50, 0.58, 6);
+    const ringRuneMat = new THREE.MeshBasicMaterial({
+      color: 0x60a5fa,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ringRune = new THREE.Mesh(ringRuneGeo, ringRuneMat);
+    ringRune.rotation.x = -Math.PI / 2;
+    ringRune.position.y = 0.015;
+    ringRune.visible = false;
+    burstGroup.add(ringRune);
+
+    const beamGeo = new THREE.CylinderGeometry(0.42, 0.58, 2.4, 24, 1, true);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const burstBeam = new THREE.Mesh(beamGeo, beamMat);
+    burstBeam.position.y = 1.2;
+    burstBeam.visible = false;
+    burstGroup.add(burstBeam);
+
+    const sPx = new Float32Array(SWAP_SHARD_COUNT);
+    const sPy = new Float32Array(SWAP_SHARD_COUNT);
+    const sPz = new Float32Array(SWAP_SHARD_COUNT);
+    const sVx = new Float32Array(SWAP_SHARD_COUNT);
+    const sVy = new Float32Array(SWAP_SHARD_COUNT);
+    const sVz = new Float32Array(SWAP_SHARD_COUNT);
+    const sSwirl = new Float32Array(SWAP_SHARD_COUNT);
+    const sScale0 = new Float32Array(SWAP_SHARD_COUNT);
+    const sPhase = new Float32Array(SWAP_SHARD_COUNT);
+    const _colPrimary = new THREE.Color(0x38bdf8);
+    const _colGlow = new THREE.Color(0x93c5fd);
+    const _colWhite = new THREE.Color(0xffffff);
+    const _tmpCol = new THREE.Color();
+
+    let burstElapsed = SWAP_BURST_DURATION_SEC + 1;
+    let burstActive = false;
+
+    const triggerSwapBurst = (primaryHex: number, glowHex: number) => {
+      _colPrimary.setHex(primaryHex);
+      _colGlow.setHex(glowHex);
+
+      ringInnerMat.color.copy(_colPrimary);
+      ringRuneMat.color.copy(_colGlow);
+      beamMat.color.copy(_colGlow);
+
+      for (let i = 0; i < SWAP_SHARD_COUNT; i++) {
+        const angle = (i / SWAP_SHARD_COUNT) * Math.PI * 2 + (i % 3) * 0.19;
+        const radius = 0.16 + (i % 5) * 0.095;
+        const isRisingColumn = i % 3 !== 0;
+
+        sPx[i] = Math.cos(angle) * radius;
+        sPz[i] = Math.sin(angle) * radius;
+        sPy[i] = isRisingColumn ? 0.05 + (i % 6) * 0.11 : 0.08 + (i % 4) * 0.18;
+
+        const outSpeed = isRisingColumn ? 0.72 + (i % 4) * 0.24 : 1.55 + (i % 5) * 0.28;
+        sVx[i] = Math.cos(angle) * outSpeed;
+        sVz[i] = Math.sin(angle) * outSpeed;
+        sVy[i] = isRisingColumn ? 1.85 + (i % 7) * 0.28 : 0.55 + (i % 3) * 0.25;
+        sSwirl[i] = (i % 2 === 0 ? 1 : -1) * (2.6 + (i % 4) * 0.65);
+        sScale0[i] = 0.72 + (i % 5) * 0.24;
+        sPhase[i] = i * 0.61;
+
+        if (i % 6 === 0) {
+          _tmpCol.copy(_colGlow).lerp(_colWhite, 0.35);
+        } else if (i % 2 === 0) {
+          _tmpCol.copy(_colPrimary);
+        } else {
+          _tmpCol.copy(_colGlow);
+        }
+        shardInst.setColorAt(i, _tmpCol);
+      }
+      if (shardInst.instanceColor) shardInst.instanceColor.needsUpdate = true;
+
+      burstElapsed = 0;
+      burstActive = true;
+      shardInst.visible = true;
+      ringInner.visible = true;
+      ringRune.visible = true;
+      burstBeam.visible = true;
+    };
+
     const heroTarget = new THREE.Vector3(0, 0.62, 0);
 
     const state = {
       scene,
-      bgTex,
-      floorTex,
-      floorMat,
-      maxAniso,
+      stage,
       turntable,
       subjectContainer,
-      pedestalRingMat,
-      archAccentMat,
       rimLight,
       accentPointLight,
-      underGlowMat,
-      moteMat,
       targetYaw: 0.24,
       currentYaw: 0.24,
       isDragging: false,
       heroTarget,
+      triggerSwapBurst,
       activeCharacter: null as NonNullable<typeof sceneRefs.current>['activeCharacter'],
       activeMount: null as THREE.Group | null,
       activeItem: null as NonNullable<typeof sceneRefs.current>['activeItem'],
@@ -587,8 +556,8 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
         : isDragonMount
         ? 2.35
         : 1.75;
-      const distH = (targetHeight / 2) / Math.tan(rad / 2);
-      const distW = (targetWidth / 2) / (aspect * Math.tan(rad / 2));
+      const distH = targetHeight / 2 / Math.tan(rad / 2);
+      const distW = targetWidth / 2 / (aspect * Math.tan(rad / 2));
       const dist = Math.max(distH, distW) + (isLandscape ? 0.14 : 0.22);
       const visW = 2 * dist * Math.tan(rad / 2) * aspect;
 
@@ -716,41 +685,100 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
       state.currentYaw = THREE.MathUtils.damp(state.currentYaw, state.targetYaw, 10, dt);
       state.turntable.rotation.y = state.currentYaw;
 
-      for (let i = 0; i < moteCount; i++) {
-        const s = moteSeeds[i];
-        const yOffset = ((s.baseY + elapsed * s.speed) % 3.2) + 0.15;
-        _moteDummy.position.set(
-          s.x + Math.sin(elapsed * 0.9 + s.phase) * 0.18,
-          yOffset,
-          s.z
-        );
-        _moteDummy.rotation.set(elapsed * 0.7 + s.phase, elapsed * 1.1, 0);
-        const pulse = 0.7 + Math.sin(elapsed * 2.2 + s.phase) * 0.3;
-        _moteDummy.scale.setScalar(pulse);
-        _moteDummy.updateMatrix();
-        moteInstanced.setMatrixAt(i, _moteDummy.matrix);
+      stage.update(dt, elapsed);
+
+      // Update LoL-inspired Swap Particle Burst & Rune Shockwave
+      if (burstActive) {
+        burstElapsed += dt;
+        const p = Math.min(1, burstElapsed / SWAP_BURST_DURATION_SEC);
+
+        if (p >= 1) {
+          burstActive = false;
+          shardInst.visible = false;
+          ringInner.visible = false;
+          ringRune.visible = false;
+          burstBeam.visible = false;
+          accentPointLight.intensity = 1.45;
+        } else {
+          // 1. Expanding inner shockwave ring
+          const r1Scale = 0.75 + p * 3.1;
+          ringInner.scale.setScalar(r1Scale);
+          ringInnerMat.opacity = Math.pow(1 - p, 1.55) * 0.92;
+
+          // 2. Rotating hex rune ring
+          const r2Scale = 0.65 + p * 2.35;
+          ringRune.scale.setScalar(r2Scale);
+          ringRune.rotation.z = elapsed * 2.8 + p * 2.2;
+          ringRuneMat.opacity = Math.pow(1 - p, 1.35) * 0.78;
+
+          // 3. Brief vertical lock-in beam flash
+          if (p < 0.52) {
+            const bp = p / 0.52;
+            const beamS = 1.08 - bp * 0.72;
+            burstBeam.visible = true;
+            burstBeam.scale.set(beamS, 0.9 + bp * 0.35, beamS);
+            beamMat.opacity = (1 - bp) * 0.42;
+          } else {
+            burstBeam.visible = false;
+          }
+
+          // 4. Shards spiral & soar outward
+          const fade = Math.pow(1 - p, 1.25);
+          for (let i = 0; i < SWAP_SHARD_COUNT; i++) {
+            sPx[i] += sVx[i] * dt;
+            sPz[i] += sVz[i] * dt;
+            sPy[i] += sVy[i] * dt;
+            sVx[i] *= 1 - dt * 1.9;
+            sVz[i] *= 1 - dt * 1.9;
+            sVy[i] -= 1.35 * dt;
+
+            const swirlAng = sSwirl[i] * dt;
+            const cosS = Math.cos(swirlAng);
+            const sinS = Math.sin(swirlAng);
+            const rx = sPx[i] * cosS - sPz[i] * sinS;
+            const rz = sPx[i] * sinS + sPz[i] * cosS;
+            sPx[i] = rx;
+            sPz[i] = rz;
+
+            _shardDummy.position.set(sPx[i], Math.max(0.02, sPy[i]), sPz[i]);
+            _shardDummy.rotation.set(
+              elapsed * 6.5 + sPhase[i],
+              elapsed * 4.8 + sPhase[i],
+              sPhase[i] * 0.5
+            );
+            const sc = Math.max(0.01, sScale0[i] * fade);
+            _shardDummy.scale.setScalar(sc);
+            _shardDummy.updateMatrix();
+            shardInst.setMatrixAt(i, _shardDummy.matrix);
+          }
+          shardInst.instanceMatrix.needsUpdate = true;
+
+          // 5. Dynamic burst accent flash
+          accentPointLight.intensity = 1.45 + Math.max(0, 1 - p * 1.8) * 2.8;
+        }
       }
-      moteInstanced.instanceMatrix.needsUpdate = true;
 
       const nowMs = performance.now();
       const burstRemainingMs = actionBurstRef.current - nowMs;
       const isBursting = burstRemainingMs > 0;
-      const burstProgress = isBursting ? THREE.MathUtils.clamp(1 - burstRemainingMs / 1800, 0, 1) : 0;
+      const burstProgress = isBursting
+        ? THREE.MathUtils.clamp(1 - burstRemainingMs / 1800, 0, 1)
+        : 0;
 
       if (subjectTypeRef.current === 'character' && state.activeCharacter) {
         const nodes = state.activeCharacter;
         const cId = charIdRef.current;
+        const baseCharY = nodes.baseY;
 
         if (isBursting) {
           resetCharacterWalkPosture(nodes, { keepHead: true, keepArms: true, keepLegs: false });
-          nodes.mesh.position.y = 0;
+          nodes.mesh.position.set(0, baseCharY, 0);
           nodes.mesh.rotation.set(0, 0, 0);
 
           if (cId === 'vektor') {
-            // Supersonic Dash Windup -> Double Cyber Spin -> Heroic Strike
             if (burstProgress < 0.22) {
               const prep = Math.sin((burstProgress / 0.22) * Math.PI * 0.5);
-              nodes.mesh.position.y = -prep * 0.05;
+              nodes.mesh.position.y = baseCharY - prep * 0.04;
               nodes.mesh.rotation.set(prep * 0.24, -prep * 0.35, 0);
               if (nodes.leftLeg) nodes.leftLeg.rotation.set(0.35 * prep, 0, 0);
               if (nodes.rightLeg) nodes.rightLeg.rotation.set(-0.42 * prep, 0, 0);
@@ -760,7 +788,7 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
             } else if (burstProgress < 0.72) {
               const spinT = (burstProgress - 0.22) / 0.50;
               const arc = Math.sin(spinT * Math.PI);
-              nodes.mesh.position.y = arc * 0.24;
+              nodes.mesh.position.y = baseCharY + arc * 0.24;
               nodes.mesh.rotation.set(0.10, spinT * Math.PI * 4, arc * 0.08);
               if (nodes.leftArm) nodes.leftArm.rotation.set(-1.35, 0.25, -0.45);
               if (nodes.rightArm) nodes.rightArm.rotation.set(-0.65, -0.25, 0.55);
@@ -770,26 +798,27 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
             } else {
               const settleT = (burstProgress - 0.72) / 0.28;
               const punch = Math.sin(settleT * Math.PI * 0.5);
-              nodes.mesh.position.y = (1 - settleT) * 0.05;
+              nodes.mesh.position.y = baseCharY + (1 - settleT) * 0.05;
               nodes.mesh.rotation.set(0.08 * (1 - settleT), -0.24 * punch, 0);
               if (nodes.leftArm) nodes.leftArm.rotation.set(-1.45 * punch, 0.15, -0.24);
               if (nodes.rightArm) nodes.rightArm.rotation.set(0.35 * punch, 0, 0.42);
               if (nodes.head) nodes.head.rotation.set(-0.08, 0.24 * punch, 0);
             }
           } else if (cId === 'bastion') {
-            // Magma Titan Gauntlet Overhead Slam -> Volcanic Roar
             if (burstProgress < 0.32) {
               const raise = Math.sin((burstProgress / 0.32) * Math.PI * 0.5);
-              nodes.mesh.position.y = raise * 0.08;
-              if (nodes.torso) nodes.torso.scale.set(1 + raise * 0.04, 1 + raise * 0.05, 1 + raise * 0.04);
+              nodes.mesh.position.y = baseCharY + raise * 0.08;
+              if (nodes.torso)
+                nodes.torso.scale.set(1 + raise * 0.04, 1 + raise * 0.05, 1 + raise * 0.04);
               if (nodes.leftArm) nodes.leftArm.rotation.set(-raise * 2.25, 0, -0.34);
               if (nodes.rightArm) nodes.rightArm.rotation.set(-raise * 2.25, 0, 0.34);
               if (nodes.head) nodes.head.rotation.set(-0.18 * raise, 0, 0);
             } else if (burstProgress < 0.48) {
               const slam = (burstProgress - 0.32) / 0.16;
               const squash = Math.sin(slam * Math.PI);
-              nodes.mesh.position.y = -squash * 0.06;
-              if (nodes.torso) nodes.torso.scale.set(1 + squash * 0.09, 1 - squash * 0.07, 1 + squash * 0.09);
+              nodes.mesh.position.y = baseCharY - squash * 0.04;
+              if (nodes.torso)
+                nodes.torso.scale.set(1 + squash * 0.09, 1 - squash * 0.07, 1 + squash * 0.09);
               if (nodes.leftArm) nodes.leftArm.rotation.set(-2.25 + slam * 2.55, 0, -0.34);
               if (nodes.rightArm) nodes.rightArm.rotation.set(-2.25 + slam * 2.55, 0, 0.34);
               if (nodes.head) nodes.head.rotation.set(0.14 * squash, 0, 0);
@@ -797,54 +826,84 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
               const roarT = (burstProgress - 0.48) / 0.52;
               const roar = Math.sin(roarT * Math.PI);
               const shake = Math.sin(elapsed * 28) * 0.025 * roar;
-              nodes.mesh.position.y = roar * 0.03;
+              nodes.mesh.position.y = baseCharY + roar * 0.03;
               nodes.mesh.rotation.set(-0.08 * roar, 0, shake);
-              if (nodes.torso) nodes.torso.scale.set(1 + roar * 0.05, 1 + roar * 0.04, 1 + roar * 0.05);
-              if (nodes.leftArm) nodes.leftArm.rotation.set(-0.75 * roar, 0.25, -0.78 * roar - 0.26);
-              if (nodes.rightArm) nodes.rightArm.rotation.set(-0.75 * roar, -0.25, 0.78 * roar + 0.26);
+              if (nodes.torso)
+                nodes.torso.scale.set(1 + roar * 0.05, 1 + roar * 0.04, 1 + roar * 0.05);
+              if (nodes.leftArm)
+                nodes.leftArm.rotation.set(-0.75 * roar, 0.25, -0.78 * roar - 0.26);
+              if (nodes.rightArm)
+                nodes.rightArm.rotation.set(-0.75 * roar, -0.25, 0.78 * roar + 0.26);
               if (nodes.head) nodes.head.rotation.set(-0.34 * roar, shake * 1.5, 0);
               if (nodes.leftHorn) nodes.leftHorn.rotation.set(shake * 0.8, 0, -0.04 * roar);
               if (nodes.rightHorn) nodes.rightHorn.rotation.set(shake * 0.8, 0, 0.04 * roar);
             }
           } else if (cId === 'sprout') {
-            // Joyful Botanical Twirl-Leap & Leaf Bloom
             if (burstProgress < 0.68) {
               const spinT = burstProgress / 0.68;
               const arc = Math.sin(spinT * Math.PI);
-              nodes.mesh.position.y = arc * 0.26;
-              nodes.mesh.rotation.set(0, spinT * Math.PI * 2, Math.sin(spinT * Math.PI * 2) * 0.08);
+              nodes.mesh.position.y = baseCharY + arc * 0.26;
+              nodes.mesh.rotation.set(
+                0,
+                spinT * Math.PI * 2,
+                Math.sin(spinT * Math.PI * 2) * 0.08
+              );
               if (nodes.leftArm) nodes.leftArm.rotation.set(-1.65 * arc - 0.4, 0, -0.45);
               if (nodes.rightArm) nodes.rightArm.rotation.set(-1.65 * arc - 0.4, 0, 0.45);
-              if (nodes.head) nodes.head.rotation.set(-0.14 * arc, 0, Math.sin(elapsed * 8) * 0.12);
+              if (nodes.head)
+                nodes.head.rotation.set(-0.14 * arc, 0, Math.sin(elapsed * 8) * 0.12);
             } else {
               const cheerT = (burstProgress - 0.68) / 0.32;
               const bounce = Math.abs(Math.sin(cheerT * Math.PI * 2)) * 0.07;
-              nodes.mesh.position.y = bounce;
-              if (nodes.leftArm) nodes.leftArm.rotation.set(-2.1, 0, -0.38 + Math.sin(elapsed * 16) * 0.20);
-              if (nodes.rightArm) nodes.rightArm.rotation.set(-2.1, 0, 0.38 - Math.sin(elapsed * 16) * 0.20);
-              if (nodes.head) nodes.head.rotation.set(-0.08, Math.sin(elapsed * 9) * 0.12, Math.sin(elapsed * 7) * 0.08);
+              nodes.mesh.position.y = baseCharY + bounce;
+              if (nodes.leftArm)
+                nodes.leftArm.rotation.set(-2.1, 0, -0.38 + Math.sin(elapsed * 16) * 0.20);
+              if (nodes.rightArm)
+                nodes.rightArm.rotation.set(-2.1, 0, 0.38 - Math.sin(elapsed * 16) * 0.20);
+              if (nodes.head)
+                nodes.head.rotation.set(
+                  -0.08,
+                  Math.sin(elapsed * 9) * 0.12,
+                  Math.sin(elapsed * 7) * 0.08
+                );
             }
-            if (nodes.sproutTop) nodes.sproutTop.rotation.set(Math.sin(elapsed * 12) * 0.14, 0, Math.cos(elapsed * 9) * 0.16);
+            if (nodes.sproutTop)
+              nodes.sproutTop.rotation.set(
+                Math.sin(elapsed * 12) * 0.14,
+                0,
+                Math.cos(elapsed * 9) * 0.16
+              );
             if (nodes.leafStem) nodes.leafStem.rotation.set(Math.sin(elapsed * 13) * 0.08, 0, 0);
-            if (nodes.leftLeaf) nodes.leftLeaf.rotation.set(Math.sin(elapsed * 14) * 0.16, 0, -0.18);
-            if (nodes.rightLeaf) nodes.rightLeaf.rotation.set(Math.sin(elapsed * 14 + 0.8) * 0.16, 0, 0.18);
+            if (nodes.leftLeaf)
+              nodes.leftLeaf.rotation.set(Math.sin(elapsed * 14) * 0.16, 0, -0.18);
+            if (nodes.rightLeaf)
+              nodes.rightLeaf.rotation.set(Math.sin(elapsed * 14 + 0.8) * 0.16, 0, 0.18);
           } else if (cId === 'prism') {
-            // Royal Crystal Levitation & Aristocratic Flourish
             const lift = Math.sin(burstProgress * Math.PI);
             const turn = Math.sin(Math.min(1, burstProgress * 1.15) * Math.PI * 0.5);
-            nodes.mesh.position.y = 0.04 + lift * 0.24;
-            nodes.mesh.rotation.set(-0.06 * lift, turn * Math.PI * 2, Math.sin(elapsed * 3.5) * 0.04 * lift);
+            nodes.mesh.position.y = baseCharY + lift * 0.24;
+            nodes.mesh.rotation.set(
+              -0.06 * lift,
+              turn * Math.PI * 2,
+              Math.sin(elapsed * 3.5) * 0.04 * lift
+            );
             if (nodes.torso) nodes.torso.scale.set(1.02, 1.03, 1.02);
-            if (nodes.leftArm) nodes.leftArm.rotation.set(-0.85 * lift - 0.15, 0.45 * lift, -0.45 - 0.35 * lift);
-            if (nodes.rightArm) nodes.rightArm.rotation.set(-0.85 * lift - 0.15, -0.45 * lift, 0.45 + 0.35 * lift);
+            if (nodes.leftArm)
+              nodes.leftArm.rotation.set(-0.85 * lift - 0.15, 0.45 * lift, -0.45 - 0.35 * lift);
+            if (nodes.rightArm)
+              nodes.rightArm.rotation.set(-0.85 * lift - 0.15, -0.45 * lift, 0.45 + 0.35 * lift);
             if (nodes.leftLeg) nodes.leftLeg.rotation.set(0.18 * lift, 0, -0.06);
             if (nodes.rightLeg) nodes.rightLeg.rotation.set(-0.10 * lift, 0, 0.06);
-            if (nodes.head) nodes.head.rotation.set(-0.10 * lift, Math.sin(elapsed * 4) * 0.12, 0.06 * lift);
+            if (nodes.head)
+              nodes.head.rotation.set(-0.10 * lift, Math.sin(elapsed * 4) * 0.12, 0.06 * lift);
           } else if (cId === 'fuse') {
-            // High-Voltage Overcharge Squat -> Electric Surge Burst
             if (burstProgress < 0.30) {
               const charge = Math.sin((burstProgress / 0.30) * Math.PI * 0.5);
-              nodes.mesh.position.set(Math.sin(elapsed * 55) * 0.015, -charge * 0.05, 0);
+              nodes.mesh.position.set(
+                Math.sin(elapsed * 55) * 0.015,
+                baseCharY - charge * 0.04,
+                0
+              );
               nodes.mesh.rotation.set(charge * 0.16, 0, 0);
               if (nodes.leftArm) nodes.leftArm.rotation.set(-0.65 * charge, 0.35, -0.35);
               if (nodes.rightArm) nodes.rightArm.rotation.set(-0.65 * charge, -0.35, 0.35);
@@ -852,17 +911,20 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
             } else {
               const blastT = (burstProgress - 0.30) / 0.70;
               const arc = Math.sin(blastT * Math.PI);
-              nodes.mesh.position.set(Math.sin(elapsed * 60) * 0.02 * arc, arc * 0.22, 0);
+              nodes.mesh.position.set(Math.sin(elapsed * 60) * 0.02 * arc, baseCharY + arc * 0.22, 0);
               nodes.mesh.rotation.set(-0.12 * arc, 0, Math.sin(elapsed * 40) * 0.03 * arc);
-              if (nodes.leftArm) nodes.leftArm.rotation.set(-2.35 * arc - 0.2, 0, -0.32 - arc * 0.22);
-              if (nodes.rightArm) nodes.rightArm.rotation.set(-2.35 * arc - 0.2, 0, 0.32 + arc * 0.22);
-              if (nodes.head) nodes.head.rotation.set(-0.36 * arc, Math.sin(elapsed * 12) * 0.10, 0);
+              if (nodes.leftArm)
+                nodes.leftArm.rotation.set(-2.35 * arc - 0.2, 0, -0.32 - arc * 0.22);
+              if (nodes.rightArm)
+                nodes.rightArm.rotation.set(-2.35 * arc - 0.2, 0, 0.32 + arc * 0.22);
+              if (nodes.head)
+                nodes.head.rotation.set(-0.36 * arc, Math.sin(elapsed * 12) * 0.10, 0);
             }
           } else if (cId === 'aegis') {
-            // Vanguard Shield Guard Brace -> Heroic Shield-Bash & Dorsal Ring Spin
             const brace = Math.sin(Math.min(1, burstProgress / 0.35) * Math.PI * 0.5);
-            const bash = burstProgress > 0.35 ? Math.sin(((burstProgress - 0.35) / 0.65) * Math.PI) : 0;
-            nodes.mesh.position.y = bash * 0.09;
+            const bash =
+              burstProgress > 0.35 ? Math.sin(((burstProgress - 0.35) / 0.65) * Math.PI) : 0;
+            nodes.mesh.position.y = baseCharY + bash * 0.09;
             nodes.mesh.rotation.set(-0.05 * bash, 0.28 * brace - 0.18 * bash, 0);
             if (nodes.leftArm) {
               nodes.leftArm.rotation.set(-0.95 - bash * 0.25, 0.42, -0.18);
@@ -871,7 +933,11 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
               nodes.rightArm.rotation.set(-0.45 - bash * 1.15, 0, 0.28 + bash * 0.14);
             }
             if (nodes.aegisKiteShield) {
-              nodes.aegisKiteShield.rotation.set(0.08 - bash * 0.18, -0.24 - bash * 0.16, 0.10 * bash);
+              nodes.aegisKiteShield.rotation.set(
+                0.08 - bash * 0.18,
+                -0.24 - bash * 0.16,
+                0.10 * bash
+              );
             }
             if (nodes.head) {
               nodes.head.rotation.set(-0.10 * bash, -0.18 * brace, 0);
@@ -880,14 +946,13 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
               nodes.aegisShield.rotation.z = elapsed * 3.2;
             }
           } else if (cId === 'hopper') {
-            // Spring-Coil Crouch-to-Super-Leap Showcase Pose
             const cycle = (burstProgress * 2.0) % 1.0;
             if (cycle < 0.28) {
               const crouch = Math.sin((cycle / 0.28) * Math.PI);
               const sq = 1.0 - crouch * 0.48;
               applyHopperSpringLeg(nodes.leftLeg, sq);
               applyHopperSpringLeg(nodes.rightLeg, sq);
-              nodes.mesh.position.y = -(1 - sq) * HOPPER_SPRING_HEIGHT;
+              nodes.mesh.position.y = baseCharY - (1 - sq) * HOPPER_SPRING_HEIGHT;
               nodes.mesh.rotation.set(crouch * 0.12, 0, 0);
               if (nodes.leftArm) nodes.leftArm.rotation.set(-0.65 * crouch, 0, -0.32);
               if (nodes.rightArm) nodes.rightArm.rotation.set(-0.65 * crouch, 0, 0.32);
@@ -901,7 +966,7 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
               applyHopperSpringLeg(nodes.rightLeg, stretch);
               if (nodes.leftLeg) nodes.leftLeg.rotation.set(arc * 0.24, 0, -0.08);
               if (nodes.rightLeg) nodes.rightLeg.rotation.set(arc * 0.24, 0, 0.08);
-              nodes.mesh.position.y = arc * 0.38;
+              nodes.mesh.position.y = baseCharY + arc * 0.38;
               nodes.mesh.rotation.set(-arc * 0.16, 0, 0);
               if (nodes.leftArm) nodes.leftArm.rotation.set(-1.85 * arc - 0.3, 0, -0.45);
               if (nodes.rightArm) nodes.rightArm.rotation.set(-1.85 * arc - 0.3, 0, 0.45);
@@ -912,28 +977,27 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
               nodes.head.rotation.set(-0.10, Math.sin(elapsed * 6) * 0.10, 0);
             }
           } else if (cId === 'echo') {
-            // Recon Spin -> Tactical Comms Lock & Sonar Broadcast
             if (burstProgress < 0.46) {
               const spinT = burstProgress / 0.46;
               const arc = Math.sin(spinT * Math.PI);
-              nodes.mesh.position.y = arc * 0.16;
+              nodes.mesh.position.y = baseCharY + arc * 0.16;
               nodes.mesh.rotation.set(0, spinT * Math.PI * 2, 0);
               if (nodes.leftArm) nodes.leftArm.rotation.set(-1.6, 0, -0.42);
               if (nodes.rightArm) nodes.rightArm.rotation.set(-1.6, 0, 0.42);
             } else {
               const lockT = Math.sin(((burstProgress - 0.46) / 0.54) * Math.PI);
-              nodes.mesh.position.y = 0;
+              nodes.mesh.position.y = baseCharY;
               nodes.mesh.rotation.set(0.05 * lockT, -0.24 * lockT, 0);
-              if (nodes.leftArm) nodes.leftArm.rotation.set(-1.25 * lockT - 0.2, 0.38 * lockT, -0.26);
+              if (nodes.leftArm)
+                nodes.leftArm.rotation.set(-1.25 * lockT - 0.2, 0.38 * lockT, -0.26);
               if (nodes.rightArm) nodes.rightArm.rotation.set(-0.55 * lockT, -0.24, 0.46);
               if (nodes.leftLeg) nodes.leftLeg.rotation.set(-0.24 * lockT, 0, -0.04);
               if (nodes.rightLeg) nodes.rightLeg.rotation.set(0.26 * lockT, 0, 0.04);
               if (nodes.head) nodes.head.rotation.set(-0.08 * lockT, 0.22 * lockT, 0);
             }
           } else if (cId === 'clamp') {
-            // Overhead Hydraulic Crane Strike & Pincer Snap
             const swing = Math.sin(burstProgress * Math.PI);
-            nodes.mesh.position.y = swing * 0.05;
+            nodes.mesh.position.y = baseCharY + swing * 0.05;
             nodes.mesh.rotation.set(0.05 * swing, -0.14 * swing, 0);
             if (nodes.leftArm) nodes.leftArm.rotation.set(0.32 * swing, 0, -0.34);
             if (nodes.rightArm) nodes.rightArm.rotation.set(-1.85 * swing - 0.2, 0.18, 0.38);
@@ -945,26 +1009,26 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
               rig.segB.rotation.set(segBRotX, 0, 0);
               updateClampCranePistons(rig, segBRotX);
               rig.clawHead.rotation.set(0.04 - swing * 0.36, -0.06, 0.04);
-              const jawClamp = burstProgress < 0.42 ? 0.36 : -0.14 + Math.sin(elapsed * 16) * 0.08;
+              const jawClamp =
+                burstProgress < 0.42 ? 0.36 : -0.14 + Math.sin(elapsed * 16) * 0.08;
               rig.leftJaw.rotation.set(0, 0, -jawClamp);
               rig.rightJaw.rotation.set(0, 0, jawClamp);
             }
           } else if (cId === 'nova') {
-            // Meteor Bombardment Hover Salvo
             const lift = Math.sin(burstProgress * Math.PI);
-            nodes.mesh.position.y = 0.06 + lift * 0.20;
+            nodes.mesh.position.y = baseCharY + lift * 0.22;
             nodes.mesh.rotation.set(0.08 * lift, 0, 0);
             const novaMats = nodes.mesh.userData.novaEnergyMats as NovaEnergyMaterials | undefined;
-            applyNovaSalvoAnimation(nodes.novaRig || undefined, novaMats, burstProgress, elapsed, 1.1);
-            if (nodes.rightArm) {
-              nodes.rightArm.rotation.set(-1.35, 0.12, 0.28);
-            }
-            if (nodes.leftArm) {
-              nodes.leftArm.rotation.set(-0.35, -0.08, -0.32);
-            }
-            if (nodes.head) {
-              nodes.head.rotation.set(-0.18 * lift, 0, 0);
-            }
+            applyNovaSalvoAnimation(
+              nodes.novaRig || undefined,
+              novaMats,
+              burstProgress,
+              elapsed,
+              1.1
+            );
+            if (nodes.rightArm) nodes.rightArm.rotation.set(-1.35, 0.12, 0.28);
+            if (nodes.leftArm) nodes.leftArm.rotation.set(-0.35, -0.08, -0.32);
+            if (nodes.head) nodes.head.rotation.set(-0.18 * lift, 0, 0);
           }
 
           setRobotVisorExpression(
@@ -975,14 +1039,15 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
           );
         } else if (isWalkingRef.current) {
           const walkMotion = animateCharacterWalk(cId, elapsed, nodes);
-          nodes.mesh.position.y = walkMotion.bounceY;
+          nodes.mesh.position.set(0, baseCharY + Math.max(-0.02, walkMotion.bounceY), 0);
           nodes.mesh.rotation.set(walkMotion.bodyPitchX, 0, walkMotion.bodyRollZ);
           const blinkCycle = elapsed % 4.1;
           setRobotVisorExpression(nodes.mesh, blinkCycle < 0.15 ? 'blink' : 'idle');
         } else {
           resetCharacterWalkPosture(nodes, { keepHead: true, keepArms: true, keepLegs: false });
           const idleMotion = animateCharacterIdleQuirks(cId, elapsed, nodes);
-          nodes.mesh.position.y = idleMotion.offsetY;
+          // Clamp any upward hover quirk so boots stand firmly planted on the Y=0 hangar floor
+          nodes.mesh.position.set(0, baseCharY + Math.min(0, idleMotion.offsetY), 0);
           nodes.mesh.rotation.set(idleMotion.bodyPitchX, 0, idleMotion.bodyRollZ);
           if (cId === 'aegis' && nodes.aegisShield) {
             nodes.aegisShield.rotation.z = elapsed * 0.45;
@@ -992,7 +1057,9 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
         }
 
         if (cId === 'bastion') {
-          const bastionMats = nodes.mesh.userData.bastionEnergyMats as BastionEnergyMaterials | undefined;
+          const bastionMats = nodes.mesh.userData.bastionEnergyMats as
+            | BastionEnergyMaterials
+            | undefined;
           if (bastionMats) {
             const surge = isBursting ? 1.15 : isWalkingRef.current ? 0.35 : 0.10;
             updateBastionLavaFlow(bastionMats, elapsed, surge, false);
@@ -1002,7 +1069,7 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
             | {
                 bioLimeGlow: THREE.MeshStandardMaterial;
                 bioCoreGlow: THREE.MeshStandardMaterial;
-                coreGlass: THREE.MeshPhysicalMaterial;
+                coreGlass: THREE.MeshStandardMaterial;
               }
             | undefined;
           if (sproutMats) {
@@ -1016,9 +1083,9 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
           const prismMats = nodes.mesh.userData.prismEnergyMats as
             | {
                 cyanGlow: THREE.MeshStandardMaterial;
-                cyanCrystalOuter: THREE.MeshPhysicalMaterial;
+                cyanCrystalOuter: THREE.MeshStandardMaterial;
                 cyanCrystalCore: THREE.MeshStandardMaterial;
-                pinkCrystalOuter: THREE.MeshPhysicalMaterial;
+                pinkCrystalOuter: THREE.MeshStandardMaterial;
                 pinkCrystalCore: THREE.MeshStandardMaterial;
               }
             | undefined;
@@ -1046,13 +1113,17 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
             fuseMats.luminousYellow.emissiveIntensity = 1.72 + voltWave * 0.32 + burstBoost;
             fuseMats.luminousHot.emissiveIntensity = 2.15 + voltWave * 0.42 + burstBoost * 1.15;
           }
-          updateFuseLightningArcs(nodes.mesh, elapsed, isBursting ? 1.15 : isWalkingRef.current ? 0.72 : 0.58);
+          updateFuseLightningArcs(
+            nodes.mesh,
+            elapsed,
+            isBursting ? 1.15 : isWalkingRef.current ? 0.72 : 0.58
+          );
         } else if (cId === 'aegis') {
           const aegisMats = nodes.mesh.userData.aegisEnergyMats as
             | {
                 cyanEmissive: THREE.MeshStandardMaterial;
                 cyanHotCore: THREE.MeshStandardMaterial;
-                cyanCrystalOuter: THREE.MeshPhysicalMaterial;
+                cyanCrystalOuter: THREE.MeshStandardMaterial;
                 cyanCrystalCore: THREE.MeshStandardMaterial;
                 dorsalHexMat: THREE.ShaderMaterial;
               }
@@ -1066,7 +1137,8 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
             aegisMats.cyanCrystalOuter.emissiveIntensity = 0.32 + cyanWave * 0.12 + burstBoost * 0.38;
             if (aegisMats.dorsalHexMat?.uniforms) {
               aegisMats.dorsalHexMat.uniforms.uTime.value = elapsed;
-              aegisMats.dorsalHexMat.uniforms.uIntensity.value = (isBursting ? 1.42 : 0.96) + cyanWave * 0.12;
+              aegisMats.dorsalHexMat.uniforms.uIntensity.value =
+                (isBursting ? 1.42 : 0.96) + cyanWave * 0.12;
             }
           }
         } else if (cId === 'hopper') {
@@ -1074,9 +1146,9 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
             | {
                 pinkEmissive: THREE.MeshStandardMaterial;
                 pinkHotCore: THREE.MeshStandardMaterial;
-                pinkSpringMetallic: THREE.MeshPhysicalMaterial;
+                pinkSpringMetallic: THREE.MeshStandardMaterial;
                 pinkCrystalCore: THREE.MeshStandardMaterial;
-                pinkCrystalOuter: THREE.MeshPhysicalMaterial;
+                pinkCrystalOuter: THREE.MeshStandardMaterial;
                 earPanelMat: THREE.MeshStandardMaterial;
                 bootPropulsionMat: THREE.MeshStandardMaterial;
               }
@@ -1086,11 +1158,15 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
             const burstBoost = isBursting ? 0.85 : isWalkingRef.current ? 0.32 : 0;
             hopperMats.pinkEmissive.emissiveIntensity = 1.66 + pinkWave * 0.28 + burstBoost;
             hopperMats.pinkHotCore.emissiveIntensity = 2.15 + pinkWave * 0.34 + burstBoost * 0.9;
-            hopperMats.pinkSpringMetallic.emissiveIntensity = 0.78 + pinkWave * 0.24 + burstBoost * 0.85;
-            hopperMats.pinkCrystalCore.emissiveIntensity = 1.82 + pinkWave * 0.30 + burstBoost * 0.85;
-            hopperMats.pinkCrystalOuter.emissiveIntensity = 0.32 + pinkWave * 0.12 + burstBoost * 0.36;
+            hopperMats.pinkSpringMetallic.emissiveIntensity =
+              0.78 + pinkWave * 0.24 + burstBoost * 0.85;
+            hopperMats.pinkCrystalCore.emissiveIntensity =
+              1.82 + pinkWave * 0.30 + burstBoost * 0.85;
+            hopperMats.pinkCrystalOuter.emissiveIntensity =
+              0.32 + pinkWave * 0.12 + burstBoost * 0.36;
             hopperMats.earPanelMat.emissiveIntensity = 1.44 + pinkWave * 0.22 + burstBoost * 0.55;
-            hopperMats.bootPropulsionMat.emissiveIntensity = 1.82 + pinkWave * 0.28 + burstBoost * 1.1;
+            hopperMats.bootPropulsionMat.emissiveIntensity =
+              1.82 + pinkWave * 0.28 + burstBoost * 1.1;
           }
         } else if (cId === 'echo') {
           if (isBursting && nodes.dishGroup) {
@@ -1101,7 +1177,7 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
                 cyanEmissive: THREE.MeshStandardMaterial;
                 cyanHotCore: THREE.MeshStandardMaterial;
                 cyanCrystalCore: THREE.MeshStandardMaterial;
-                cyanCrystalOuter: THREE.MeshPhysicalMaterial;
+                cyanCrystalOuter: THREE.MeshStandardMaterial;
                 dishRimMat: THREE.MeshStandardMaterial;
                 dishBeaconMat: THREE.MeshStandardMaterial;
                 cableMat: THREE.MeshStandardMaterial;
@@ -1179,7 +1255,10 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
             ? Math.sin(THREE.MathUtils.clamp((burstProgress - 0.2) / 0.72, 0, 1) * Math.PI) * 0.32
             : 0;
         const baseMountY = (mMesh.userData.spotlightBaseY as number) || 0;
-        mMesh.position.y = baseMountY + Math.max(-0.04, mountMotion.bounceY + airLift);
+        const bounceOffset = isBursting || isWalkingRef.current
+          ? Math.max(-0.02, mountMotion.bounceY + airLift)
+          : Math.min(0, mountMotion.bounceY);
+        mMesh.position.y = baseMountY + bounceOffset;
         mMesh.rotation.set(mountMotion.riderPitchX * 0.5, 0, mountMotion.riderRollZ * 0.5);
       } else if (subjectTypeRef.current === 'item' && state.activeItem) {
         const { pivot, baseY, baseScale } = state.activeItem;
@@ -1241,11 +1320,10 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
       dom.removeEventListener('webglcontextlost', handleContextLost);
       dom.removeEventListener('webglcontextrestored', handleContextRestored);
 
+      stage.dispose();
       disposeObjectSafely(scene);
-      state.bgTex.dispose();
-      state.floorTex.dispose();
       shadowTex.dispose();
-      envRT.dispose();
+      envRT?.dispose();
 
       renderer.dispose();
       try {
@@ -1261,27 +1339,15 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
   useEffect(() => {
     const refs = sceneRefs.current;
     if (!refs) return;
-    const nextBgTex = createHangarBackdropTexture(isDark);
-    const prevBg = refs.bgTex;
-    refs.scene.background = nextBgTex;
-    refs.bgTex = nextBgTex;
-    prevBg.dispose();
-
+    refs.scene.background = new THREE.Color(isDark ? 0x040a17 : 0x0f2547);
     if (refs.scene.fog instanceof THREE.FogExp2) {
-      refs.scene.fog.color.setHex(isDark ? 0x0b1833 : 0xdbeafe);
+      refs.scene.fog.color.setHex(isDark ? 0x071226 : 0x162d52);
     }
-
-    const nextFloorTex = createHangarFloorTexture(isDark, refs.maxAniso);
-    const prevFloor = refs.floorTex;
-    refs.floorMat.map = nextFloorTex;
-    refs.floorMat.needsUpdate = true;
-    refs.floorTex = nextFloorTex;
-    prevFloor.dispose();
-
+    refs.stage.setTheme(isDark);
     renderLoopRef.current?.requestRender();
   }, [isDark]);
 
-  // Swap inspected 3D subject cleanly inside full-screen WebGL hangar stage
+  // Swap inspected 3D subject cleanly on the flush Y=0 deck + emit secondary-color swap particles
   useEffect(() => {
     const refs = sceneRefs.current;
     if (!refs) return;
@@ -1296,20 +1362,34 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
     refs.activeItem = null;
 
     let accentHex = 0x38bdf8;
+    let secondaryHex = 0x38bdf8;
+    let secondaryGlowHex = 0x60a5fa;
 
     if (subjectType === 'character') {
       const charDef = CHARACTERS[charId] || CHARACTERS.vektor;
       const neonStr = getCharacterNeonColor(charId);
       accentHex = parseInt(neonStr.replace('#', '0x'), 16);
 
+      const secPalette = CHARACTER_SECONDARY_COLORS[charId] || CHARACTER_SECONDARY_COLORS.vektor;
+      secondaryHex = secPalette.primary;
+      secondaryGlowHex = secPalette.glow;
+
       const mesh = createBombermanMesh(charDef);
       mesh.scale.setScalar(1.06);
       mesh.position.set(0, 0, 0);
+
+      const parts = extractCharacterAnimParts(mesh);
+      const legMinY = measureCharacterBootMinY(mesh, parts);
+      const baseY = -legMinY;
+      mesh.position.y = baseY;
+      mesh.userData.spotlightBaseY = baseY;
+
       refs.subjectContainer.add(mesh);
 
       refs.activeCharacter = {
         mesh,
-        ...extractCharacterAnimParts(mesh),
+        baseY,
+        ...parts,
         aegisShield: mesh.getObjectByName('aegisShield') || null,
         echoSonarWaveGroup: mesh.getObjectByName('echoSonarWaveGroup') || null,
         echoSonarGroundRing: mesh.getObjectByName('echoSonarGroundRing') || null,
@@ -1317,7 +1397,7 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
       };
       refs.targetYaw = 0.24;
       refs.updateCamera?.();
-      refs.updateCamera?.();
+      refs.triggerSwapBurst(secondaryHex, secondaryGlowHex);
     } else if (subjectType === 'mount') {
       accentHex =
         MOUNT_ACCENT_COLORS[mountType] ||
@@ -1328,7 +1408,6 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
       mesh.position.set(0, 0, 0);
       mesh.updateMatrixWorld(true);
 
-      // Fit wide-winged or long mounts (e.g. Borealis wings / Mogumogu drill) neatly on the left stage
       _measureBox.setFromObject(mesh);
       if (!_measureBox.isEmpty()) {
         _measureBox.getSize(_measureSize);
@@ -1339,8 +1418,7 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
           mesh.updateMatrixWorld(true);
           _measureBox.setFromObject(mesh);
         }
-        // Keep feet seated cleanly on top of the hangar turntable
-        const baseY = Math.max(0, -_measureBox.min.y);
+        const baseY = -_measureBox.min.y;
         mesh.position.y = baseY;
         mesh.userData.spotlightBaseY = baseY;
       } else {
@@ -1392,12 +1470,11 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
       refs.updateCamera?.();
     }
 
-    refs.pedestalRingMat.color.setHex(accentHex);
-    refs.archAccentMat.color.setHex(accentHex);
-    refs.underGlowMat.color.setHex(accentHex);
-    refs.moteMat.color.setHex(accentHex);
+    refs.stage.setAccentColor(accentHex);
     refs.rimLight.color.setHex(accentHex);
-    refs.accentPointLight.color.setHex(accentHex);
+    refs.accentPointLight.color.setHex(
+      subjectType === 'character' ? secondaryGlowHex : accentHex
+    );
 
     renderLoopRef.current?.requestRender();
   }, [subjectType, charId, mountType, itemType]);
@@ -1452,3 +1529,4 @@ export const CharacterSpotlight3D: React.FC<CharacterSpotlight3DProps> = ({
     </div>
   );
 };
+

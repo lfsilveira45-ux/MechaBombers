@@ -25,7 +25,8 @@ import {
   removeTestRoomBot,
 } from '../game/matchFactory';
 import { MOUNT_TYPES } from '../game/engine/types';
-import { sound } from '../audio/soundEngine';
+import { uiAudio } from '../audio/gameAudioBridge';
+import { gameAudioEvents } from '../game/events/gameAudioEvents';
 
 interface TestRoomToolbarProps {
   gameState: GameState;
@@ -123,7 +124,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
     p.novaBuffActive = false;
     p.clampHeldTarget = null;
     p.isHopping = false;
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     onSyncHud();
   };
 
@@ -141,9 +142,9 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
       p.mountMaxCooldown =
         mountType === 'blue_raptor' || mountType === 'pink_digger' ? 1.0 : 30.0;
       p.mountingTimer = 0.55;
-      sound.playMountPickup();
+      gameAudioEvents.playMountPickup();
     } else {
-      sound.playMenuMove();
+      uiAudio.playMove();
     }
     onSyncHud();
   };
@@ -169,7 +170,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
     p.umbraWarp = null;
     p.mountJumpTimer = 0;
     p.mountAbilityAnimationTimer = 0;
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     onSyncHud();
   };
 
@@ -193,7 +194,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
     p.heldBomb = null;
     p.mount = null;
     p.isElevatedOnBlock = false;
-    sound.playMenuMove();
+    uiAudio.playMove();
     onSyncHud();
   };
 
@@ -201,18 +202,18 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
   const handleAddBot = () => {
     const newBot = addTestRoomBot(gameState, true);
     if (newBot) {
-      sound.playMenuSelect();
+      uiAudio.playSelect();
       setSelectedBotId(newBot.id);
       onSyncHud();
     } else {
-      sound.playMenuCancel();
+      uiAudio.playCancel();
     }
   };
 
   const handleRemoveBot = (botId: number) => {
     if (bots.length <= 1) return;
     if (removeTestRoomBot(gameState, botId)) {
-      sound.playMenuCancel();
+      uiAudio.playCancel();
       const remaining = gameState.players.filter((p) => p.isAi);
       if (remaining.length > 0 && selectedBotId === botId) {
         setSelectedBotId(remaining[0].id);
@@ -224,7 +225,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
   const handleToggleBotBehavior = (bot: PlayerStats) => {
     bot.isTrainingDummy = !bot.isTrainingDummy;
     bot.isMoving = false;
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     onSyncHud();
   };
 
@@ -233,7 +234,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
       b.isTrainingDummy = !battleAi;
       if (!battleAi) b.isMoving = false;
     });
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     onSyncHud();
   };
 
@@ -245,7 +246,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
     stat: 'bombs' | 'fire' | 'speed',
     delta: number
   ) => {
-    sound.playMenuMove();
+    uiAudio.playMove();
     if (stat === 'bombs') {
       bot.maxBombs = Math.max(1, Math.min(10, bot.maxBombs + delta));
     } else if (stat === 'fire') {
@@ -261,7 +262,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
     bot: PlayerStats,
     key: 'hasKick' | 'hasThrow' | 'hasPunch' | 'hasPierce' | 'hasRubber' | 'hasRemote' | 'hasHeart' | 'isInvulnerable'
   ) => {
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     if (key === 'isInvulnerable') {
       bot.isInvulnerable = !bot.isInvulnerable;
       bot.invulnerableTimer = bot.isInvulnerable ? 12 : 0;
@@ -282,9 +283,9 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
       bot.mountMaxCooldown =
         mountType === 'blue_raptor' || mountType === 'pink_digger' ? 1.0 : 30.0;
       bot.mountingTimer = 0.55;
-      sound.playMountPickup();
+      gameAudioEvents.playMountPickup();
     } else {
-      sound.playMenuMove();
+      uiAudio.playMove();
     }
     onSyncHud();
   };
@@ -303,7 +304,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
     bot.isInvulnerable = false;
     bot.invulnerableTimer = 0;
     bot.mount = null;
-    sound.playMenuMove();
+    uiAudio.playMove();
     onSyncHud();
   };
 
@@ -313,7 +314,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
       <div className="mb-panel px-2.5 py-1.5 rounded-full flex items-center gap-1.5 sm:gap-2 shadow-[0_4px_0_#0F2B5B]">
         <button
           onClick={() => {
-            sound.playMenuMove();
+            uiAudio.playMove();
             setIsOpen((prev) => !prev);
           }}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#0A1D3B] text-white font-ui font-black text-[11px] uppercase tracking-wide cursor-pointer hover:bg-[#1668F0] transition-colors whitespace-nowrap shrink-0"
@@ -333,7 +334,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
 
         <button
           onClick={() => {
-            sound.playMenuSelect();
+            uiAudio.playSelect();
             onResetRoom();
           }}
           title={isPt ? 'Resetar Blocos e Sala' : 'Reset Room'}
@@ -345,7 +346,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
 
         <button
           onClick={() => {
-            sound.playMenuMove();
+            uiAudio.playMove();
             onExitTestRoom();
           }}
           title={isPt ? 'Sair da Sala' : 'Exit Room'}
@@ -586,7 +587,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
                     <div
                       key={bot.id}
                       onClick={() => {
-                        sound.playMenuMove();
+                        uiAudio.playMove();
                         setSelectedBotId(bot.id);
                       }}
                       className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border font-ui font-black text-[11px] cursor-pointer transition-all ${
@@ -752,7 +753,7 @@ export const TestRoomToolbar: React.FC<TestRoomToolbarProps> = ({
                         activeBot.character = cId;
                         activeBot.color = def.bodyColor;
                         activeBot.accentColor = def.suitColor;
-                        sound.playMenuSelect();
+                        uiAudio.playSelect();
                         onSyncHud();
                       }}
                       className="bg-white dark:bg-[#172542] border border-[#0F2B5B] dark:border-[#335596] rounded-lg px-2 py-1 text-[11px] font-ui font-bold text-[#0A1D3B] dark:text-slate-100 cursor-pointer"

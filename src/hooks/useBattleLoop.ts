@@ -1,34 +1,35 @@
 import { useEffect, MutableRefObject } from 'react';
 import { GameScreen, GameSettings } from '../game/types';
-import {
-  GameState,
-  updateGame,
-  movePlayer,
-  handleBombButtonAction,
-  handleGloveButtonAction,
-  triggerPlayerAction,
-  triggerPunchAction,
-  triggerSpecialAbility,
-  triggerMountAbility,
-} from '../game/logic';
+import { GameState } from '../game/logic';
 import { createMatchState, PlayerSlotConfig } from '../game/matchFactory';
-import { botBrain } from '../game/ai';
-import {
-  deathmatchBotBrain,
-  handleDeathmatchBombButtonAction,
-  handleDeathmatchGloveButtonAction,
-  moveDeathmatchPlayer,
-  triggerDeathmatchMountAbility,
-  triggerDeathmatchPlayerAction,
-  triggerDeathmatchPunchAction,
-  triggerDeathmatchSpecialAbility,
-  updateDeathmatchGame,
-} from '../game/deathmatch';
+import { getMatchModeAdapter } from '../game/modes/modeAdapter';
+import { gameAudioEvents } from '../game/events/gameAudioEvents';
+import { hudSnapshotStore } from '../game/hud/hudSnapshotStore';
+import { HudSyncMonitor } from '../game/hud/hudSyncMonitor';
 import { SceneManager } from '../graphics/sceneManager';
-import { appResourceManager } from '../graphics/appResourceManager';
 import { inputManager } from '../game/inputManager';
-import { sound } from '../audio/soundEngine';
 import { onlineSession } from '../game/online/onlineSession';
+import {
+  cancelStoryDropIn,
+  confirmStoryDropIn,
+  cycleStoryDropIn,
+  respawnStoryPlayerInShip,
+  startStoryDropIn,
+} from '../game/story/storyEngine';
+import { STORY_MAX_PLAYERS, type StorySectorId } from '../game/story/storyTypes';
+import type { InputDevice } from '../game/types';
+
+const STORY_DROPIN_DEVICES: ReadonlyArray<InputDevice> = [
+  'keyboard_1',
+  'keyboard_2',
+  'keyboard_3',
+  'gamepad_0',
+  'gamepad_1',
+  'gamepad_2',
+  'gamepad_3',
+  'gamepad_4',
+  'gamepad_5',
+];
 
 const FIXED_SIM_DT = 1 / 60;
 const MAX_SIM_SUBSTEPS = 4;
@@ -50,6 +51,9 @@ interface UseBattleLoopOptions {
   transitionWithFade: (action: () => void, durationMs?: number, targetScreen?: GameScreen) => void;
   onCycleCamera: () => void;
   showGamepadRef?: MutableRefObject<boolean>;
+  onStoryReadyForBridge?: () => void;
+  onStoryReadyForSector?: (sectorId: StorySectorId) => void;
+  suppressPlayerInputRef?: MutableRefObject<boolean>;
 }
 
 export function useBattleLoop({
@@ -69,6 +73,9 @@ export function useBattleLoop({
   transitionWithFade,
   onCycleCamera,
   showGamepadRef,
+  onStoryReadyForBridge,
+  onStoryReadyForSector,
+  suppressPlayerInputRef,
 }: UseBattleLoopOptions) {
   // Three.js scene initialization (mount / unmount once)
   useEffect(() => {
@@ -85,14 +92,14 @@ export function useBattleLoop({
     );
 
     gameStateRef.current = initialState;
-    appResourceManager.publishHudSnapshot({ ...initialState });
+    hudSnapshotStore.publishHudSnapshot({ ...initialState });
 
-    // Only build full 3D arena immediately if already entering playable screen;
-    // Title screen -> startMatch/enterTestRoom calls rebuildArena right before play.
     if (
       currentScreenRef.current === 'battle' ||
       currentScreenRef.current === 'test_room' ||
-      currentScreenRef.current === 'deathmatch_battle'
+      currentScreenRef.current === 'deathmatch_battle' ||
+      currentScreenRef.current === 'story_play' ||
+      currentScreenRef.current === 'story_bridge'
     ) {
       sceneManager.rebuildArena(settingsRef.current.theme, initialState);
       sceneManager.updateCameraPosition();
@@ -109,7 +116,9 @@ export function useBattleLoop({
     const isPlayableScreen =
       currentScreen === 'battle' ||
       currentScreen === 'test_room' ||
-      currentScreen === 'deathmatch_battle';
+      currentScreen === 'deathmatch_battle' ||
+      currentScreen === 'story_play' ||
+      currentScreen === 'story_bridge';
     const isOnlineActive = onlineSession.isOnlineMatch();
     if (!isPlayableScreen || (isPaused && !isOnlineActive)) {
       if (isPlayableScreen && isPaused) {
@@ -123,7 +132,6 @@ export function useBattleLoop({
         };
         window.addEventListener('keydown', handlePausedEsc);
 
-        // Also poll Start / Pause button on connected gamepads to close Pause when pressed again
         let pauseRafId = 0;
         const pollPauseButton = () => {
           if (inputManager.pollAnyGamepadPauseEdge() && inputManager.canTogglePauseNow()) {
@@ -154,54 +162,11 @@ export function useBattleLoop({
     let lastClockTime = performance.now();
     let lastRenderTime = lastClockTime - 1000 / initialTargetFps;
     let simAccumulator = 0;
-    let scenarioAmbientTimer = 2.0;
     let animId = 0;
+    let lastDropInDir: 'none' | 'left' | 'right' = 'none';
 
-    // Zero-allocation HUD dirty-check cache (eliminates per-frame string concatenations)
-    let hudInitialized = false;
-    let lastRoundState = '';
-    let lastFloorTime = -1;
-    let lastWinnerId = -2;
-    let lastSdBannerActive = -1;
-    let lastTrackTouch = false;
-    let lastActiveHumanId = -2;
-    let lastPlayerCount = -1;
-    let lastDmBlueScore = -1;
-    let lastDmRedScore = -1;
-    let lastDmTotalEvents = -1;
-    let lastDmPendingCount = -1;
-    let lastDmAlertId = '';
-    let lastDmCoinPhase = '';
-    let lastDmCoinTimerQ = -1;
-    let lastDmBlueTowerHp = -1;
-    let lastDmRedTowerHp = -1;
-    let lastDmActiveOpenTeam = '';
-    let lastDmWindowTimerSec = -1;
-    let lastDmDestroyedTeam = '';
-    let lastDmWinnerAnnounced = -1;
-    let lastDmTimeOutActive = -1;
-    const hudPlayerCache = Array.from({ length: 12 }, () => ({
-      id: -1,
-      character: '',
-      isAlive: false,
-      wins: -1,
-      mount: '',
-      flagsMask: -1,
-      heldPlayerId: -1,
-      isHeldByGlove: -1,
-      activeBombs: -1,
-      maxBombs: -1,
-      fireRadius: -1,
-      speedQ: -1,
-      curseEffect: '',
-      specQ: -1,
-      mountQ: -1,
-      abilQ: -1,
-      respawnQ: -1,
-      dmKills: -1,
-      dmDeaths: -1,
-      touchFlagsMask: -1,
-    }));
+    const hudMonitor = new HudSyncMonitor();
+    const isLocalOnlinePlayer = (id: number) => onlineSession.isLocalPlayer(id);
 
     const resetClocks = () => {
       lastClockTime = performance.now();
@@ -210,18 +175,14 @@ export function useBattleLoop({
       lastRenderTime = lastClockTime - 1000 / fps;
     };
 
-    const handleVisibilityChange = () => {
-      resetClocks();
-    };
-    const handleWindowBlur = () => {
-      resetClocks();
-    };
+    const handleVisibilityChange = () => resetClocks();
+    const handleWindowBlur = () => resetClocks();
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('blur', handleWindowBlur);
 
     const stepSimulation = (state: GameState, dt: number) => {
-      const isDeathmatch = Boolean(state.deathmatch);
+      const adapter = getMatchModeAdapter(state);
       const isOnline = onlineSession.isOnlineMatch();
       const isOnlineHost = isOnline && onlineSession.isHost();
       const isOnlineGuest = isOnline && !isOnlineHost;
@@ -231,13 +192,12 @@ export function useBattleLoop({
       let cameraToggledThisStep = false;
 
       if (isOnlineGuest) {
-        // Online Guest: poll only local human players on this device and stream inputs to Host
         for (let i = 0; i < state.players.length; i++) {
           const player = state.players[i];
           if (!player.isAi && onlineSession.isLocalPlayer(player.id)) {
             humanCount++;
+            const input = inputManager.pollPlayerInput(player.inputDevice);
             if (!isPausedRef.current) {
-              const input = inputManager.pollPlayerInput(player.inputDevice);
               if (player.isAlive && state.roundState === 'active') {
                 onlineSession.sendLocalInput(player.id, input);
               }
@@ -249,18 +209,15 @@ export function useBattleLoop({
                 cameraToggledThisStep = true;
                 onCycleCamera();
               }
-            } else {
-              const input = inputManager.pollPlayerInput(player.inputDevice);
-              if (input.pausePressed && !pauseToggledThisStep && inputManager.canTogglePauseNow()) {
-                pauseToggledThisStep = true;
-                setIsPaused(false);
-              }
+            } else if (input.pausePressed && !pauseToggledThisStep && inputManager.canTogglePauseNow()) {
+              pauseToggledThisStep = true;
+              setIsPaused(false);
             }
           }
         }
         onlineSession.interpolateGuestPlayers(state, dt);
-        if (state.roundState === 'match_over' && state.deathmatch?.defense?.destroyedTowerTeam) {
-          state.deathmatch.defense.destructionElapsed += dt;
+        if (state.roundState === 'match_over') {
+          onlineSession.stepGuestDefenseDestruction(state, dt);
         }
         inputManager.postUpdate();
         return;
@@ -273,9 +230,10 @@ export function useBattleLoop({
           const isRemoteOnHost = isOnlineHost && !onlineSession.isLocalPlayer(player.id);
           if (!isRemoteOnHost) humanCount++;
 
+          const modalLocked = Boolean(suppressPlayerInputRef?.current);
           const input = isRemoteOnHost
             ? onlineSession.consumeRemoteInput(player.id)
-            : isPausedRef.current
+            : isPausedRef.current || modalLocked
             ? null
             : inputManager.pollPlayerInput(player.inputDevice);
 
@@ -288,68 +246,35 @@ export function useBattleLoop({
           }
 
           if (input && player.isAlive && state.roundState === 'active') {
-            if (input.direction !== 'none' || Math.hypot(input.analogX, input.analogY) > 0.1) {
+            if (input.direction !== 'none' || input.analogX * input.analogX + input.analogY * input.analogY > 0.01) {
               const speedScale =
                 input.analogMagnitude > 0
                   ? Math.max(0.32, Math.min(1.0, input.analogMagnitude))
                   : 1.0;
-              if (isDeathmatch) {
-                moveDeathmatchPlayer(
-                  state,
-                  player,
-                  input.direction,
-                  dt,
-                  speedScale,
-                  input.analogX,
-                  input.analogY
-                );
-              } else {
-                movePlayer(
-                  state,
-                  player,
-                  input.direction,
-                  dt,
-                  speedScale,
-                  input.analogX,
-                  input.analogY
-                );
-              }
+              adapter.movePlayer(
+                state,
+                player,
+                input.direction,
+                dt,
+                speedScale,
+                input.analogX,
+                input.analogY
+              );
             } else {
               player.isMoving = false;
             }
 
-            if (isDeathmatch) {
-              handleDeathmatchBombButtonAction(state, player.id, input.bombHeld || input.bombPressed);
-              handleDeathmatchGloveButtonAction(state, player.id, input.glovePressed, input.gloveHeld);
-              if (input.punchPressed) triggerDeathmatchPunchAction(state, player.id);
-              if (input.actionPressed) triggerDeathmatchPlayerAction(state, player.id);
-              if (input.specialPressed) triggerDeathmatchSpecialAbility(state, player.id);
-              if (input.mountPressed) triggerDeathmatchMountAbility(state, player.id);
-            } else {
-              handleBombButtonAction(state, player.id, input.bombHeld || input.bombPressed);
-              handleGloveButtonAction(state, player.id, input.glovePressed, input.gloveHeld);
-
-              if (input.punchPressed) {
-                triggerPunchAction(state, player.id);
-              }
-
-              if (input.actionPressed) {
-                triggerPlayerAction(state, player.id);
-              }
-
-              if (input.specialPressed) {
-                triggerSpecialAbility(state, player.id);
-              }
-
-              if (input.mountPressed) {
-                triggerMountAbility(state, player.id);
-              }
-            }
+            adapter.handleBombButton(state, player.id, input.bombHeld || input.bombPressed);
+            adapter.handleGloveButton(state, player.id, input.glovePressed, input.gloveHeld);
+            if (input.punchPressed) adapter.triggerPunch(state, player.id);
+            if (input.actionPressed) adapter.triggerAction(state, player.id);
+            if (input.specialPressed) adapter.triggerSpecial(state, player.id);
+            if (input.mountPressed) adapter.triggerMount(state, player.id);
           } else {
             player.isMoving = false;
           }
 
-          if (input && !isRemoteOnHost) {
+          if (input && !isRemoteOnHost && !state.story?.isShipInterior) {
             if (input.pausePressed && !pauseToggledThisStep && inputManager.canTogglePauseNow()) {
               pauseToggledThisStep = true;
               setIsPaused((prev) => !prev);
@@ -360,10 +285,72 @@ export function useBattleLoop({
               onCycleCamera();
             }
           }
+          if (input && !isRemoteOnHost && state.story?.isShipInterior) {
+            if (input.cameraPressed && !cameraToggledThisStep) {
+              cameraToggledThisStep = true;
+              onCycleCamera();
+            }
+            // Fallen player presses START inside Bomber-One to respawn at ship center
+            if (!player.isAlive && input.pausePressed) {
+              respawnStoryPlayerInShip(state, player.id);
+              hudSnapshotStore.publishHudSnapshot({ ...state });
+            }
+          }
         }
       }
 
-      // All-bot match (0 human players): still listen for Start (Pause) & Select (Cycle bot camera)
+      // Drop-in co-op inside Space Station Hangar (up to 6 players): unassigned devices press START
+      if (
+        state.story?.isShipInterior &&
+        state.story.phase === 'ship_interior' &&
+        !isPausedRef.current &&
+        !suppressPlayerInputRef?.current
+      ) {
+        const story = state.story;
+        const pending = story.pendingDropIn;
+        if (pending) {
+          const dInput = inputManager.pollPlayerInput(pending.device as InputDevice);
+          const dirNow: 'none' | 'left' | 'right' =
+            dInput.direction === 'left' || dInput.analogX < -0.55
+              ? 'left'
+              : dInput.direction === 'right' || dInput.analogX > 0.55
+              ? 'right'
+              : 'none';
+          if (dirNow !== lastDropInDir) {
+            if (dirNow === 'left') cycleStoryDropIn(state, -1);
+            else if (dirNow === 'right') cycleStoryDropIn(state, 1);
+            lastDropInDir = dirNow;
+          }
+          if (dInput.bombPressed) {
+            const spawned = confirmStoryDropIn(state);
+            if (spawned) {
+              hudSnapshotStore.publishHudSnapshot({ ...state });
+            }
+            lastDropInDir = 'none';
+          } else if (dInput.pausePressed || dInput.mountPressed) {
+            cancelStoryDropIn(state);
+            lastDropInDir = 'none';
+          }
+        } else {
+          lastDropInDir = 'none';
+          const currentHumans = state.players.filter((p) => !p.isAi);
+          if (currentHumans.length < STORY_MAX_PLAYERS) {
+            const usedDevices = new Set(currentHumans.map((p) => p.inputDevice));
+            for (let di = 0; di < STORY_DROPIN_DEVICES.length; di++) {
+              const dev = STORY_DROPIN_DEVICES[di];
+              if (usedDevices.has(dev)) continue;
+              const probe = inputManager.pollPlayerInput(dev);
+              if (probe.pausePressed) {
+                if (startStoryDropIn(state, dev)) {
+                  hudSnapshotStore.publishHudSnapshot({ ...state });
+                }
+                break;
+              }
+            }
+          }
+        }
+      }
+
       if (humanCount === 0) {
         const sysEdges = inputManager.pollSystemGamepadEdges();
         if (sysEdges.pausePressed && !pauseToggledThisStep && inputManager.canTogglePauseNow()) {
@@ -379,20 +366,12 @@ export function useBattleLoop({
       // 2. AI Bots update (fixed timestep)
       if (state.roundState === 'active') {
         const aiStart = performance.now();
-        if (isDeathmatch) {
-          deathmatchBotBrain.update(state, dt);
-        } else {
-          botBrain.update(state, dt);
-        }
+        adapter.updateAi(state, dt);
         sceneManagerRef.current?.recordAiDuration(performance.now() - aiStart);
       }
 
       // 3. Simulation step (fixed timestep)
-      if (isDeathmatch) {
-        updateDeathmatchGame(state, dt);
-      } else {
-        updateGame(state, dt);
-      }
+      adapter.updateSimulation(state, dt);
 
       // 4. Broadcast authoritative online state snapshot if Host
       if (isOnlineHost) {
@@ -414,12 +393,13 @@ export function useBattleLoop({
           sceneManager &&
           (activeScreen === 'battle' ||
             activeScreen === 'test_room' ||
-            activeScreen === 'deathmatch_battle') &&
+            activeScreen === 'deathmatch_battle' ||
+            activeScreen === 'story_play' ||
+            activeScreen === 'story_bridge') &&
           (!isPausedRef.current || onlineSession.isOnlineMatch()) &&
           !document.hidden;
 
         if (activePlay && state && sceneManager) {
-          // 1. Fixed-timestep simulation accumulation (decoupled from render FPS)
           const rawWallDt = Math.max(0, (currentTime - lastClockTime) * 0.001);
           lastClockTime = currentTime;
           const clampedWallDt = Math.min(rawWallDt, 0.1);
@@ -439,48 +419,45 @@ export function useBattleLoop({
             ranStep = true;
           }
 
-          if (state.roundState === 'active') {
-            scenarioAmbientTimer -= clampedWallDt;
-            if (scenarioAmbientTimer <= 0) {
-              sound.playScenarioVariant(state.deathmatch?.arenaId || settingsRef.current.theme);
-              scenarioAmbientTimer = 2.5 + Math.random() * 5.0;
-            }
+          // Story Mode: Bomber-One completed departure flight -> transition cleanly to Space Station or chosen sector
+          if (
+            ranStep &&
+            state.story?.phase === 'ready_for_bridge' &&
+            !victoryTransitionTriggeredRef.current
+          ) {
+            victoryTransitionTriggeredRef.current = true;
+            onStoryReadyForBridge?.();
+          }
+          if (
+            ranStep &&
+            state.story?.phase === 'ready_for_sector' &&
+            state.story.pendingLaunchSectorId &&
+            !victoryTransitionTriggeredRef.current
+          ) {
+            const nextSectorId = state.story.pendingLaunchSectorId;
+            state.story.pendingLaunchSectorId = null;
+            victoryTransitionTriggeredRef.current = true;
+            onStoryReadyForSector?.(nextSectorId);
           }
 
-          // 2. Automatic victory screen transition after celebration / match end
+          // Automatic victory screen transition after celebration / match end
           if (
             ranStep &&
             !state.isTestRoom &&
+            !state.story &&
             (state.roundState === 'round_over' || state.roundState === 'match_over') &&
             !victoryTransitionTriggeredRef.current
           ) {
-            if (state.deathmatch) {
-              if (state.roundState === 'match_over' && state.roundStateTimer <= 0.05) {
-                victoryTransitionTriggeredRef.current = true;
-                transitionWithFade(
-                  () => {
-                    currentScreenRef.current = 'deathmatch_victory';
-                    setCurrentScreen('deathmatch_victory');
-                  },
-                  450,
-                  'deathmatch_victory'
-                );
-              }
-            } else if (state.roundStateTimer <= 0.05) {
+            const adapter = getMatchModeAdapter(state);
+            const nextScreen = adapter.getVictoryTargetScreen(
+              state,
+              settingsRef.current.roundsToWin
+            );
+            if (nextScreen) {
               victoryTransitionTriggeredRef.current = true;
-              setLastWinnerId(state.winnerPlayerId);
-
-              let isChampion = state.roundState === 'match_over';
-              if (!isChampion) {
-                for (let pi = 0; pi < state.players.length; pi++) {
-                  if (state.players[pi].wins >= settingsRef.current.roundsToWin) {
-                    isChampion = true;
-                    break;
-                  }
-                }
+              if (adapter.mode === 'classic') {
+                setLastWinnerId(state.winnerPlayerId);
               }
-
-              const nextScreen: GameScreen = isChampion ? 'battle_champion' : 'round_victory';
               transitionWithFade(
                 () => {
                   currentScreenRef.current = nextScreen;
@@ -492,7 +469,7 @@ export function useBattleLoop({
             }
           }
 
-          // 3. Render frequency throttling honoring targetFps (30 / 60 / 120 FPS)
+          // Render frequency throttling honoring targetFps (30 / 60 / 120 FPS)
           const targetFps = settingsRef.current.targetFps || 60;
           const minRenderMs = 1000 / targetFps;
           const elapsedSinceRender = currentTime - lastRenderTime;
@@ -510,181 +487,12 @@ export function useBattleLoop({
                   : currentTime;
             }
 
-            // Zero-allocation HUD dirty-check reconciliation synced with render ticks
-            const trackTouchButtons = Boolean(showGamepadRef?.current);
-            let activeHumanId = -1;
-            if (trackTouchButtons) {
-              const online = onlineSession.isOnlineMatch();
-              for (let pi = 0; pi < state.players.length; pi++) {
-                const candidate = state.players[pi];
-                if (!candidate.isAi && (!online || onlineSession.isLocalPlayer(candidate.id))) {
-                  activeHumanId = candidate.id;
-                  break;
-                }
-              }
-              if (activeHumanId === -1 && state.players.length > 0) {
-                activeHumanId = state.players[0].id;
-              }
-            }
-            const floorTime = Math.floor(state.timeRemaining);
-            const winnerId = state.winnerPlayerId ?? -1;
-            const sdBannerActive =
-              state.suddenDeathBannerTimer && state.suddenDeathBannerTimer > 0 ? 1 : 0;
-            const dm = state.deathmatch;
-            const dmBlueScore = dm ? dm.teamScores.blue : -1;
-            const dmRedScore = dm ? dm.teamScores.red : -1;
-            const dmTotalEvents = dm ? dm.totalEventsCount : -1;
-            const dmPendingCount = dm ? dm.pendingSpawns.length : -1;
-            const dmAlertId = dm?.activeHudAlert && dm.activeHudAlert.timer > 0 ? dm.activeHudAlert.id : '';
-            const def = dm?.defense;
-            const dmCoinPhase = def ? def.coinToss.phase : '';
-            const dmCoinTimerQ = def ? Math.ceil(def.coinToss.phaseTimer * 30) : -1;
-            const dmBlueTowerHp = def ? Math.ceil(def.towers.blue.hp) : -1;
-            const dmRedTowerHp = def ? Math.ceil(def.towers.red.hp) : -1;
-            const dmActiveOpenTeam = def?.activeOpenTeam || '';
-            const dmWindowTimerSec = def
-              ? Math.ceil(def.activeOpenTeam ? def.openWindowRemaining : def.nextCycleRemaining)
-              : -1;
-            const dmDestroyedTeam = def?.destroyedTowerTeam || '';
-            const dmWinnerAnnounced = def?.winnerAnnounced ? 1 : 0;
-            const dmTimeOutActive = dm?.timeOutActive ? 1 : 0;
-
-            let hudDirty =
-              !hudInitialized ||
-              lastRoundState !== state.roundState ||
-              lastFloorTime !== floorTime ||
-              lastWinnerId !== winnerId ||
-              lastSdBannerActive !== sdBannerActive ||
-              lastTrackTouch !== trackTouchButtons ||
-              lastActiveHumanId !== activeHumanId ||
-              lastPlayerCount !== state.players.length ||
-              lastDmBlueScore !== dmBlueScore ||
-              lastDmRedScore !== dmRedScore ||
-              lastDmTotalEvents !== dmTotalEvents ||
-              lastDmPendingCount !== dmPendingCount ||
-              lastDmAlertId !== dmAlertId ||
-              lastDmCoinPhase !== dmCoinPhase ||
-              lastDmCoinTimerQ !== dmCoinTimerQ ||
-              lastDmBlueTowerHp !== dmBlueTowerHp ||
-              lastDmRedTowerHp !== dmRedTowerHp ||
-              lastDmActiveOpenTeam !== dmActiveOpenTeam ||
-              lastDmWindowTimerSec !== dmWindowTimerSec ||
-              lastDmDestroyedTeam !== dmDestroyedTeam ||
-              lastDmWinnerAnnounced !== dmWinnerAnnounced ||
-              lastDmTimeOutActive !== dmTimeOutActive;
-
-            const count = Math.min(state.players.length, hudPlayerCache.length);
-            for (let pi = 0; pi < count; pi++) {
-              const pl = state.players[pi];
-              const slot = hudPlayerCache[pi];
-              const mountStr = pl.mount || '';
-              const flagsMask =
-                (pl.hasHeart ? 1 : 0) |
-                (pl.hasThrow ? 2 : 0) |
-                (pl.hasPunch ? 4 : 0) |
-                (pl.hasKick ? 8 : 0) |
-                (pl.hasPierce ? 16 : 0) |
-                (pl.hasRubber ? 32 : 0) |
-                (pl.hasRemote ? 64 : 0) |
-                (pl.heldBomb ? 128 : 0) |
-                (pl.specialPrepared ? 256 : 0) |
-                (pl.isShieldedByAegis ? 512 : 0) |
-                (pl.isTrainingDummy ? 1024 : 0);
-              const heldId = pl.heldPlayerId ?? 0;
-              const heldByGlove = pl.isHeldByGlove ?? 0;
-              const speedQ = Math.round(pl.speed * 100);
-              const respawnQ = pl.isAlive ? 0 : Math.ceil((pl.respawnTimer || 0) * 10);
-              const dmStats = dm?.playerStats[pl.id];
-              const dmKills = dmStats ? dmStats.kills : 0;
-              const dmDeaths = dmStats ? dmStats.deaths : 0;
-
-              let specQ = 0;
-              let mountQ = 0;
-              let abilQ = 0;
-              let touchFlagsMask = 0;
-              if (trackTouchButtons && pl.id === activeHumanId) {
-                specQ = Math.ceil((pl.specialCooldown || 0) * 4);
-                mountQ = Math.ceil((pl.mountCooldown || 0) * 4);
-                abilQ = Math.ceil((pl.abilityCooldown || 0) * 10);
-                touchFlagsMask =
-                  (pl.isElevatedOnBlock ? 1 : 0) |
-                  (pl.clampHeldTarget ? 2 : 0) |
-                  (pl.stunTimer > 0 ? 4 : 0) |
-                  (pl.mountAbilityAnimationTimer && pl.mountAbilityAnimationTimer > 0 ? 8 : 0);
-              }
-
-              if (
-                !hudInitialized ||
-                slot.id !== pl.id ||
-                slot.character !== pl.character ||
-                slot.isAlive !== pl.isAlive ||
-                slot.wins !== pl.wins ||
-                slot.mount !== mountStr ||
-                slot.flagsMask !== flagsMask ||
-                slot.heldPlayerId !== heldId ||
-                slot.isHeldByGlove !== heldByGlove ||
-                slot.activeBombs !== pl.activeBombs ||
-                slot.maxBombs !== pl.maxBombs ||
-                slot.fireRadius !== pl.fireRadius ||
-                slot.speedQ !== speedQ ||
-                slot.curseEffect !== pl.curseEffect ||
-                slot.specQ !== specQ ||
-                slot.mountQ !== mountQ ||
-                slot.abilQ !== abilQ ||
-                slot.respawnQ !== respawnQ ||
-                slot.dmKills !== dmKills ||
-                slot.dmDeaths !== dmDeaths ||
-                slot.touchFlagsMask !== touchFlagsMask
-              ) {
-                hudDirty = true;
-                slot.id = pl.id;
-                slot.character = pl.character;
-                slot.isAlive = pl.isAlive;
-                slot.wins = pl.wins;
-                slot.mount = mountStr;
-                slot.flagsMask = flagsMask;
-                slot.heldPlayerId = heldId;
-                slot.isHeldByGlove = heldByGlove;
-                slot.activeBombs = pl.activeBombs;
-                slot.maxBombs = pl.maxBombs;
-                slot.fireRadius = pl.fireRadius;
-                slot.speedQ = speedQ;
-                slot.curseEffect = pl.curseEffect;
-                slot.specQ = specQ;
-                slot.mountQ = mountQ;
-                slot.abilQ = abilQ;
-                slot.respawnQ = respawnQ;
-                slot.dmKills = dmKills;
-                slot.dmDeaths = dmDeaths;
-                slot.touchFlagsMask = touchFlagsMask;
-              }
-            }
-
-            if (hudDirty) {
-              hudInitialized = true;
-              lastRoundState = state.roundState;
-              lastFloorTime = floorTime;
-              lastWinnerId = winnerId;
-              lastSdBannerActive = sdBannerActive;
-              lastTrackTouch = trackTouchButtons;
-              lastActiveHumanId = activeHumanId;
-              lastPlayerCount = state.players.length;
-              lastDmBlueScore = dmBlueScore;
-              lastDmRedScore = dmRedScore;
-              lastDmTotalEvents = dmTotalEvents;
-              lastDmPendingCount = dmPendingCount;
-              lastDmAlertId = dmAlertId;
-              lastDmCoinPhase = dmCoinPhase;
-              lastDmCoinTimerQ = dmCoinTimerQ;
-              lastDmBlueTowerHp = dmBlueTowerHp;
-              lastDmRedTowerHp = dmRedTowerHp;
-              lastDmActiveOpenTeam = dmActiveOpenTeam;
-              lastDmWindowTimerSec = dmWindowTimerSec;
-              lastDmDestroyedTeam = dmDestroyedTeam;
-              lastDmWinnerAnnounced = dmWinnerAnnounced;
-              lastDmTimeOutActive = dmTimeOutActive;
-              appResourceManager.publishHudSnapshot({ ...state });
-            }
+            hudMonitor.syncIfDirty(
+              state,
+              Boolean(showGamepadRef?.current),
+              onlineSession.isOnlineMatch(),
+              isLocalOnlinePlayer
+            );
 
             sceneManager.sync(state, renderDt);
           }
@@ -698,7 +506,9 @@ export function useBattleLoop({
       if (
         (currentScreenRef.current === 'battle' ||
           currentScreenRef.current === 'test_room' ||
-          currentScreenRef.current === 'deathmatch_battle') &&
+          currentScreenRef.current === 'deathmatch_battle' ||
+          currentScreenRef.current === 'story_play' ||
+          currentScreenRef.current === 'story_bridge') &&
         (!isPausedRef.current || onlineSession.isOnlineMatch())
       ) {
         animId = requestAnimationFrame(loop);
@@ -712,5 +522,5 @@ export function useBattleLoop({
       window.removeEventListener('blur', handleWindowBlur);
       cancelAnimationFrame(animId);
     };
-  }, [currentScreen, isPaused, transitionWithFade, onCycleCamera]);
+  }, [currentScreen, isPaused, transitionWithFade, onCycleCamera, onStoryReadyForBridge, onStoryReadyForSector]);
 }

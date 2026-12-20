@@ -1,111 +1,29 @@
 import { BOMB_FUSE_TIME, FLAME_DURATION, getCharacterBombColor } from '../constants';
-import { BombEntity, Direction, FlameCell, PlayerStats } from '../types';
-import { sound } from '../../audio/soundEngine';
+import { BombEntity, FlameCell, PlayerStats } from '../types';
+import { gameAudioEvents } from '../events/gameAudioEvents';
 import { GameState, getCols, getRows, getOverlappingPlayerIds, setGridCellItem } from './types';
 import { punchForward } from './bombSystem';
-import { killPlayer } from './movementSystem';
+import { dismountPlayer, killPlayer } from './movementSystem';
+import {
+  computeClassicHopperLandingSpot,
+  findGroundedBombAt,
+  findPlayerById,
+  getAngleFromDirection,
+  getDirectionFromAngle,
+  getFacingVector,
+  hasAnyBombAt,
+  nextEngineId,
+} from './engineHelpers';
+import { isStoryTileBlocked } from '../story/storyWorldGenerator';
+import { dispatchStoryDamageToEntity } from '../story/storyCombatResolver';
 
-function findPlayerById(players: PlayerStats[], id: number): PlayerStats | undefined {
-  for (let i = 0; i < players.length; i++) {
-    if (players[i].id === id) return players[i];
-  }
-  return undefined;
-}
-
-function hasAnyBombAt(bombs: BombEntity[], x: number, y: number): boolean {
-  for (let i = 0; i < bombs.length; i++) {
-    if (bombs[i].x === x && bombs[i].y === y) return true;
-  }
-  return false;
-}
-
-function findGroundedBombAt(bombs: BombEntity[], x: number, y: number): BombEntity | undefined {
-  for (let i = 0; i < bombs.length; i++) {
-    const b = bombs[i];
-    if (!b.isFlying && !b.isHeld && b.x === x && b.y === y) return b;
-  }
-  return undefined;
-}
-
-function getFacingVector(dir: Direction): { dx: number; dy: number; ndx: number; ndy: number } {
-  let dx = 0;
-  let dy = 0;
-  if (dir.includes('up')) dy = -1;
-  else if (dir.includes('down')) dy = 1;
-  if (dir.includes('left')) dx = -1;
-  else if (dir.includes('right')) dx = 1;
-  if (dx === 0 && dy === 0) dy = 1;
-  const len = Math.hypot(dx, dy) || 1;
-  return { dx, dy, ndx: dx / len, ndy: dy / len };
-}
-
-export function getAngleFromDirection(dir: Direction): number {
-  const { ndx, ndy } = getFacingVector(dir);
-  return Math.atan2(ndx, ndy);
-}
-
-export function getDirectionFromAngle(angle: number): Direction {
-  const vx = Math.sin(angle);
-  const vy = Math.cos(angle);
-  const octAngle = Math.atan2(vy, vx);
-  const oct = Math.round(octAngle / (Math.PI / 4));
-  switch (oct) {
-    case 0:
-      return 'right';
-    case 1:
-      return 'down_right';
-    case 2:
-      return 'down';
-    case 3:
-      return 'down_left';
-    case 4:
-    case -4:
-      return 'left';
-    case -3:
-      return 'up_left';
-    case -2:
-      return 'up';
-    case -1:
-      return 'up_right';
-    default:
-      return 'down';
-  }
-}
-
-export function computeClassicHopperLandingSpot(
-  state: GameState,
-  startX: number,
-  startY: number,
-  angle: number
-): { x: number; y: number } {
-  const cols = getCols(state);
-  const rows = getRows(state);
-  const ndx = Math.sin(angle);
-  const ndy = Math.cos(angle);
-  const threshold = 0.3827; // sin(22.5 deg) -> clean 8-way grid ray step
-  const dx = Math.abs(ndx) >= threshold ? Math.sign(ndx) : 0;
-  const dy = Math.abs(ndy) >= threshold ? Math.sign(ndy) : 0;
-  const stepX = dx === 0 && dy === 0 ? 0 : dx;
-  const stepY = dx === 0 && dy === 0 ? 1 : dy;
-
-  for (let dist = 10; dist >= 1; dist--) {
-    const tx = Math.round(startX + stepX * dist);
-    const ty = Math.round(startY + stepY * dist);
-    if (tx >= 1 && tx <= cols - 2 && ty >= 1 && ty <= rows - 2) {
-      const c = state.grid[ty]?.[tx];
-      if (c && c.type === 'empty' && !hasAnyBombAt(state.bombs, tx, ty)) {
-        return { x: tx, y: ty };
-      }
-    }
-  }
-  return { x: Math.round(startX), y: Math.round(startY) };
-}
+export { getAngleFromDirection, getDirectionFromAngle, computeClassicHopperLandingSpot };
 
 /**
  * Trigger player punch attack directly (for dedicated SOCO button), respecting punch item and cooldown
  */
 export function triggerPunchAction(state: GameState, playerId: number): boolean {
-  if (state.roundState !== 'active') return false;
+  if (state.roundState !== 'active' || state.story?.isShipInterior) return false;
   const player = findPlayerById(state.players, playerId);
   if (!player || !player.isAlive || player.abilityCooldown > 0 || player.stunTimer > 0 || (player.vektorPrepTimer && player.vektorPrepTimer > 0)) return false;
   if (!player.hasPunch) return false;
@@ -121,7 +39,7 @@ export function triggerPunchAction(state: GameState, playerId: number): boolean 
  * Trigger player / mount special action (Mount Jump, Dash, Brake, or Punch)
  */
 export function triggerPlayerAction(state: GameState, playerId: number): boolean {
-  if (state.roundState !== 'active') return false;
+  if (state.roundState !== 'active' || state.story?.isShipInterior) return false;
 
   const player = findPlayerById(state.players, playerId);
   if (!player || !player.isAlive || player.abilityCooldown > 0 || player.stunTimer > 0 || (player.vektorPrepTimer && player.vektorPrepTimer > 0)) return false;
@@ -153,7 +71,7 @@ export function triggerPlayerAction(state: GameState, playerId: number): boolean
         player.x = targetX;
         player.y = targetY;
         player.abilityCooldown = 1.0;
-        sound.playMountAbility(player.mount);
+        gameAudioEvents.playMountAbility(player.mount);
         return true;
       }
     }
@@ -168,11 +86,11 @@ export function triggerPlayerAction(state: GameState, playerId: number): boolean
       }
     }
     player.abilityCooldown = 0.6;
-    sound.playMountAbility(player.mount);
+    gameAudioEvents.playMountAbility(player.mount);
     return true;
   } else if (player.mount === 'pink_digger') {
     player.abilityCooldown = 0.8;
-    sound.playMountAbility(player.mount);
+    gameAudioEvents.playMountAbility(player.mount);
     return true;
   }
 
@@ -216,22 +134,22 @@ export function executeVektorDash(state: GameState, player: PlayerStats): boolea
     const ty = originY + dy * step;
     if (tx < 1 || tx > cols - 2 || ty < 1 || ty > rows - 2) break;
     const cell = state.grid[ty]?.[tx];
-    if (!cell || cell.type === 'hard_block' || cell.type === 'soft_block') break;
+    if (!cell || cell.type === 'hard_block' || cell.type === 'soft_block' || (state.story && isStoryTileBlocked(state, tx, ty))) break;
     finalX = tx;
     finalY = ty;
     traversedCells.push({ x: tx, y: ty });
   }
 
   if (traversedCells.length === 0) {
-    sound.playSpecialAbility('vektor');
+    gameAudioEvents.playSpecialAbility('vektor');
     return false;
   }
 
-  const trailId = `vtrail_${Date.now()}_${player.id}_${Math.random().toString(36).slice(2, 7)}`;
+  const trailId = nextEngineId('vtrail');
 
   for (const c of traversedCells) {
     state.laserHazards.push({
-      id: `laser_${Date.now()}_${c.x}_${c.y}_${Math.random()}`,
+      id: nextEngineId('laser'),
       x: c.x,
       y: c.y,
       timer: 3.0,
@@ -250,18 +168,20 @@ export function executeVektorDash(state: GameState, player: PlayerStats): boolea
         const ody = other.y - c.y;
         if (odx * odx + ody * ody < 0.4225) {
           if (other.isShieldedByAegis) continue;
-          if (other.mount) {
-            other.mount = null;
+          if (state.story) {
+            dispatchStoryDamageToEntity(state, other, player.id, trailId);
+          } else if (other.mount) {
+            dismountPlayer(other);
             other.isInvulnerable = true;
             other.invulnerableTimer = 1.8;
-            sound.playMountDeath();
+            gameAudioEvents.playMountDeath();
           } else if (other.hasHeart) {
             other.hasHeart = false;
             other.isInvulnerable = true;
             other.invulnerableTimer = 3.0;
             other.heartSaved = true;
             other.heartEffectTimer = 3.0;
-            sound.playMountHit();
+            gameAudioEvents.playMountHit();
           } else {
             killPlayer(other);
           }
@@ -275,7 +195,7 @@ export function executeVektorDash(state: GameState, player: PlayerStats): boolea
   player.x = finalX;
   player.y = finalY;
   player.vektorDashTimer = 0.35;
-  sound.playSpecialAbility('vektor');
+  gameAudioEvents.playSpecialAbility('vektor');
   return true;
 }
 
@@ -283,7 +203,7 @@ export function executeVektorDash(state: GameState, player: PlayerStats): boolea
  * Trigger exclusive character combat ability
  */
 export function triggerSpecialAbility(state: GameState, playerId: number): boolean {
-  if (state.roundState !== 'active') return false;
+  if (state.roundState !== 'active' || state.story?.isShipInterior) return false;
   const player = findPlayerById(state.players, playerId);
   if (
     !player ||
@@ -309,7 +229,7 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
       player.specialAimAngle = getAngleFromDirection(player.direction);
       player.isMoving = false;
       player.specialCooldown = player.specialMaxCooldown;
-      sound.playSpecialAbility('vektor');
+      gameAudioEvents.playSpecialAbility('vektor');
       return true;
     }
 
@@ -319,7 +239,7 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
       if (hasAnyBombAt(state.bombs, px, py)) return false;
 
       const volcanoBomb: BombEntity = {
-        id: `volcano_bomb_${Date.now()}`,
+        id: nextEngineId('volcano_bomb'),
         x: px,
         y: py,
         ownerId: player.id,
@@ -339,7 +259,7 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
       state.bombs.push(volcanoBomb);
       player.activeBombs++;
       player.specialCooldown = player.specialMaxCooldown;
-      sound.playBombDrop();
+      gameAudioEvents.playBombDrop();
       return true;
     }
 
@@ -349,7 +269,7 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
       if (hasAnyBombAt(state.bombs, px, py)) return false;
 
       const sproutMine: BombEntity = {
-        id: `sprout_mine_${Date.now()}`,
+        id: nextEngineId('sprout_mine'),
         x: px,
         y: py,
         ownerId: player.id,
@@ -370,7 +290,7 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
       state.bombs.push(sproutMine);
       player.activeBombs++;
       player.specialCooldown = player.specialMaxCooldown;
-      sound.playBombDrop();
+      gameAudioEvents.playBombDrop();
       return true;
     }
 
@@ -382,7 +302,7 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
       if (hasAnyBombAt(state.bombs, px, py)) return false;
 
       const prismaticBomb: BombEntity = {
-        id: `prism_bomb_${Date.now()}_${Math.random()}`,
+        id: nextEngineId('prism_bomb'),
         x: px,
         y: py,
         ownerId: player.id,
@@ -403,7 +323,7 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
       player.activeBombs++;
       player.specialPrepared = false;
       player.specialCooldown = player.specialMaxCooldown;
-      sound.playBombDrop();
+      gameAudioEvents.playBombDrop();
       return true;
     }
 
@@ -413,7 +333,7 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
       if (hasAnyBombAt(state.bombs, px, py)) return false;
 
       const shockBomb: BombEntity = {
-        id: `fuse_shock_bomb_${Date.now()}`,
+        id: nextEngineId('fuse_shock'),
         x: px,
         y: py,
         ownerId: player.id,
@@ -433,7 +353,7 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
       state.bombs.push(shockBomb);
       player.activeBombs++;
       player.specialCooldown = player.specialMaxCooldown;
-      sound.playBombDrop();
+      gameAudioEvents.playBombDrop();
       return true;
     }
 
@@ -441,7 +361,7 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
       player.isShieldedByAegis = true;
       player.specialActiveTimer = 3.5;
       player.specialCooldown = player.specialMaxCooldown;
-      sound.playSpecialAbility('aegis');
+      gameAudioEvents.playSpecialAbility('aegis');
       return true;
     }
 
@@ -459,7 +379,7 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
       player.hopperTargetY = land.y;
       player.specialAimAngle = aimAngle;
       player.specialCooldown = player.specialMaxCooldown;
-      sound.playSpecialAbility('hopper');
+      gameAudioEvents.playSpecialAbility('hopper');
       return true;
     }
 
@@ -469,7 +389,7 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
       if (hasAnyBombAt(state.bombs, px, py)) return false;
 
       const echoBomb: BombEntity = {
-        id: `echo_bomb_${Date.now()}`,
+        id: nextEngineId('echo_bomb'),
         x: px,
         y: py,
         ownerId: player.id,
@@ -489,7 +409,7 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
       state.bombs.push(echoBomb);
       player.activeBombs++;
       player.specialCooldown = player.specialMaxCooldown;
-      sound.playBombDrop();
+      gameAudioEvents.playBombDrop();
       return true;
     }
 
@@ -521,7 +441,7 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
         player.clampHoldTimer = 5.0;
         player.clampGrabTimer = 0.32;
         player.specialCooldown = player.specialMaxCooldown || 2.5;
-        sound.playClampGrab();
+        gameAudioEvents.playClampGrab();
         return true;
       }
 
@@ -543,12 +463,12 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
         player.clampHoldTimer = 5.0;
         player.clampGrabTimer = 0.32;
         player.specialCooldown = player.specialMaxCooldown || 2.5;
-        sound.playClampGrab();
+        gameAudioEvents.playClampGrab();
         return true;
       }
 
       const newClawBomb: BombEntity = {
-        id: `clamp_claw_bomb_${Date.now()}`,
+        id: nextEngineId('clamp_claw'),
         x: px,
         y: py,
         ownerId: player.id,
@@ -572,7 +492,7 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
       player.clampHoldTimer = 5.0;
       player.clampGrabTimer = 0.32;
       player.specialCooldown = player.specialMaxCooldown || 2.5;
-      sound.playClampGrab();
+      gameAudioEvents.playClampGrab();
       return true;
     }
 
@@ -582,7 +502,7 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
       if (hasAnyBombAt(state.bombs, px, py)) return false;
 
       const solarBomb: BombEntity = {
-        id: `nova_solar_bomb_${Date.now()}`,
+        id: nextEngineId('nova_solar'),
         x: px,
         y: py,
         ownerId: player.id,
@@ -602,7 +522,7 @@ export function triggerSpecialAbility(state: GameState, playerId: number): boole
       state.bombs.push(solarBomb);
       player.activeBombs++;
       player.specialCooldown = player.specialMaxCooldown;
-      sound.playBombDrop();
+      gameAudioEvents.playBombDrop();
       return true;
     }
   }
@@ -671,7 +591,7 @@ export function hurlClampTarget(state: GameState, player: PlayerStats) {
       bomb.flyLastHitPlayerId = null;
       bomb.flyTimer = 0;
       bomb.flyDuration = 0.55;
-      sound.playClampThrow();
+      gameAudioEvents.playClampThrow();
     }
   } else if (target.type === 'player' && typeof target.id === 'number') {
     const heldPlayer = findPlayerById(state.players, target.id);
@@ -685,7 +605,7 @@ export function hurlClampTarget(state: GameState, player: PlayerStats) {
         targetX,
         targetY,
       };
-      sound.playClampThrow();
+      gameAudioEvents.playClampThrow();
     }
   }
 }
@@ -696,7 +616,7 @@ export function firePakupakuMissile(state: GameState, player: PlayerStats) {
   const spawnY = player.y + ndy * 0.08;
   if (!state.mountProjectiles) state.mountProjectiles = [];
   state.mountProjectiles.push({
-    id: `missile_${Date.now()}_${Math.random()}`,
+    id: nextEngineId('missile'),
     type: 'missile',
     ownerId: player.id,
     x: spawnX,
@@ -711,8 +631,8 @@ export function firePakupakuMissile(state: GameState, player: PlayerStats) {
     explodeRadius: 5,
     flightHeight: 0.99,
   });
-  sound.playMountProjectileMissile(0);
-  sound.playMissileJetThrust(0);
+  gameAudioEvents.playMountProjectileMissile(0);
+  gameAudioEvents.playMissileJetThrust(0);
 }
 
 export function fireBazookaBlast(state: GameState, player: PlayerStats) {
@@ -730,6 +650,9 @@ export function fireBazookaBlast(state: GameState, player: PlayerStats) {
     if (fx < 1 || fx > cols - 2 || fy < 1 || fy > rows - 2) break;
     const cell = state.grid[fy]?.[fx];
     if (!cell || cell.type === 'hard_block') break;
+    if (state.story && isStoryTileBlocked(state, fx, fy)) {
+      break;
+    }
 
     reachedSteps = r;
 
@@ -794,7 +717,7 @@ export function fireBazookaBlast(state: GameState, player: PlayerStats) {
 
   if (!state.mountEffects) state.mountEffects = [];
   state.mountEffects.push({
-    id: `bazooka_beam_${Date.now()}_${Math.random()}`,
+    id: nextEngineId('bazooka_beam'),
     type: 'bazooka_beam',
     ownerId: player.id,
     x: player.x + ndx * 0.45,
@@ -808,15 +731,15 @@ export function fireBazookaBlast(state: GameState, player: PlayerStats) {
     direction: player.direction,
   });
 
-  sound.playMountProjectilePlasma();
-  sound.playExplosion();
+  gameAudioEvents.playMountProjectilePlasma();
+  gameAudioEvents.playExplosion();
 }
 
 export function fireSolleonRoar(state: GameState, player: PlayerStats) {
   const { ndx, ndy } = getFacingVector(player.direction);
   if (!state.mountEffects) state.mountEffects = [];
   state.mountEffects.push({
-    id: `solleon_roar_${Date.now()}_${Math.random()}`,
+    id: nextEngineId('solleon_roar'),
     type: 'solleon_roar',
     ownerId: player.id,
     x: player.x + ndx * 0.52,
@@ -828,14 +751,14 @@ export function fireSolleonRoar(state: GameState, player: PlayerStats) {
     duration: 0.75,
     direction: player.direction,
   });
-  sound.playMountAbility('golden_lion');
+  gameAudioEvents.playMountAbility('golden_lion');
 }
 
 export function fireBorealisFrost(state: GameState, player: PlayerStats) {
   const { ndx, ndy } = getFacingVector(player.direction);
   if (!state.mountEffects) state.mountEffects = [];
   state.mountEffects.push({
-    id: `borealis_breath_${Date.now()}_${Math.random()}`,
+    id: nextEngineId('borealis_breath'),
     type: 'borealis_frost',
     ownerId: player.id,
     x: player.x + ndx * 0.46,
@@ -847,8 +770,8 @@ export function fireBorealisFrost(state: GameState, player: PlayerStats) {
     duration: 0.75,
     direction: player.direction,
   });
-  sound.playMountAbility('frost_dragon');
-  sound.playMountProjectileFrost();
+  gameAudioEvents.playMountAbility('frost_dragon');
+  gameAudioEvents.playMountProjectileFrost();
 }
 
 export function fireMogumoguDrill(
@@ -875,7 +798,7 @@ export function fireMogumoguDrill(
  * Trigger mount special ability for the 7 official mounts with exact cooldowns and self-immunity
  */
 export function triggerMountAbility(state: GameState, playerId: number): boolean {
-  if (state.roundState !== 'active') return false;
+  if (state.roundState !== 'active' || state.story?.isShipInterior) return false;
   const player = findPlayerById(state.players, playerId);
   if (
     !player ||
@@ -914,7 +837,7 @@ export function triggerMountAbility(state: GameState, playerId: number): boolean
       player.mountJumpTargetY = player.y;
       player.mountJumpTargetElevated = Boolean(player.isElevatedOnBlock);
       player.isMoving = false;
-      sound.playMountAbility(mount);
+      gameAudioEvents.playMountAbility(mount);
 
       if (targetX >= 1 && targetX <= cols - 2 && targetY >= 1 && targetY <= rows - 2) {
         const cell = state.grid[targetY]?.[targetX];
@@ -946,12 +869,18 @@ export function triggerMountAbility(state: GameState, playerId: number): boolean
             cell.type !== 'hard_block' &&
             farCell &&
             farCell.type === 'empty' &&
+            !(state.story && isStoryTileBlocked(state, farX, farY)) &&
             !farHasBomb
           ) {
             player.mountJumpTargetX = farX;
             player.mountJumpTargetY = farY;
             player.mountJumpTargetElevated = false;
-          } else if (cell && cell.type === 'empty' && !hasBomb) {
+          } else if (
+            cell &&
+            cell.type === 'empty' &&
+            !(state.story && isStoryTileBlocked(state, targetX, targetY)) &&
+            !hasBomb
+          ) {
             player.mountJumpTargetX = targetX;
             player.mountJumpTargetY = targetY;
             player.mountJumpTargetElevated = false;
@@ -968,7 +897,7 @@ export function triggerMountAbility(state: GameState, playerId: number): boolean
       player.mountAbilityAnimationTimer = 0.85;
       player.mountAbilityAnimDuration = 0.85;
       player.isMoving = false;
-      sound.playMountAbility(mount);
+      gameAudioEvents.playMountAbility(mount);
       return true;
     }
 
@@ -990,7 +919,7 @@ export function triggerMountAbility(state: GameState, playerId: number): boolean
           player.mountAbilityAnimationTimer = 0.68;
           player.mountAbilityAnimDuration = 0.68;
           player.isMoving = false;
-          sound.playMountAbility(mount);
+          gameAudioEvents.playMountAbility(mount);
           return true;
         }
       }
@@ -1004,7 +933,7 @@ export function triggerMountAbility(state: GameState, playerId: number): boolean
       player.mountAbilityAnimationTimer = 0.95;
       player.mountAbilityAnimDuration = 0.95;
       player.isMoving = false;
-      sound.playMountAbility(mount);
+      gameAudioEvents.playMountAbility(mount);
       return true;
     }
 
@@ -1047,7 +976,7 @@ export function triggerMountAbility(state: GameState, playerId: number): boolean
           };
           if (!state.mountEffects) state.mountEffects = [];
           state.mountEffects.push({
-            id: `umbra_bh_origin_${Date.now()}_${Math.random()}`,
+            id: nextEngineId('umbra_bh_origin'),
             type: 'umbra_blackhole',
             ownerId: player.id,
             x: originX,
@@ -1060,7 +989,7 @@ export function triggerMountAbility(state: GameState, playerId: number): boolean
           player.mountCooldown = 30.0;
           player.mountMaxCooldown = 30.0;
           player.mountAbilityAnimationTimer = 2.0;
-          sound.playMountAbility(mount);
+          gameAudioEvents.playMountAbility(mount);
           return true;
         }
       }

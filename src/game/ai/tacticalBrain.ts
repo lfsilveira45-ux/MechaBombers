@@ -334,7 +334,9 @@ export class BotTacticalBrain {
     }
 
     const mount = bot.mount;
-    const isAlignedToCenter = Math.hypot(bot.x - botCellX, bot.y - botCellY) < 0.34;
+    const alignDx = bot.x - botCellX;
+    const alignDy = bot.y - botCellY;
+    const isAlignedToCenter = alignDx * alignDx + alignDy * alignDy < 0.1156;
 
     if (mount === 'pink_digger') {
       // Mogumogu (1s cooldown): NEVER dig unless directly adjacent to a soft_block!
@@ -362,9 +364,13 @@ export class BotTacticalBrain {
         for (let pi = 0; pi < state.players.length; pi++) {
           const p = state.players[pi];
           if (p.id !== bot.id && p.isAlive) {
-            const dNow = Math.hypot(p.x - botCellX, p.y - botCellY);
-            const dAfter = Math.hypot(p.x - nx, p.y - ny);
-            if (dAfter < dNow) score += 2.5;
+            const dNowX = p.x - botCellX;
+            const dNowY = p.y - botCellY;
+            const dAfterX = p.x - nx;
+            const dAfterY = p.y - ny;
+            if (dAfterX * dAfterX + dAfterY * dAfterY < dNowX * dNowX + dNowY * dNowY) {
+              score += 2.5;
+            }
           }
         }
 
@@ -379,7 +385,7 @@ export class BotTacticalBrain {
       if (triggerMountAbility(state, bot.id)) {
         hazardMap.invalidateStateCache();
         if (plan.mode === 'hunting_block' || plan.mode === 'wandering') {
-          plan.pathQueue = [];
+          plan.pathQueue.length = 0;
           plan.thinkCooldown = 0;
         }
         return true;
@@ -435,14 +441,23 @@ export class BotTacticalBrain {
             if (!hasSafeBridgeExit) continue;
 
             let usefulTowardGoal = plan.stuckTimer > 0.08;
-            for (let pi = 0; pi < state.players.length; pi++) {
-              const p = state.players[pi];
-              if (p.id !== bot.id && p.isAlive) {
-                const dNow = Math.hypot(p.x - botCellX, p.y - botCellY);
-                const dBlock = Math.hypot(p.x - nx, p.y - ny);
-                if (dBlock < dNow - 0.3 && dNow < 8.5) {
-                  usefulTowardGoal = true;
-                  break;
+            if (!usefulTowardGoal) {
+              for (let pi = 0; pi < state.players.length; pi++) {
+                const p = state.players[pi];
+                if (p.id !== bot.id && p.isAlive) {
+                  const dNowX = p.x - botCellX;
+                  const dNowY = p.y - botCellY;
+                  const dNowSq = dNowX * dNowX + dNowY * dNowY;
+                  if (dNowSq < 72.25) {
+                    const dNow = Math.sqrt(dNowSq);
+                    const dBlkX = p.x - nx;
+                    const dBlkY = p.y - ny;
+                    const dBlock = Math.sqrt(dBlkX * dBlkX + dBlkY * dBlkY);
+                    if (dBlock < dNow - 0.3) {
+                      usefulTowardGoal = true;
+                      break;
+                    }
+                  }
                 }
               }
             }
@@ -459,7 +474,7 @@ export class BotTacticalBrain {
         if (!bestDir) return false;
         bot.direction = bestDir;
         if (triggerMountAbility(state, bot.id)) {
-          plan.pathQueue = [];
+          plan.pathQueue.length = 0;
           plan.thinkCooldown = 0;
           plan.mountActionCooldown = 1.6;
           return true;
@@ -493,7 +508,7 @@ export class BotTacticalBrain {
         if (!bestDir) return false;
         bot.direction = bestDir;
         if (triggerMountAbility(state, bot.id)) {
-          plan.pathQueue = [];
+          plan.pathQueue.length = 0;
           plan.thinkCooldown = 0;
           plan.mountActionCooldown = 2.0;
           return true;
@@ -530,7 +545,9 @@ export class BotTacticalBrain {
           for (let pi = 0; pi < state.players.length; pi++) {
             const p = state.players[pi];
             if (p.id === bot.id || !p.isAlive) continue;
-            if (Math.hypot(p.x - tx, p.y - ty) < 0.85) {
+            const pdx = p.x - tx;
+            const pdy = p.y - ty;
+            if (pdx * pdx + pdy * pdy < 0.7225) {
               directEnemyHit = true;
               impactX = tx;
               impactY = ty;
@@ -562,9 +579,13 @@ export class BotTacticalBrain {
               if (!fc || fc.type === 'hard_block') break;
               for (let pi = 0; pi < state.players.length; pi++) {
                 const p = state.players[pi];
-                if (p.id !== bot.id && p.isAlive && Math.hypot(p.x - fx, p.y - fy) < 0.72) {
-                  hitsEnemyInBlast = true;
-                  break;
+                if (p.id !== bot.id && p.isAlive) {
+                  const pdx = p.x - fx;
+                  const pdy = p.y - fy;
+                  if (pdx * pdx + pdy * pdy < 0.5184) {
+                    hitsEnemyInBlast = true;
+                    break;
+                  }
                 }
               }
               if (hitsEnemyInBlast) break;
@@ -607,7 +628,9 @@ export class BotTacticalBrain {
           for (let pi = 0; pi < state.players.length; pi++) {
             const p = state.players[pi];
             if (p.id === bot.id || !p.isAlive || p.isInvulnerable) continue;
-            if (Math.hypot(p.x - tx, p.y - ty) < 0.75) {
+            const pdx = p.x - tx;
+            const pdy = p.y - ty;
+            if (pdx * pdx + pdy * pdy < 0.5625) {
               enemyClearHit = true;
               enemyDist = step;
               break;
@@ -716,7 +739,10 @@ export class BotTacticalBrain {
           if (!fc || fc.type === 'hard_block') break;
           for (let pi = 0; pi < state.players.length; pi++) {
             const p = state.players[pi];
-            if (p.id !== bot.id && p.isAlive && !p.isInvulnerable && Math.hypot(p.x - fx, p.y - fy) < 0.78) {
+            if (p.id === bot.id || !p.isAlive || p.isInvulnerable) continue;
+            const pdx = p.x - fx;
+            const pdy = p.y - fy;
+            if (pdx * pdx + pdy * pdy < 0.6084) {
               enemyInOriginBlast = true;
               break;
             }
@@ -792,7 +818,9 @@ export class BotTacticalBrain {
           for (let pi = 0; pi < state.players.length; pi++) {
             const p = state.players[pi];
             if (p.id === bot.id || !p.isAlive || p.isInvulnerable) continue;
-            if (Math.hypot(p.x - tx, p.y - ty) < 0.72) {
+            const pdx = p.x - tx;
+            const pdy = p.y - ty;
+            if (pdx * pdx + pdy * pdy < 0.5184) {
               hitsEnemy = true;
             }
           }
@@ -819,7 +847,7 @@ export class BotTacticalBrain {
       if (!bestDir) return false;
       bot.direction = bestDir;
       if (triggerSpecialAbility(state, bot.id)) {
-        plan.pathQueue = [];
+        plan.pathQueue.length = 0;
         plan.mode = 'wandering';
         plan.thinkCooldown = 0;
         return true;
@@ -844,7 +872,7 @@ export class BotTacticalBrain {
         if (escapeDir) {
           bot.direction = escapeDir;
           if (triggerSpecialAbility(state, bot.id)) {
-            plan.pathQueue = [];
+            plan.pathQueue.length = 0;
             return true;
           }
         }
@@ -853,7 +881,7 @@ export class BotTacticalBrain {
         if (leapDir) {
           bot.direction = leapDir;
           if (triggerSpecialAbility(state, bot.id)) {
-            plan.pathQueue = [];
+            plan.pathQueue.length = 0;
             return true;
           }
         }
@@ -898,8 +926,8 @@ export class BotTacticalBrain {
           if (p.id === bot.id || !p.isAlive) continue;
           const dx = p.x - botCellX;
           const dy = p.y - botCellY;
-          const dist = Math.hypot(dx, dy);
-          if (dist >= 2.5 && dist <= 9.0 && (Math.abs(dx) < 1.2 || Math.abs(dy) < 1.2)) {
+          const distSq = dx * dx + dy * dy;
+          if (distSq >= 6.25 && distSq <= 81.0 && (Math.abs(dx) < 1.2 || Math.abs(dy) < 1.2)) {
             return triggerSpecialAbility(state, bot.id);
           }
         }
@@ -1139,14 +1167,16 @@ export class BotTacticalBrain {
       if (bot.mount === 'pink_digger' && adjacentSoftBlocks > 0) {
         if (bot.mountCooldown <= 0) {
           // Will be drilled immediately in botController.trySmartMountAbility; return cleanly if aligned
-          if (Math.hypot(bot.x - botCellX, bot.y - botCellY) < 0.34) {
+          const adx = bot.x - botCellX;
+          const ady = bot.y - botCellY;
+          if (adx * adx + ady * ady < 0.1156) {
             return;
           }
         } else if (bot.mountCooldown <= 0.45) {
           // Wait briefly for Mogumogu's 1s drill cooldown instead of self-trapping with a bomb
           plan.waitTimer = Math.min(0.22, bot.mountCooldown);
           plan.mode = 'hunting_block';
-          plan.pathQueue = [];
+          plan.pathQueue.length = 0;
           bot.isMoving = false;
           return;
         }
@@ -1222,7 +1252,7 @@ export class BotTacticalBrain {
     if (Math.random() < 0.2 && subtileSafe && !hazardMap.hasNearbyDanger(dangerGrid, botCellX, botCellY, cols, rows)) {
       plan.waitTimer = 0.6 + Math.random() * 1.4;
       plan.mode = 'wandering';
-      plan.pathQueue = [];
+      plan.pathQueue.length = 0;
       bot.isMoving = false;
       return;
     }
@@ -1277,7 +1307,7 @@ export class BotTacticalBrain {
     if (fallbackReverse) {
       if (subtileSafe && Math.random() < 0.55) {
         plan.waitTimer = 0.35 + Math.random() * 0.45;
-        plan.pathQueue = [];
+        plan.pathQueue.length = 0;
         bot.isMoving = false;
         return;
       }

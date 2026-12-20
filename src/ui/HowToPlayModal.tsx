@@ -5,8 +5,8 @@
 import React, { useEffect } from 'react';
 import { GameSettings } from '../game/types';
 import { MOUNTS } from '../game/constants';
-import { appResourceManager } from '../graphics/appResourceManager';
-import { sound } from '../audio/soundEngine';
+import { sessionCoordinator } from '../core/sessionCoordinator';
+import { uiAudio } from '../audio/gameAudioBridge';
 import { X, Sparkles } from 'lucide-react';
 
 interface HowToPlayModalProps {
@@ -16,7 +16,7 @@ interface HowToPlayModalProps {
 
 export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ settings, onClose }) => {
   const isPt = settings.language === 'pt';
-  useEffect(() => appResourceManager.acquireBlockingModal(), []);
+  useEffect(() => sessionCoordinator.acquireBlockingModal(), []);
 
   return (
     <div className="fixed inset-0 z-50 bg-[#0A1D3B]/80 dark:bg-black/80 flex items-center justify-center p-4 select-none">
@@ -32,7 +32,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ settings, onClos
           <button
             data-back-button="true"
             onClick={() => {
-              sound.playMenuCancel();
+              uiAudio.playCancel();
               onClose();
             }}
             className="p-1.5 mb-btn-ice cursor-pointer"
@@ -148,7 +148,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ settings, onClos
         <div className="p-4 border-t-2 border-[#0F2B5B] dark:border-[#254885] bg-gradient-to-b from-[#F1F6FF] to-[#DFECFF] dark:from-[#131e36] dark:to-[#0c1426] flex justify-end">
           <button
             onClick={() => {
-              sound.playMenuSelect();
+              uiAudio.playSelect();
               onClose();
             }}
             className="px-5 py-2 mb-btn-gold font-ui font-black text-xs sm:text-sm cursor-pointer whitespace-nowrap"

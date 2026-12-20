@@ -16,9 +16,10 @@ import {
   PostProcessingQuality,
 } from '../game/types';
 import { resolveGraphicsPresetSettings } from '../hooks/useGameSettings';
-import { appResourceManager } from '../graphics/appResourceManager';
+import { sessionCoordinator } from '../core/sessionCoordinator';
 import { isArenaShadowTheme } from '../graphics/scene/lightingManager';
-import { sound } from '../audio/soundEngine';
+import { uiAudio } from '../audio/gameAudioBridge';
+import { gameAudioEvents } from '../game/events/gameAudioEvents';
 import {
   X,
   Volume2,
@@ -70,7 +71,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [showAudioStudioModal, setShowAudioStudioModal] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => !!document.fullscreenElement);
 
-  useEffect(() => appResourceManager.acquireBlockingModal(), []);
+  useEffect(() => sessionCoordinator.acquireBlockingModal(), []);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
@@ -83,7 +84,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, []);
 
   const toggleFullscreen = async () => {
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     try {
       if (!document.fullscreenElement) {
         if (document.documentElement.requestFullscreen) {
@@ -101,31 +102,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleSfxChange = (val: number) => {
     onUpdateSettings({ sfxVolume: val });
-    sound.setSfxVolume(val);
-    sound.playBombDrop();
+    uiAudio.setSfxVolume(val);
+    gameAudioEvents.playBombDrop();
   };
 
   const handleMusicChange = (val: number) => {
     onUpdateSettings({ musicVolume: val });
-    sound.setMusicVolume(val);
+    uiAudio.setMusicVolume(val);
   };
 
   const toggleMuteAll = () => {
     const isMuted = settings.sfxVolume === 0 && settings.musicVolume === 0;
     if (isMuted) {
-      sound.setSfxVolume(0.8);
-      sound.setMusicVolume(0.45);
+      uiAudio.setSfxVolume(0.8);
+      uiAudio.setMusicVolume(0.45);
       onUpdateSettings({ sfxVolume: 0.8, musicVolume: 0.45 });
-      sound.playMenuSelect();
+      uiAudio.playSelect();
     } else {
-      sound.setSfxVolume(0);
-      sound.setMusicVolume(0);
+      uiAudio.setSfxVolume(0);
+      uiAudio.setMusicVolume(0);
       onUpdateSettings({ sfxVolume: 0, musicVolume: 0 });
     }
   };
 
   const setPreset = (preset: GraphicsQualityPreset) => {
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     if (preset === 'custom') {
       onUpdateSettings({ graphicsPreset: 'custom' });
       return;
@@ -154,7 +155,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <button
             data-back-button="true"
             onClick={() => {
-              sound.playMenuCancel();
+              uiAudio.playCancel();
               onClose();
             }}
             className="p-1.5 mb-btn-ice cursor-pointer"
@@ -167,7 +168,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="flex border-b-2 border-[#CBD5E1] dark:border-slate-700 bg-[#EAF2FF] dark:bg-[#0b1324] p-1.5 gap-1.5 text-xs font-ui font-black">
           <button
             onClick={() => {
-              sound.playMenuSelect();
+              uiAudio.playSelect();
               setActiveTab('graphics');
             }}
             className={`flex-1 py-2 px-2 rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
@@ -182,7 +183,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <button
             onClick={() => {
-              sound.playMenuSelect();
+              uiAudio.playSelect();
               setActiveTab('audio');
             }}
             className={`flex-1 py-2 px-2 rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
@@ -197,7 +198,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <button
             onClick={() => {
-              sound.playMenuSelect();
+              uiAudio.playSelect();
               setActiveTab('general');
             }}
             className={`flex-1 py-2 px-2 rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
@@ -291,7 +292,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <button
                       key={aa.id}
                       onClick={() => {
-                        sound.playMenuSelect();
+                        uiAudio.playSelect();
                         onUpdateSettings({ antiAliasing: aa.id as AntiAliasingMode, graphicsPreset: 'custom' });
                       }}
                       className={`py-2 px-2 rounded-xl text-center font-ui font-black text-[11px] transition-all cursor-pointer flex flex-col items-center ${
@@ -319,7 +320,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         key={fps}
                         onClick={() => {
-                          sound.playMenuSelect();
+                          uiAudio.playSelect();
                           onUpdateSettings({ targetFps: fps as TargetFps });
                         }}
                         className={`flex-1 py-2 rounded-xl text-center font-ui font-black text-xs transition-all cursor-pointer tabular-nums ${
@@ -347,7 +348,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         key={p.id}
                         onClick={() => {
-                          sound.playMenuSelect();
+                          uiAudio.playSelect();
                           onUpdateSettings({ particleQuality: p.id as 'low' | 'high', graphicsPreset: 'custom' });
                         }}
                         className={`flex-1 py-2 rounded-xl text-center font-ui font-black text-xs transition-all cursor-pointer ${
@@ -380,7 +381,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         key={scale}
                         onClick={() => {
-                          sound.playMenuSelect();
+                          uiAudio.playSelect();
                           onUpdateSettings({ resolutionScale: scale, graphicsPreset: 'custom' });
                         }}
                         className={`py-1.5 rounded-xl text-center font-ui font-black text-[11px] transition-all cursor-pointer tabular-nums ${
@@ -408,7 +409,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                   <button
                     onClick={() => {
-                      sound.playMenuSelect();
+                      uiAudio.playSelect();
                       onUpdateSettings({
                         dynamicResolution: !settings.dynamicResolution,
                         graphicsPreset: 'custom',
@@ -444,7 +445,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                   <button
                     onClick={() => {
-                      sound.playMenuSelect();
+                      uiAudio.playSelect();
                       onUpdateSettings({
                         shadowsEnabled: !settings.shadowsEnabled,
                         graphicsPreset: 'custom',
@@ -474,7 +475,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <button
                         key={pfx.id}
                         onClick={() => {
-                          sound.playMenuSelect();
+                          uiAudio.playSelect();
                           onUpdateSettings({
                             postProcessingQuality: pfx.id as PostProcessingQuality,
                             graphicsPreset: 'custom',
@@ -501,7 +502,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </span>
                 <button
                   onClick={() => {
-                    sound.playMenuSelect();
+                    uiAudio.playSelect();
                     onUpdateSettings({ showPerformanceMonitor: !settings.showPerformanceMonitor });
                   }}
                   className={`px-3.5 py-1.5 rounded-xl font-ui font-black text-xs transition-colors cursor-pointer whitespace-nowrap ${
@@ -522,7 +523,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </span>
                 <button
                   onClick={() => {
-                    sound.playMenuSelect();
+                    uiAudio.playSelect();
                     onUpdateSettings({ showScanlines: !settings.showScanlines });
                   }}
                   className={`px-3.5 py-1.5 rounded-xl font-ui font-black text-xs transition-colors cursor-pointer whitespace-nowrap ${
@@ -547,7 +548,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </span>
                 <button
                   onClick={() => {
-                    sound.playMenuSelect();
+                    uiAudio.playSelect();
                     setShowAudioStudioModal(true);
                   }}
                   className="px-4 py-2 mb-btn-blue font-ui font-black text-xs cursor-pointer shrink-0 whitespace-nowrap"
@@ -631,7 +632,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                   <button
                     onClick={() => {
-                      sound.playMenuSelect();
+                      uiAudio.playSelect();
                       onOpenHudEditor();
                     }}
                     className="px-3.5 py-2 mb-btn-blue font-ui font-black text-xs cursor-pointer shrink-0 whitespace-nowrap"
@@ -642,13 +643,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
 
               <div className="py-4 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-ui font-extrabold text-xs text-[#0A1D3B] dark:text-slate-100">
+                  <Eye className="w-4 h-4 text-[#0284C7] shrink-0" />
+                  <div className="flex flex-col leading-tight">
+                    <span>{isPt ? 'Modo História: Enquadrar Arena' : 'Story Mode: Auto-Fit Arena'}</span>
+                    <span className="text-[10px] font-semibold text-[#475569] dark:text-slate-400">
+                      {isPt
+                        ? 'Ajusta a câmera para mostrar todas as extremidades ao entrar na arena'
+                        : 'Fits camera to show all arena boundaries upon entering battle'}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  onClick={() => {
+                    uiAudio.playSelect();
+                    onUpdateSettings({
+                      storyAutoFitArenaCamera: settings.storyAutoFitArenaCamera === false,
+                    });
+                  }}
+                  className={`px-3.5 py-1.5 rounded-xl font-ui font-black text-xs transition-colors cursor-pointer whitespace-nowrap ${
+                    settings.storyAutoFitArenaCamera !== false
+                      ? 'mb-btn-gold'
+                      : 'bg-[#EFF6FF] dark:bg-[#172542] border-2 border-[#93C5FD] dark:border-[#2c4e8a] text-[#1E3A8A] dark:text-sky-200 hover:border-[#0F2B5B] dark:hover:border-sky-400'
+                  }`}
+                >
+                  {settings.storyAutoFitArenaCamera !== false ? (isPt ? 'LIGADO' : 'ON') : (isPt ? 'DESL' : 'OFF')}
+                </button>
+              </div>
+
+              <div className="py-4 flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2 font-ui font-extrabold text-xs text-[#0A1D3B] dark:text-slate-100">
                   <Gamepad2 className="w-4 h-4 text-[#D97706] shrink-0" />
                   <span>{isPt ? 'Controles Bluetooth / USB' : 'Bluetooth / USB Gamepads'}</span>
                 </span>
                 <button
                   onClick={() => {
-                    sound.playMenuSelect();
+                    uiAudio.playSelect();
                     setShowGamepadModal(true);
                   }}
                   className="px-4 py-2 mb-btn-gold font-ui font-black text-xs cursor-pointer shrink-0 whitespace-nowrap"
@@ -692,7 +722,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="flex gap-1.5">
                   <button
                     onClick={() => {
-                      sound.playMenuSelect();
+                      uiAudio.playSelect();
                       onUpdateSettings({ language: 'pt' });
                     }}
                     className={`px-3 py-1.5 rounded-xl text-xs font-ui font-black transition-colors cursor-pointer whitespace-nowrap ${
@@ -705,7 +735,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                   <button
                     onClick={() => {
-                      sound.playMenuSelect();
+                      uiAudio.playSelect();
                       onUpdateSettings({ language: 'en' });
                     }}
                     className={`px-3 py-1.5 rounded-xl text-xs font-ui font-black transition-colors cursor-pointer whitespace-nowrap ${
@@ -727,7 +757,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {onOpenHudEditor ? (
             <button
               onClick={() => {
-                sound.playMenuSelect();
+                uiAudio.playSelect();
                 onOpenHudEditor();
               }}
               className="px-3.5 py-2 mb-btn-blue font-ui font-black text-xs cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
@@ -741,7 +771,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <button
             onClick={() => {
-              sound.playMenuSelect();
+              uiAudio.playSelect();
               onClose();
             }}
             className="px-6 py-2.5 mb-btn-gold font-ui font-black text-xs sm:text-sm cursor-pointer flex items-center gap-1.5 whitespace-nowrap"

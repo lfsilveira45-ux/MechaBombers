@@ -23,10 +23,25 @@ import {
   createDefaultDeathmatchSettings,
   triggerDefenseCoinToss,
 } from './game/deathmatch';
+import { getStorySectorDef } from './game/story/storyData';
+import {
+  createNewStorySave,
+  loadStorySave,
+  saveStoryCampaign,
+} from './game/story/storyStorage';
+import {
+  createStoryMatchState,
+  createStoryShipInteriorState,
+  enterStorySpaceship,
+} from './game/story/storyEngine';
+import { storyBotBrain } from './game/story/storyAi';
+import type { StoryCampaignSave, StorySectorId } from './game/story/storyTypes';
 import { onlineSession, OnlineRoomState } from './game/online/onlineSession';
 import { SceneManager, CameraMode } from './graphics/sceneManager';
 import { inputManager } from './game/inputManager';
-import { sound } from './audio/soundEngine';
+import { initGameAudioBridge, disposeGameAudioBridge, uiAudio } from './audio/gameAudioBridge';
+import { sessionCoordinator } from './core/sessionCoordinator';
+import { hudSnapshotStore } from './game/hud/hudSnapshotStore';
 import { TitleScreen } from './ui/TitleScreen';
 import { ScreenFade } from './ui/ScreenFade';
 import { LoadingOverlay } from './ui/LoadingOverlay';
@@ -36,25 +51,38 @@ import { useGameSettings } from './hooks/useGameSettings';
 import { useBattleLoop } from './hooks/useBattleLoop';
 import { useHudLayout } from './hooks/useHudLayout';
 
-import type { PlayableGameMode } from './ui/ModeSelectScreen';
+import { ModeSelectScreen, type PlayableGameMode } from './ui/ModeSelectScreen';
 
-const loadModeSelect = () => import('./ui/ModeSelectScreen');
-const loadSlotSetup = () => import('./ui/SlotSetupScreen');
-const loadCharacterSelect = () => import('./ui/CharacterSelect');
-const loadMatchConfig = () => import('./ui/MatchConfigScreen');
-const loadArenaSelect = () => import('./ui/ArenaSelect');
-const loadDmArenaSelect = () => import('./ui/DeathmatchArenaSelect');
-const loadBattleHudOverlay = () => import('./ui/BattleHudOverlay');
-const loadVictoryScreen = () => import('./ui/VictoryScreen');
-const loadDeathmatchSetup = () => import('./ui/DeathmatchSetupScreen');
-const loadDeathmatchVictory = () => import('./ui/DeathmatchVictoryScreen');
-const loadOnlineLobby = () => import('./ui/OnlineLobbyScreen');
+function retryImport<T>(loader: () => Promise<T>, retries = 2): Promise<T> {
+  return loader().catch((err) => {
+    if (retries <= 0) throw err;
+    return new Promise<T>((resolve) => {
+      window.setTimeout(resolve, 300);
+    }).then(() => retryImport(loader, retries - 1));
+  });
+}
+
+const loadSlotSetup = () => retryImport(() => import('./ui/SlotSetupScreen'));
+const loadCharacterSelect = () => retryImport(() => import('./ui/CharacterSelect'));
+const loadMatchConfig = () => retryImport(() => import('./ui/MatchConfigScreen'));
+const loadArenaSelect = () => retryImport(() => import('./ui/ArenaSelect'));
+const loadDmArenaSelect = () => retryImport(() => import('./ui/DeathmatchArenaSelect'));
+const loadBattleHudOverlay = () => retryImport(() => import('./ui/BattleHudOverlay'));
+const loadVictoryScreen = () => retryImport(() => import('./ui/VictoryScreen'));
+const loadDeathmatchSetup = () => retryImport(() => import('./ui/DeathmatchSetupScreen'));
+const loadDeathmatchVictory = () => retryImport(() => import('./ui/DeathmatchVictoryScreen'));
+const loadOnlineLobby = () => retryImport(() => import('./ui/OnlineLobbyScreen'));
+const loadStorySetup = () => retryImport(() => import('./ui/story/StorySetupScreen'));
+const loadStoryShipBridge = () => retryImport(() => import('./ui/story/StoryShipBridgeScreen'));
 
 const OnlineLobbyScreen = lazy(() =>
   loadOnlineLobby().then((m) => ({ default: m.OnlineLobbyScreen }))
 );
-const ModeSelectScreen = lazy(() =>
-  loadModeSelect().then((m) => ({ default: m.ModeSelectScreen }))
+const StorySetupScreen = lazy(() =>
+  loadStorySetup().then((m) => ({ default: m.StorySetupScreen }))
+);
+const StoryShipBridgeScreen = lazy(() =>
+  loadStoryShipBridge().then((m) => ({ default: m.StoryShipBridgeScreen }))
 );
 const SlotSetupScreen = lazy(() =>
   loadSlotSetup().then((m) => ({ default: m.SlotSetupScreen }))
@@ -99,13 +127,67 @@ const EncyclopediaModal = lazy(() =>
   import('./ui/EncyclopediaModal').then((m) => ({ default: m.EncyclopediaModal }))
 );
 
+const DEFAULT_STORY_DEVICES: InputDevice[] = [
+  'keyboard_1',
+  'keyboard_2',
+  'gamepad_0',
+  'gamepad_1',
+  'gamepad_2',
+  'gamepad_3',
+];
+
+function buildStorySlotsFromParty(
+  party: CharacterId[],
+  prevSlots: PlayerSlotConfig[] = []
+): PlayerSlotConfig[] {
+  return party.map((character, idx) => {
+    const id = idx + 1;
+    const prev = prevSlots.find((s) => s.id === id);
+    return {
+      id,
+      enabled: true,
+      isAi: false,
+      character,
+      isRandom: false,
+      aiDifficulty: 'medium',
+      inputDevice: prev?.inputDevice || DEFAULT_STORY_DEVICES[idx] || 'gamepad_0',
+    };
+  });
+}
+
+function buildStoryDeviceMap(storySlots: PlayerSlotConfig[]): Record<number, InputDevice> {
+  const map: Record<number, InputDevice> = {
+    1: 'keyboard_1',
+    2: 'keyboard_2',
+    3: 'gamepad_0',
+    4: 'gamepad_1',
+    5: 'gamepad_2',
+    6: 'gamepad_3',
+  };
+  for (const slot of storySlots) {
+    if (slot.inputDevice) {
+      map[slot.id] = slot.inputDevice;
+    }
+  }
+  return map;
+}
+
 function waitAnimationFrames(frameCount = 2): Promise<void> {
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const fallbackTimer = window.setTimeout(finish, 260);
     let remaining = Math.max(1, frameCount);
     const step = () => {
+      if (settled) return;
       remaining--;
       if (remaining <= 0) {
-        resolve();
+        window.clearTimeout(fallbackTimer);
+        finish();
       } else {
         requestAnimationFrame(step);
       }
@@ -140,10 +222,44 @@ export default function App() {
   const fadeTokenRef = useRef<number>(0);
   const charSelectReadyResolverRef = useRef<(() => void) | null>(null);
 
+  const [storySave, setStorySave] = useState<StoryCampaignSave | null>(() => loadStorySave());
+  const storySaveRef = useRef<StoryCampaignSave | null>(storySave);
+  useEffect(() => {
+    storySaveRef.current = storySave;
+  }, [storySave]);
+
+  const [storySelectionActive, setStorySelectionActive] = useState(false);
+  const [storyPlayerCount, setStoryPlayerCount] = useState<number>(() => {
+    const saved = loadStorySave();
+    const count = saved?.partyCharacters?.length || saved?.playerCount || 1;
+    return Math.max(1, Math.min(6, count));
+  });
+  const [storySlots, setStorySlots] = useState<PlayerSlotConfig[]>(() => {
+    const saved = loadStorySave();
+    const party =
+      saved?.partyCharacters && saved.partyCharacters.length > 0
+        ? saved.partyCharacters
+        : [saved?.pilotCharacter || 'vektor'];
+    return buildStorySlotsFromParty(party);
+  });
+  const storySlotsRef = useRef<PlayerSlotConfig[]>(storySlots);
+  useEffect(() => {
+    storySlotsRef.current = storySlots;
+  }, [storySlots]);
+
+  const [storyBridgeModalOpen, setStoryBridgeModalOpen] = useState(false);
+  const storyBridgeModalOpenRef = useRef(false);
+  const handleStationModalChange = useCallback((isOpen: boolean) => {
+    storyBridgeModalOpenRef.current = isOpen;
+    setStoryBridgeModalOpen(isOpen);
+  }, []);
+
   const isUiActive =
     (currentScreen !== 'battle' &&
       currentScreen !== 'test_room' &&
-      currentScreen !== 'deathmatch_battle') ||
+      currentScreen !== 'deathmatch_battle' &&
+      currentScreen !== 'story_play' &&
+      !(currentScreen === 'story_bridge' && !storyBridgeModalOpen)) ||
     isPaused ||
     matchLoadError !== null ||
     showSettings ||
@@ -163,20 +279,23 @@ export default function App() {
 
   useEffect(() => {
     currentScreenRef.current = currentScreen;
-    appResourceManager.setCurrentScreen(currentScreen);
+    sessionCoordinator.setCurrentScreen(currentScreen);
     if (
       currentScreen !== 'battle' &&
       currentScreen !== 'test_room' &&
-      currentScreen !== 'deathmatch_battle'
+      currentScreen !== 'deathmatch_battle' &&
+      currentScreen !== 'story_play' &&
+      currentScreen !== 'story_bridge'
     ) {
-      appResourceManager.trimAllIdlePools(0.25);
+      sessionCoordinator.trimAllIdlePools(0.25);
     }
   }, [currentScreen]);
 
   useEffect(() => {
+    initGameAudioBridge();
     const handleTabHide = () => {
       if (document.hidden) {
-        appResourceManager.trimAllIdlePools(0.25);
+        sessionCoordinator.trimAllIdlePools(0.25);
       }
     };
     document.addEventListener('visibilitychange', handleTabHide);
@@ -185,6 +304,7 @@ export default function App() {
       charSelectReadyResolverRef.current?.();
       charSelectReadyResolverRef.current = null;
       document.removeEventListener('visibilitychange', handleTabHide);
+      disposeGameAudioBridge();
     };
   }, []);
 
@@ -210,7 +330,7 @@ export default function App() {
   const preloadTransitionTarget = useCallback(
     (targetScreen?: GameScreen): Promise<unknown> => {
       if (targetScreen === 'mode_select') {
-        return loadModeSelect();
+        return Promise.resolve();
       }
       if (targetScreen === 'slot_setup') {
         return loadSlotSetup();
@@ -244,6 +364,12 @@ export default function App() {
       if (targetScreen === 'online_lobby') {
         return loadOnlineLobby();
       }
+      if (targetScreen === 'story_setup') {
+        return loadStorySetup();
+      }
+      if (targetScreen === 'story_bridge') {
+        return loadStoryShipBridge();
+      }
       if (targetScreen === 'deathmatch_victory') {
         return loadDeathmatchVictory();
       }
@@ -253,7 +379,8 @@ export default function App() {
       if (
         targetScreen === 'battle' ||
         targetScreen === 'test_room' ||
-        targetScreen === 'deathmatch_battle'
+        targetScreen === 'deathmatch_battle' ||
+        targetScreen === 'story_play'
       ) {
         return loadBattleHudOverlay();
       }
@@ -475,6 +602,28 @@ export default function App() {
       return;
     }
 
+    // Story Mode:
+    // - Inside Space Station: cycle Action -> Tactical -> Far -> Overview (Full Base!)
+    // - On Planets: cycle Action -> Tactical -> Far (Arena auto-fits automatically if enabled in Settings)
+    if (state.story) {
+      const cur = scene.getCameraMode();
+      let nextStoryMode: CameraMode;
+      if (state.story.isShipInterior) {
+        if (cur === 'action') nextStoryMode = 'tactical';
+        else if (cur === 'tactical') nextStoryMode = 'far';
+        else if (cur === 'far') nextStoryMode = 'overview';
+        else nextStoryMode = 'action';
+      } else {
+        if (cur === 'action') nextStoryMode = 'tactical';
+        else if (cur === 'tactical') nextStoryMode = 'far';
+        else nextStoryMode = 'action';
+      }
+      scene.setCameraTargetPlayerId(1);
+      scene.setCameraMode(nextStoryMode);
+      setCameraMode(nextStoryMode);
+      return;
+    }
+
     // Test Room OR single-human battle: cycle Overview -> Tactical -> Action around the human player
     const focusId = humans[0]?.id ?? 1;
     const nextMode = scene.cycleCameraMode();
@@ -492,8 +641,11 @@ export default function App() {
         if (
           (currentScreenRef.current !== 'battle' &&
             currentScreenRef.current !== 'test_room' &&
-            currentScreenRef.current !== 'deathmatch_battle') ||
+            currentScreenRef.current !== 'deathmatch_battle' &&
+            currentScreenRef.current !== 'story_play' &&
+            currentScreenRef.current !== 'story_bridge') ||
           isPausedRef.current ||
+          storyBridgeModalOpenRef.current ||
           inputManager.isUiNavigationSuppressed()
         ) {
           return;
@@ -511,7 +663,7 @@ export default function App() {
     async (
       targetTheme: ArenaTheme,
       newState: GameState,
-      targetScreen: 'battle' | 'test_room' | 'deathmatch_battle',
+      targetScreen: 'battle' | 'test_room' | 'deathmatch_battle' | 'story_play' | 'story_bridge',
       retryFn: () => void,
       resetCameraOverview: boolean
     ) => {
@@ -543,7 +695,10 @@ export default function App() {
         if (loadTokenRef.current !== token || fadeTokenRef.current !== fadeToken) return;
 
         if (sceneManagerRef.current) {
-          if (resetCameraOverview) {
+          if (newState.story) {
+            sceneManagerRef.current.setCameraTargetPlayerId(1);
+            sceneManagerRef.current.setCameraMode('tactical');
+          } else if (resetCameraOverview) {
             sceneManagerRef.current.setCameraTargetPlayerId(null);
             sceneManagerRef.current.setCameraMode('overview');
           }
@@ -556,10 +711,15 @@ export default function App() {
         if (loadTokenRef.current !== token || fadeTokenRef.current !== fadeToken) return;
 
         botBrain.reset();
+        storyBotBrain.reset();
         gameStateRef.current = newState;
-        appResourceManager.publishHudSnapshot({ ...newState });
+        victoryTransitionTriggeredRef.current = false;
+        hudSnapshotStore.publishHudSnapshot({ ...newState });
 
-        if (resetCameraOverview) {
+        if (newState.story) {
+          botSpectateTargetRef.current = null;
+          setCameraMode('tactical');
+        } else if (resetCameraOverview) {
           botSpectateTargetRef.current = null;
           setCameraMode('overview');
         }
@@ -588,14 +748,15 @@ export default function App() {
     pendingRetryRef.current = null;
     setMatchLoadError(null);
     onlineSession.endOnlineMatchSession();
-    sound.stopMusic();
-    sound.startMusic('title');
+    uiAudio.stopMusic();
+    uiAudio.startMusic('title');
     if (gameStateRef.current) {
       gameStateRef.current.players.forEach((p) => {
         p.wins = 0;
       });
     }
     sceneManagerRef.current?.releaseInactiveMatchResources();
+    setStorySelectionActive(false);
     currentScreenRef.current = 'title';
     setCurrentScreen('title');
   }, []);
@@ -675,7 +836,7 @@ export default function App() {
 
   const syncTestRoomHud = useCallback(() => {
     if (gameStateRef.current) {
-      appResourceManager.publishHudSnapshot({ ...gameStateRef.current });
+      hudSnapshotStore.publishHudSnapshot({ ...gameStateRef.current });
     }
   }, []);
 
@@ -684,6 +845,14 @@ export default function App() {
   }, []);
 
   const playerDevices = useMemo(() => {
+    const isStoryScreen =
+      currentScreen === 'story_play' ||
+      currentScreen === 'story_bridge' ||
+      currentScreen === 'story_setup' ||
+      (currentScreen === 'character_select' && storySelectionActive);
+    if (isStoryScreen) {
+      return buildStoryDeviceMap(storySlots);
+    }
     const isTeamScreen =
       currentScreen === 'deathmatch_battle' ||
       currentScreen === 'deathmatch_setup' ||
@@ -703,9 +872,26 @@ export default function App() {
       (acc, s) => ({ ...acc, [s.id]: s.inputDevice }),
       {} as Record<number, InputDevice>
     );
-  }, [currentScreen, selectedGameMode, deathmatchSettings.participants, slots]);
+  }, [currentScreen, selectedGameMode, deathmatchSettings.participants, slots, storySelectionActive, storySlots]);
 
   const handleUpdateSlotDevice = useCallback((playerId: number, device: InputDevice) => {
+    const isStoryScreen =
+      currentScreenRef.current === 'story_play' ||
+      currentScreenRef.current === 'story_bridge' ||
+      currentScreenRef.current === 'story_setup' ||
+      (currentScreenRef.current === 'character_select' && storySelectionActive);
+    if (isStoryScreen) {
+      setStorySlots((prev) => {
+        const updated = prev.map((s) => (s.id === playerId ? { ...s, inputDevice: device } : s));
+        storySlotsRef.current = updated;
+        return updated;
+      });
+      if (gameStateRef.current) {
+        const target = gameStateRef.current.players.find((p) => p.id === playerId);
+        if (target) target.inputDevice = device;
+      }
+      return;
+    }
     const isTeamScreen =
       currentScreenRef.current === 'deathmatch_battle' ||
       currentScreenRef.current === 'deathmatch_setup' ||
@@ -737,7 +923,7 @@ export default function App() {
       const target = gameStateRef.current.players.find((p) => p.id === playerId);
       if (target) target.inputDevice = device;
     }
-  }, [selectedGameMode]);
+  }, [selectedGameMode, storySelectionActive]);
 
   const handleRematchMatch = useCallback(() => {
     if (onlineSession.isOnlineMatch()) {
@@ -824,9 +1010,166 @@ export default function App() {
       if (onlineSession.isOnlineMatch()) {
         onlineSession.sendMatchStateIfDue(st, true);
       }
-      appResourceManager.publishHudSnapshot({ ...st });
+      hudSnapshotStore.publishHudSnapshot({ ...st });
     }
   }, []);
+
+  // Story Mode ("Operação Núcleo Prismático") Handlers
+  const handleSelectStoryMode = useCallback(() => {
+    const saved = loadStorySave();
+    setStorySelectionActive(false);
+    setStorySave(saved);
+    if (saved) {
+      const party =
+        saved.partyCharacters && saved.partyCharacters.length > 0
+          ? saved.partyCharacters
+          : [saved.pilotCharacter || 'vektor'];
+      const synced = buildStorySlotsFromParty(party, storySlotsRef.current);
+      storySlotsRef.current = synced;
+      setStorySlots(synced);
+      setStoryPlayerCount(Math.max(1, Math.min(6, party.length)));
+    }
+    transitionWithFade(() => setCurrentScreen('story_setup'), 360, 'story_setup');
+  }, [transitionWithFade]);
+
+  const enterStoryShipInterior = useCallback(
+    (activeSave: StoryCampaignSave, deviceOverride?: Record<number, InputDevice>) => {
+      handleStationModalChange(false);
+      const devMap = deviceOverride || buildStoryDeviceMap(storySlotsRef.current);
+      const interiorState = createStoryShipInteriorState(activeSave, settingsRef.current, devMap);
+      void prepareAndEnterArena(
+        'space_station',
+        interiorState,
+        'story_bridge',
+        () => enterStoryShipInterior(activeSave, devMap),
+        false
+      );
+    },
+    [prepareAndEnterArena, settingsRef, handleStationModalChange]
+  );
+
+  const handleConfirmStoryPlayerCount = useCallback(
+    (count: number) => {
+      const clamped = Math.max(1, Math.min(6, count));
+      const party: CharacterId[] = Array.from(
+        { length: clamped },
+        (_, i) => VALID_CHARACTER_IDS[i % VALID_CHARACTER_IDS.length]
+      );
+      const nextSlots = buildStorySlotsFromParty(party, storySlotsRef.current);
+      storySlotsRef.current = nextSlots;
+      setStoryPlayerCount(clamped);
+      setStorySlots(nextSlots);
+      setStorySelectionActive(true);
+      transitionWithFade(() => setCurrentScreen('character_select'), 380, 'character_select');
+    },
+    [transitionWithFade]
+  );
+
+  const handleCompleteStorySelection = useCallback(
+    (resolvedSlots: PlayerSlotConfig[]) => {
+      const safeSlots =
+        resolvedSlots.length > 0
+          ? resolvedSlots
+          : buildStorySlotsFromParty(['vektor'], storySlotsRef.current);
+      const partyChars = safeSlots.map((s) => s.character);
+      const nextSave = createNewStorySave(partyChars[0], partyChars);
+      saveStoryCampaign(nextSave);
+      storySaveRef.current = nextSave;
+      setStorySave(nextSave);
+      storySlotsRef.current = safeSlots;
+      setStorySlots(safeSlots);
+      setStoryPlayerCount(safeSlots.length);
+      setStorySelectionActive(false);
+      const devMap = buildStoryDeviceMap(safeSlots);
+      enterStoryShipInterior(nextSave, devMap);
+    },
+    [enterStoryShipInterior]
+  );
+
+  const handleContinueStoryCampaign = useCallback(
+    (save: StoryCampaignSave) => {
+      const party =
+        save.partyCharacters && save.partyCharacters.length > 0
+          ? save.partyCharacters
+          : [save.pilotCharacter || 'vektor'];
+      const synced = buildStorySlotsFromParty(party, storySlotsRef.current);
+      storySlotsRef.current = synced;
+      setStorySlots(synced);
+      setStoryPlayerCount(Math.max(1, Math.min(6, party.length)));
+      setStorySelectionActive(false);
+      storySaveRef.current = save;
+      setStorySave(save);
+      enterStoryShipInterior(save, buildStoryDeviceMap(synced));
+    },
+    [enterStoryShipInterior]
+  );
+
+  const handleLandInStorySector = useCallback(
+    (sectorId: StorySectorId) => {
+      const activeSave = loadStorySave() || storySaveRef.current || createNewStorySave('vektor');
+      activeSave.currentSectorId = sectorId;
+      saveStoryCampaign(activeSave);
+      storySaveRef.current = activeSave;
+      setStorySave(activeSave);
+
+      const sectorDef = getStorySectorDef(sectorId);
+      const devMap = buildStoryDeviceMap(storySlotsRef.current);
+      const liveShipHumans = gameStateRef.current?.story?.isShipInterior
+        ? gameStateRef.current.players.filter((p) => !p.isAi)
+        : [];
+      for (const lh of liveShipHumans) {
+        if (lh.inputDevice && lh.inputDevice !== 'cpu') {
+          devMap[lh.id] = lh.inputDevice;
+        }
+      }
+      if (liveShipHumans.length > 0) {
+        const syncedSlots = buildStorySlotsFromParty(
+          liveShipHumans.sort((a, b) => a.id - b.id).map((h) => h.character),
+          storySlotsRef.current
+        ).map((s) => ({ ...s, inputDevice: devMap[s.id] || s.inputDevice }));
+        storySlotsRef.current = syncedSlots;
+        setStorySlots(syncedSlots);
+        setStoryPlayerCount(syncedSlots.length);
+      }
+      const newState = createStoryMatchState(sectorId, activeSave, settingsRef.current, devMap);
+      void prepareAndEnterArena(
+        sectorDef.theme,
+        newState,
+        'story_play',
+        () => handleLandInStorySector(sectorId),
+        false
+      );
+    },
+    [prepareAndEnterArena, settingsRef]
+  );
+
+  const handleEnterStorySpaceship = useCallback((playerId?: number) => {
+    const st = gameStateRef.current;
+    if (!st?.story) return;
+    if (enterStorySpaceship(st, playerId)) {
+      hudSnapshotStore.publishHudSnapshot({ ...st });
+    }
+  }, []);
+
+  const handleStoryReadyForBridge = useCallback(() => {
+    const latest = loadStorySave() || storySaveRef.current || createNewStorySave('vektor');
+    storySaveRef.current = latest;
+    setStorySave(latest);
+    enterStoryShipInterior(latest);
+  }, [enterStoryShipInterior]);
+
+  const handleRetryStorySector = useCallback(() => {
+    const sectorId =
+      gameStateRef.current?.story?.sectorId || storySaveRef.current?.currentSectorId || 'meadow';
+    handleLandInStorySector(sectorId);
+  }, [handleLandInStorySector]);
+
+  const handleReturnToStoryBridge = useCallback(() => {
+    const latest = loadStorySave() || storySaveRef.current || createNewStorySave('vektor');
+    storySaveRef.current = latest;
+    setStorySave(latest);
+    enterStoryShipInterior(latest);
+  }, [enterStoryShipInterior]);
 
   // Real-time Hybrid Online + Local Multiplayer Session Lifecycle
   useEffect(() => {
@@ -997,8 +1340,8 @@ export default function App() {
 
     const unsubReturnLobby = onlineSession.onReturnToLobby(() => {
       victoryTransitionTriggeredRef.current = false;
-      sound.stopMusic();
-      sound.startMusic('character_select');
+      uiAudio.stopMusic();
+      uiAudio.startMusic('character_select');
       transitionWithFade(() => setCurrentScreen('online_lobby'), 360, 'online_lobby');
     });
 
@@ -1026,12 +1369,15 @@ export default function App() {
     transitionWithFade,
     onCycleCamera: handleCycleCamera,
     showGamepadRef,
+    onStoryReadyForBridge: handleStoryReadyForBridge,
+    onStoryReadyForSector: handleLandInStorySector,
+    suppressPlayerInputRef: storyBridgeModalOpenRef,
   });
 
   // Unified BGM Music Controller across screen transitions
   useEffect(() => {
     if (currentScreen === 'title') {
-      sound.startMusic('title');
+      uiAudio.startMusic('title');
     } else if (
       currentScreen === 'mode_select' ||
       currentScreen === 'slot_setup' ||
@@ -1040,18 +1386,24 @@ export default function App() {
       currentScreen === 'arena_select' ||
       currentScreen === 'dm_arena_select' ||
       currentScreen === 'deathmatch_setup' ||
-      currentScreen === 'online_lobby'
+      currentScreen === 'online_lobby' ||
+      currentScreen === 'story_setup' ||
+      currentScreen === 'story_bridge'
     ) {
-      sound.startMusic('character_select');
-    } else if (currentScreen === 'battle' || currentScreen === 'test_room') {
-      sound.startMusic(
+      uiAudio.startMusic('character_select');
+    } else if (
+      currentScreen === 'battle' ||
+      currentScreen === 'test_room' ||
+      currentScreen === 'story_play'
+    ) {
+      uiAudio.startMusic(
         'battle',
         currentScreen === 'test_room'
           ? 'test_room'
           : gameStateRef.current?.settings.theme || settings.theme
       );
     } else if (currentScreen === 'deathmatch_battle') {
-      sound.startMusic(
+      uiAudio.startMusic(
         'battle',
         gameStateRef.current?.deathmatch?.arenaId || deathmatchSettings.arenaId
       );
@@ -1060,14 +1412,16 @@ export default function App() {
       currentScreen === 'battle_champion' ||
       currentScreen === 'deathmatch_victory'
     ) {
-      sound.startMusic('victory');
+      uiAudio.startMusic('victory');
     }
   }, [currentScreen, settings.theme, deathmatchSettings.arenaId]);
 
   const isPlayableViewport =
     currentScreen === 'battle' ||
     currentScreen === 'test_room' ||
-    currentScreen === 'deathmatch_battle';
+    currentScreen === 'deathmatch_battle' ||
+    currentScreen === 'story_play' ||
+    currentScreen === 'story_bridge';
 
   return (
     <main className="relative w-screen h-[100dvh] overflow-hidden bg-black text-[#0A1D3B] dark:text-slate-100 select-none">
@@ -1095,21 +1449,73 @@ export default function App() {
         </div>
       )}
 
-      {/* Step 1: Game Mode Selection (Batalha, Death Match, Defensivo, Treino) */}
+      {/* Step 1: Game Mode Selection (História, Batalha, Death Match, Defensivo, Treino) */}
       {currentScreen === 'mode_select' && (
         <div className="absolute inset-0 z-10">
+          <ModeSelectScreen
+            settings={settings}
+            onSelectStory={handleSelectStoryMode}
+            onSelectMode={(mode) => {
+              setStorySelectionActive(false);
+              setSelectedGameMode(mode);
+              if (mode === 'deathmatch' || mode === 'defense') {
+                setDeathmatchSettings((prev) => ({ ...prev, modeVariant: mode }));
+              }
+              transitionWithFade(() => setCurrentScreen('slot_setup'), 360, 'slot_setup');
+            }}
+            onSelectTraining={enterTestRoom}
+            onBack={() => transitionWithFade(() => setCurrentScreen('title'), 360, 'title')}
+          />
+        </div>
+      )}
+
+      {/* Story Mode Setup & Local Co-op Player Count Selection */}
+      {currentScreen === 'story_setup' && (
+        <div className="absolute inset-0 z-10">
           <Suspense fallback={<div className="w-full h-full bg-black" />}>
-            <ModeSelectScreen
+            <StorySetupScreen
               settings={settings}
-              onSelectMode={(mode) => {
-                setSelectedGameMode(mode);
-                if (mode === 'deathmatch' || mode === 'defense') {
-                  setDeathmatchSettings((prev) => ({ ...prev, modeVariant: mode }));
-                }
-                transitionWithFade(() => setCurrentScreen('slot_setup'), 360, 'slot_setup');
-              }}
-              onSelectTraining={enterTestRoom}
-              onBack={() => transitionWithFade(() => setCurrentScreen('title'), 360, 'title')}
+              existingSave={storySave}
+              initialPlayerCount={storyPlayerCount}
+              onContinueCampaign={handleContinueStoryCampaign}
+              onConfirmPlayerCount={handleConfirmStoryPlayerCount}
+              onBack={() =>
+                transitionWithFade(() => setCurrentScreen('mode_select'), 360, 'mode_select')
+              }
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {/* Story Mode Explorable 3D Bomber-One Interior HUD & Station Modals */}
+      {currentScreen === 'story_bridge' && storySave && (
+        <div className="absolute inset-0 z-10 pointer-events-none">
+          <Suspense fallback={null}>
+            <StoryShipBridgeScreen
+              settings={settings}
+              save={storySave}
+              gameStateRef={gameStateRef}
+              hudLayout={hudLayout}
+              safeRect={safeRect}
+              showGamepad={showGamepad}
+              cameraMode={cameraMode}
+              onUpdateHudLayout={updateHudLayout}
+              onToggleGamepad={handleToggleGamepad}
+              onOpenSettings={() => setShowSettings(true)}
+              onLandInSector={handleLandInStorySector}
+              onCycleCamera={handleCycleCamera}
+              onStationModalChange={handleStationModalChange}
+              onExitToModeSelect={() =>
+                transitionWithFade(
+                  () => {
+                    sceneManagerRef.current?.releaseInactiveMatchResources();
+                    currentScreenRef.current = 'mode_select';
+                    setCurrentScreen('mode_select');
+                  },
+                  380,
+                  'mode_select'
+                )
+              }
             />
           </Suspense>
         </div>
@@ -1159,18 +1565,25 @@ export default function App() {
           <Suspense fallback={<div className="w-full h-full bg-black" />}>
             <CharacterSelect
               mode={selectedGameMode}
+              storyMode={storySelectionActive}
               settings={settings}
-              slots={slots}
-              onUpdateSlots={handleUpdateSlots}
+              slots={storySelectionActive ? storySlots : slots}
+              onUpdateSlots={storySelectionActive ? setStorySlots : handleUpdateSlots}
               dmSettings={deathmatchSettings}
               onUpdateDmSettings={setDeathmatchSettings}
               onGridReady={handleCharacterGridReady}
+              onCompleteStory={handleCompleteStorySelection}
               onAdvanceToNextStep={() =>
                 transitionWithFade(() => setCurrentScreen('match_config'), 380, 'match_config')
               }
-              onBack={() =>
-                transitionWithFade(() => setCurrentScreen('slot_setup'), 380, 'slot_setup')
-              }
+              onBack={() => {
+                if (storySelectionActive) {
+                  setStorySelectionActive(false);
+                  transitionWithFade(() => setCurrentScreen('story_setup'), 380, 'story_setup');
+                } else {
+                  transitionWithFade(() => setCurrentScreen('slot_setup'), 380, 'slot_setup');
+                }
+              }}
             />
           </Suspense>
         </div>
@@ -1272,6 +1685,9 @@ export default function App() {
             showPerformanceMonitor={settings.showPerformanceMonitor}
             onOpenSettings={() => setShowSettings(true)}
             onTriggerDefenseCoinToss={handleTriggerDefenseCoinToss}
+            onEnterStorySpaceship={handleEnterStorySpaceship}
+            onRetryStorySector={handleRetryStorySector}
+            onReturnToStoryBridge={handleReturnToStoryBridge}
           />
         </Suspense>
       )}

@@ -42,6 +42,8 @@ import { ParticleSystem } from './scene/particleSystem';
 import { VictorySystem } from './scene/victorySystem';
 import { EntitySyncSystem } from './scene/entitySyncSystem';
 import { CharacterAnimator } from './scene/characterAnimator';
+import { StoryPropsController } from './story/storyPropsController';
+import type { StoryDestructibleSet } from './story/storyDestructibleModels';
 import {
   detectHardwareCapabilities,
   resolveTargetDprBounds,
@@ -65,7 +67,7 @@ import {
   getCrystalNormalTex,
 } from './mounts/mountShared';
 import { appResourceManager } from './appResourceManager';
-import { getActiveAudioVoiceCount } from '../audio/audioContext';
+import { sessionCoordinator } from '../core/sessionCoordinator';
 import { preWarmAllMountTemplates } from './mountModels';
 import { WebGLGpuProfiler } from './gpuProfiler';
 
@@ -217,12 +219,14 @@ export class SceneManager {
   private victorySystem: VictorySystem;
   private entitySync: EntitySyncSystem;
   private characterAnimator: CharacterAnimator;
+  private storyProps: StoryPropsController;
 
   // Instanced arena block buffers & software occlusion
   private hardPillarsMesh: THREE.InstancedMesh | null = null;
   private hardPillarsOutlineMesh: THREE.InstancedMesh | null = null;
   private softBlocksMesh: THREE.InstancedMesh | null = null;
   private softBlocksOutlineMesh: THREE.InstancedMesh | null = null;
+  private storyDestructibles: StoryDestructibleSet | null = null;
   private suddenDeathPillarMeshes = new Map<
     string,
     { group: THREE.Group; pillar: THREE.Object3D; warning: THREE.Mesh; debrisSpawned: boolean }
@@ -406,6 +410,17 @@ export class SceneManager {
       this.hardwareCaps = detectHardwareCapabilities(this.renderer);
     }
     this.gpuProfiler = new WebGLGpuProfiler(this.renderer.getContext());
+    this.gpuProfiler.setEnabled(Boolean(initialSettings?.showPerformanceMonitor));
+    if (
+      (this.hardwareCaps.isLowEndDevice || this.hardwareCaps.isMobile) &&
+      this.graphicsPreset === 'performance' &&
+      this.rendererPrecision !== 'mediump'
+    ) {
+      this.disposeRendererInstance(this.renderer);
+      this.rendererPrecision = 'mediump';
+      this.renderer = this.createWebGLRenderer(this.rendererAntialias, 'mediump');
+      this.gpuProfiler.attachContext(this.renderer.getContext());
+    }
 
     appResourceManager.configureGraphicsContext({
       graphicsPreset: this.graphicsPreset,
@@ -561,8 +576,9 @@ export class SceneManager {
       defenseTowersGroup: this.defenseTowersGroup,
     });
     this.characterAnimator = new CharacterAnimator(this.playersGroup);
+    this.storyProps = new StoryPropsController(this.scene);
 
-    this.unregisterTrimmer = appResourceManager.registerIdleTrimmer((ratio = 0.25) => {
+    this.unregisterTrimmer = sessionCoordinator.registerIdleTrimmer((ratio = 0.25) => {
       this.particles.trimIdlePools(ratio);
       this.entitySync.trimIdlePools(ratio);
       this.characterAnimator.trimIdlePools(ratio);
@@ -694,7 +710,8 @@ export class SceneManager {
         rows,
         this.graphicsPreset,
         this.shadowsEnabled,
-        this.hardwareCaps.isMobile
+        this.hardwareCaps.isMobile,
+        this.hardwareCaps.isLowEndDevice
       );
     }
   }
@@ -816,6 +833,9 @@ export class SceneManager {
     this.resolutionScale = resolved.resolutionScale;
     this.shadowsEnabled = resolved.shadowsEnabled;
     this.postProcessingQuality = resolved.postProcessingQuality;
+    this.cameraController.setStoryAutoFitArenaCamera(
+      settings.storyAutoFitArenaCamera !== false
+    );
 
     this.particles.setQuality(this.particleQuality);
 
@@ -860,9 +880,14 @@ export class SceneManager {
       activeTheme: this.currentTheme,
     });
 
+    this.gpuProfiler.setEnabled(Boolean(settings.showPerformanceMonitor));
+
     const desiredMsaa = this.antiAliasingMode === 'msaa_ultra' && !this.isSoftwareGl;
     const desiredPrecision: 'highp' | 'mediump' =
-      this.hardwareCaps.isMobile && this.graphicsPreset === 'performance' ? 'mediump' : 'highp';
+      (this.hardwareCaps.isLowEndDevice || this.hardwareCaps.isMobile) &&
+      this.graphicsPreset === 'performance'
+        ? 'mediump'
+        : 'highp';
 
     if (Math.abs(nextDpr - this.currentDpr) >= 0.02) {
       this.currentDpr = nextDpr;
@@ -873,7 +898,12 @@ export class SceneManager {
       this.recreateRenderer(desiredMsaa, desiredPrecision);
     }
 
-    const effectiveFxaa = this.antiAliasingMode === 'fxaa' && !this.isSoftwareGl;
+    const allowLowEndPostFx =
+      !this.hardwareCaps.isLowEndDevice ||
+      this.graphicsPreset === 'ultra' ||
+      this.graphicsPreset === 'custom';
+    const effectiveFxaa =
+      this.antiAliasingMode === 'fxaa' && !this.isSoftwareGl && allowLowEndPostFx;
     const desiredSamples = this.getDesiredLensingMsaa();
 
     if (this.postProcessingQuality === 'off') {
@@ -909,7 +939,8 @@ export class SceneManager {
       this.graphicsPreset,
       this.isSoftwareGl,
       this.shadowsEnabled,
-      this.hardwareCaps.isMobile
+      this.hardwareCaps.isMobile,
+      this.hardwareCaps.isLowEndDevice
     );
     this.syncArenaShadowsEnabled(useArenaShadows);
   }
@@ -968,6 +999,8 @@ export class SceneManager {
         shadowsEnabled: this.shadowsEnabled,
         isMobile: this.hardwareCaps.isMobile,
         isDeathmatch: Boolean(state.deathmatch),
+        isStoryOpenWorld: Boolean(state.story && !state.story.isShipInterior),
+        isStoryInterior: Boolean(state.story?.isShipInterior),
       },
       () => this.isDisposed || buildGen !== this.arenaBuildGeneration
     );
@@ -1020,13 +1053,16 @@ export class SceneManager {
           await new Promise<void>((resolve, reject) => {
             let settled = false;
             let watchdogId = 0;
+            let timeoutId = 0;
             const finish = (err?: unknown) => {
               if (settled) return;
               settled = true;
               if (watchdogId) clearInterval(watchdogId);
+              if (timeoutId) clearTimeout(timeoutId);
               if (err !== undefined) reject(err);
               else resolve();
             };
+            timeoutId = window.setTimeout(() => finish(), 1500);
             watchdogId = window.setInterval(() => {
               if (
                 this.isDisposed ||
@@ -1100,6 +1136,8 @@ export class SceneManager {
         shadowsEnabled: this.shadowsEnabled,
         isMobile: this.hardwareCaps.isMobile,
         isDeathmatch: Boolean(state.deathmatch),
+        isStoryOpenWorld: Boolean(state.story && !state.story.isShipInterior),
+        isStoryInterior: Boolean(state.story?.isShipInterior),
       });
     this.backgroundGroup.add(this.backgroundController.group);
     this.backgroundGroup.matrixAutoUpdate = false;
@@ -1174,6 +1212,10 @@ export class SceneManager {
       this.softBlocksOutlineMesh.dispose();
       this.softBlocksOutlineMesh = null;
     }
+    if (this.storyDestructibles) {
+      this.storyDestructibles.dispose();
+      this.storyDestructibles = null;
+    }
     this.softBlockIndexMap.clear();
     this.softBlockKeys = [];
     this.softBlockLayoutVersion++;
@@ -1190,6 +1232,7 @@ export class SceneManager {
 
     this.characterAnimator.resetForRebuild();
     this.entitySync.resetForRebuild();
+    this.storyProps.resetForRebuild();
     this.particles.resetForRebuild();
     this.victorySystem.clearVictoryEffects();
 
@@ -1211,7 +1254,8 @@ export class SceneManager {
       rows,
       this.graphicsPreset,
       this.shadowsEnabled,
-      this.hardwareCaps.isMobile
+      this.hardwareCaps.isMobile,
+      this.hardwareCaps.isLowEndDevice
     );
 
     const built = buildArenaMeshes({
@@ -1232,6 +1276,7 @@ export class SceneManager {
     this.hardPillarsOutlineMesh = built.hardPillarsOutlineMesh;
     this.softBlocksMesh = built.softBlocksMesh;
     this.softBlocksOutlineMesh = built.softBlocksOutlineMesh;
+    this.storyDestructibles = built.storyDestructibles;
 
     const arenaMidX = (cols - 1) / 2;
     const arenaMidZ = (rows - 1) / 2;
@@ -1459,7 +1504,7 @@ export class SceneManager {
     const particleStats = this.particles.getPoolStats();
     const entityStats = this.entitySync.getDiagnostics();
     const animStats = this.characterAnimator.getDiagnostics();
-    const viewerStats = appResourceManager.getViewerStats();
+    const viewerStats = sessionCoordinator.getViewerStats();
     const texMem = appResourceManager.getTextureMemoryStats();
     const gpuStats = this.gpuProfiler.getStats();
 
@@ -1546,10 +1591,10 @@ export class SceneManager {
       pooledParticles: particleStats.pooledParticles,
       activeEntities: entityStats.activeEntities + animStats.activeEntities,
       pooledEntities: entityStats.pooledEntities + animStats.pooledEntities,
-      hudUpdatesPerSec: appResourceManager.getHudUpdatesPerSec(),
+      hudUpdatesPerSec: sessionCoordinator.getHudUpdatesPerSec(),
       auxRenderers: viewerStats.totalViewers,
       auxActiveLoops: viewerStats.activeLoops,
-      audioActiveVoices: getActiveAudioVoiceCount(),
+      audioActiveVoices: sessionCoordinator.getActiveAudioVoiceCount(),
       effectiveDpr: this.currentDpr,
       dynamicScale: Math.round(this.dynamicRes.getScaleFactor() * 100) / 100,
       targetMaxDpr: this.dynamicRes.getBounds().maxDpr,
@@ -1610,21 +1655,40 @@ export class SceneManager {
 
     let shadowNeedsRefresh = false;
 
-    if (state.destroyedBlocks.length > 0 && this.softBlocksMesh) {
+    if (state.destroyedBlocks.length > 0 && (this.softBlocksMesh || this.storyDestructibles)) {
       let needsUpdate = false;
       for (let i = 0; i < state.destroyedBlocks.length; i++) {
         const d = state.destroyedBlocks[i];
-        const key = d.y * 64 + d.x;
-        if (this.removeSoftBlockInstance(key)) {
+        const key = d.y * 256 + d.x;
+        if (this.storyDestructibles) {
+          if (this.storyDestructibles.removeAtKey(key)) {
+            const idx = this.softBlockIndexMap.get(key);
+            if (idx !== undefined) {
+              const lastIdx = this.softBlockKeys.length - 1;
+              if (idx < lastIdx) {
+                const movedKey = this.softBlockKeys[lastIdx];
+                this.softBlockKeys[idx] = movedKey;
+                this.softBlockIndexMap.set(movedKey, idx);
+              }
+              this.softBlockKeys.pop();
+              this.softBlockIndexMap.delete(key);
+            }
+            this.particles.spawnBlockDebris(d.x, d.y, this.currentTheme);
+            needsUpdate = true;
+          }
+        } else if (this.removeSoftBlockInstance(key)) {
           this.particles.spawnBlockDebris(d.x, d.y, this.currentTheme);
           needsUpdate = true;
         }
       }
       if (needsUpdate) {
-        this.softBlocksMesh.instanceMatrix.needsUpdate = true;
+        if (this.softBlocksMesh) {
+          this.softBlocksMesh.instanceMatrix.needsUpdate = true;
+        }
         if (this.softBlocksOutlineMesh) {
           this.softBlocksOutlineMesh.instanceMatrix.needsUpdate = true;
         }
+        this.softBlockLayoutVersion++;
         shadowNeedsRefresh = true;
       }
     }
@@ -1636,8 +1700,8 @@ export class SceneManager {
         let needsUpdate = false;
         for (let i = this.softBlockKeys.length - 1; i >= 0; i--) {
           const key = this.softBlockKeys[i];
-          const x = key & 63;
-          const y = key >> 6;
+          const x = key & 255;
+          const y = key >> 8;
           const cell = state.grid[y]?.[x];
           if (cell && cell.type !== 'soft_block') {
             if (this.removeSoftBlockInstance(key)) {
@@ -1737,6 +1801,7 @@ export class SceneManager {
       this.camera.position,
       deltaTime
     );
+    this.storyProps.sync(state, time, deltaTime, dynamicEntityShadows, this.camera);
     this.entitySyncTimeMs = this.entitySyncTimeMs * 0.85 + (performance.now() - esStart) * 0.15;
 
     const animStart = performance.now();
@@ -1792,10 +1857,15 @@ export class SceneManager {
             effectivePostQuality !== 'off'
               ? this.backgroundController?.blackHoleLensing
               : undefined;
+          const allowLowEndPostFx =
+            !this.hardwareCaps.isLowEndDevice ||
+            this.graphicsPreset === 'ultra' ||
+            this.graphicsPreset === 'custom';
           const effectiveFxaa =
             this.antiAliasingMode === 'fxaa' &&
             !this.isSoftwareGl &&
-            !this.thermalPostFxThrottle;
+            !this.thermalPostFxThrottle &&
+            allowLowEndPostFx;
 
           if (bhLensing) {
             if (this.postFxPipeline) {
@@ -1928,7 +1998,8 @@ export class SceneManager {
           this.graphicsPreset,
           this.isSoftwareGl,
           effectiveShadows,
-          this.hardwareCaps.isMobile
+          this.hardwareCaps.isMobile,
+          this.hardwareCaps.isLowEndDevice
         );
         this.syncArenaShadowsEnabled(useArenaShadows);
       }
@@ -1964,8 +2035,8 @@ export class SceneManager {
 
       for (let i = 0; i < this.softBlockKeys.length; i++) {
         const key = this.softBlockKeys[i];
-        const bx = key & 63;
-        const bz = key >> 6;
+        const bx = key & 255;
+        const bz = key >> 8;
         culler.rasterizeBox(
           bx - 0.43,
           0.02,
@@ -2072,8 +2143,13 @@ export class SceneManager {
     this.contactShadowGeom.dispose();
     this.contactShadowMat.dispose();
     this.contactShadowTex.dispose();
+    if (this.storyDestructibles) {
+      this.storyDestructibles.dispose();
+      this.storyDestructibles = null;
+    }
     this.victorySystem.clearVictoryEffects();
     this.entitySync.dispose();
+    this.storyProps.dispose();
     this.characterAnimator.dispose();
     this.particles.dispose();
     this.backgroundController?.dispose();

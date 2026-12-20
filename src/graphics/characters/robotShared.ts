@@ -579,6 +579,25 @@ export interface LimbAssembly {
   exclude: Set<THREE.Object3D>;
 }
 
+const charTexBatchIds = new WeakMap<THREE.Texture, number>();
+let nextCharTexBatchId = 1;
+
+function getCharTexId(tex: THREE.Texture | null | undefined): number {
+  if (!tex) return 0;
+  let id = charTexBatchIds.get(tex);
+  if (id === undefined) {
+    id = nextCharTexBatchId++;
+    charTexBatchIds.set(tex, id);
+  }
+  return id;
+}
+
+const SKIP_SUBGROUP_MERGE_NAMES = new Set([
+  'echoSonarWaveGroup',
+  'fuseLightningArcs',
+  'Visor',
+]);
+
 export function finalizeCharacterModel(
   root: THREE.Group,
   charId: string,
@@ -610,53 +629,157 @@ export function finalizeCharacterModel(
 
   attachInvertedHullOutline(root, 1.036, 0x05050b);
 
-  // Per-character vertex-colored stylized materials (intentionally NOT global isSharedCache
+  // Per-character vertex-colored materials (intentionally NOT global isSharedCache
   // so CharacterAnimator dissolve opacity & skull curse glow continue working per player).
-  let charMetalVertexMat: THREE.MeshStandardMaterial | null = null;
-  let charTrimVertexMat: THREE.MeshStandardMaterial | null = null;
+  const charOpaqueBuckets = new Map<string, THREE.MeshStandardMaterial>();
+  let charHaloVertexMat: THREE.MeshBasicMaterial | null = null;
+  const haloTintColor = new THREE.Color();
 
-  for (const l of limbs) {
-    const trackedClones: Array<{ mesh: THREE.Mesh; geom: THREE.BufferGeometry }> = [];
-    l.group.traverse((obj) => {
+  const isObjExcludedExceptSelf = (
+    obj: THREE.Object3D,
+    container: THREE.Object3D,
+    excludeSet: Set<THREE.Object3D>
+  ): boolean => {
+    let cur: THREE.Object3D | null = obj;
+    while (cur && cur !== container) {
+      if (excludeSet.has(cur)) return true;
+      cur = cur.parent;
+    }
+    return false;
+  };
+
+  const consolidateContainer = (
+    container: THREE.Object3D,
+    excludeSet: Set<THREE.Object3D>,
+    trackedClones: Array<{ mesh: THREE.Mesh; geom: THREE.BufferGeometry }>
+  ) => {
+    container.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh || (mesh as THREE.InstancedMesh).isInstancedMesh) return;
       if (!mesh.visible || mesh.userData?.isOutline) return;
-      let cur: THREE.Object3D | null = mesh;
-      while (cur) {
-        if (l.exclude.has(cur)) return;
-        if (cur === l.group) break;
-        cur = cur.parent;
-      }
+      if (mesh.name === 'head_screen_mesh') return;
+      if (isObjExcludedExceptSelf(mesh, container, excludeSet)) return;
+
       const mat = mesh.material as (THREE.MeshStandardMaterial & Record<string, any>) | undefined;
-      if (!mat || Array.isArray(mat) || mat.transparent || mat.vertexColors) return;
-      if (mat.map || mat.normalMap || mat.emissiveMap) return;
-      if (mat.emissive && (mat.emissive.r + mat.emissive.g + mat.emissive.b) > 0.002) return;
-      if (mat.side !== THREE.FrontSide) return;
+      if (!mat || Array.isArray(mat) || mat.visible === false || mat.vertexColors || mat.wireframe) return;
+      if (mat.userData?.noBatch || mat.userData?.isSharedCache) return;
 
-      const typ = mat.userData?.stylizedTypology as MaterialTypology | undefined;
-      if (typ === 'metal' || typ === 'matte') {
-        if (!charMetalVertexMat) {
-          charMetalVertexMat = createStylizedMaterial('metal', {
+      if (mat.userData?.isAdditiveHalo && mat.map) {
+        if (!charHaloVertexMat) {
+          charHaloVertexMat = new THREE.MeshBasicMaterial({
             color: 0xffffff,
+            map: mat.map,
+            transparent: true,
+            opacity: 1.0,
             vertexColors: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+            toneMapped: false,
           });
         }
+        haloTintColor.copy(mat.color).multiplyScalar(mat.opacity ?? 1.0);
         const prevG = mesh.geometry;
-        stampMeshSolidVertexColor(mesh, mat.color, charMetalVertexMat);
+        stampMeshSolidVertexColor(mesh, haloTintColor, charHaloVertexMat);
         if (mesh.geometry !== prevG) trackedClones.push({ mesh, geom: mesh.geometry });
-      } else if (typ === 'chrome_gold') {
-        if (!charTrimVertexMat) {
-          charTrimVertexMat = createStylizedMaterial('chrome_gold', {
-            color: 0xffffff,
-            vertexColors: true,
-          });
-        }
-        const prevG = mesh.geometry;
-        stampMeshSolidVertexColor(mesh, mat.color, charTrimVertexMat);
-        if (mesh.geometry !== prevG) trackedClones.push({ mesh, geom: mesh.geometry });
+        return;
       }
-    });
 
+      if (mat.transparent) return;
+      if (
+        mat.emissiveMap ||
+        mat.aoMap ||
+        mat.bumpMap ||
+        mat.displacementMap ||
+        mat.alphaMap ||
+        mat.lightMap ||
+        mat.envMap
+      ) {
+        return;
+      }
+      if (mat.emissive && mat.emissive.r + mat.emissive.g + mat.emissive.b > 0.002) return;
+      if (mat.side !== THREE.FrontSide) return;
+      if (!(mat.color && (mat.color as THREE.Color).isColor)) return;
+
+      const flatKey = mat.flatShading ? '1' : '0';
+      const alphaKey = mat.alphaTest ? String(mat.alphaTest) : '0';
+      const mapId = getCharTexId(mat.map);
+      const normId = getCharTexId(mat.normalMap);
+      const roughMapId = getCharTexId(mat.roughnessMap);
+      const metalMapId = getCharTexId(mat.metalnessMap);
+      const normScale = mat.normalScale as THREE.Vector2 | undefined;
+      const normScaleKey =
+        normId !== 0 && normScale
+          ? `${Math.round(normScale.x * 100)},${Math.round(normScale.y * 100)}`
+          : '0';
+
+      // All game characters pass through stripCharacterGloss (roughness=1, metalness=0, envMapIntensity=0),
+      // so unifying finish parameters collapses distinct armor hues sharing maps into a single draw call per limb.
+      const key = `${flatKey}|${alphaKey}|${mapId}|${normId}|${roughMapId}|${metalMapId}|${normScaleKey}`;
+      let vMat = charOpaqueBuckets.get(key);
+      if (!vMat) {
+        vMat = createStylizedMaterial('matte', {
+          color: 0xffffff,
+          vertexColors: true,
+          flatShading: Boolean(mat.flatShading),
+          alphaTest: mat.alphaTest || 0,
+          roughness: 1.0,
+          metalness: 0.0,
+          envMapIntensity: 0.0,
+          ...(mat.map ? { map: mat.map } : {}),
+          ...(mat.normalMap
+            ? {
+                normalMap: mat.normalMap,
+                ...(normScale ? { normalScale: normScale.clone() } : {}),
+              }
+            : {}),
+          ...(mat.roughnessMap ? { roughnessMap: mat.roughnessMap } : {}),
+          ...(mat.metalnessMap ? { metalnessMap: mat.metalnessMap } : {}),
+        });
+        charOpaqueBuckets.set(key, vMat);
+      }
+      const prevG = mesh.geometry;
+      stampMeshSolidVertexColor(mesh, mat.color, vMat);
+      if (mesh.geometry !== prevG) trackedClones.push({ mesh, geom: mesh.geometry });
+    });
+  };
+
+  for (const l of limbs) {
+    const trackedClones: Array<{ mesh: THREE.Mesh; geom: THREE.BufferGeometry }> = [];
+
+    // 1. Merge static sub-meshes inside animated child THREE.Groups in `l.exclude` (deepest first)
+    const nestedGroups: Array<{ grp: THREE.Group; depth: number }> = [];
+    for (const exObj of l.exclude) {
+      if (
+        exObj !== l.group &&
+        (exObj as THREE.Group).isGroup &&
+        !SKIP_SUBGROUP_MERGE_NAMES.has(exObj.name) &&
+        !exObj.name.startsWith('fuseArc_')
+      ) {
+        let depth = 0;
+        let cur: THREE.Object3D | null = exObj;
+        while (cur && cur !== l.group) {
+          depth++;
+          cur = cur.parent;
+        }
+        if (cur === l.group) {
+          nestedGroups.push({ grp: exObj as THREE.Group, depth });
+        }
+      }
+    }
+    nestedGroups.sort((a, b) => b.depth - a.depth);
+    for (let i = 0; i < nestedGroups.length; i++) {
+      const ng = nestedGroups[i].grp;
+      const subEx = new Set<THREE.Object3D>();
+      for (const exItem of l.exclude) {
+        if (exItem !== ng) subEx.add(exItem);
+      }
+      consolidateContainer(ng, subEx, trackedClones);
+      mergeStaticGroupMeshes(ng, subEx);
+    }
+
+    // 2. Consolidate & merge remaining static meshes inside the limb root
+    consolidateContainer(l.group, l.exclude, trackedClones);
     mergeStaticGroupMeshes(l.group, l.exclude);
     cleanupMergedVertexClones(trackedClones);
   }

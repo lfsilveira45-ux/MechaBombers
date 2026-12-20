@@ -4,16 +4,15 @@
  * real Match State, and multi-touch/analog inputManager bindings.
  */
 
-import React, { Suspense, lazy, useState, useCallback, useEffect, useRef } from 'react';
+import React, { Suspense, lazy, useState, useCallback } from 'react';
 import { GameState } from '../game/logic';
-import { Direction, InputDevice } from '../game/types';
+import { InputDevice } from '../game/types';
 import { HUDLayoutConfig, SafeViewportRect } from '../game/hudLayout';
-import { inputManager } from '../game/inputManager';
 import { CameraMode } from '../graphics/sceneManager';
 import { HudCanvasLayer } from './hud/HudCanvasLayer';
 import { ControlsQuickPopover } from './hud/MatchTopControls';
-import { sound } from '../audio/soundEngine';
-import { onlineSession } from '../game/online/onlineSession';
+import { uiAudio } from '../audio/gameAudioBridge';
+import { useMatchHudControls } from '../hooks/useMatchHudControls';
 
 const GamepadMappingModal = lazy(() =>
   import('./GamepadMappingModal').then((m) => ({ default: m.GamepadMappingModal }))
@@ -60,55 +59,19 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
   const isPt = state.settings.language === 'pt';
   const [showControlsMenu, setShowControlsMenu] = useState(false);
   const [showGamepadMapping, setShowGamepadMapping] = useState(false);
-  const [cameraToast, setCameraToast] = useState<CameraMode | null>(null);
-  const prevCameraModeRef = useRef<CameraMode>(cameraMode);
 
-  useEffect(() => {
-    if (prevCameraModeRef.current === cameraMode) return;
-    prevCameraModeRef.current = cameraMode;
-    setCameraToast(cameraMode);
-    const timer = window.setTimeout(() => setCameraToast(null), 1700);
-    return () => window.clearTimeout(timer);
-  }, [cameraMode]);
-
-  const isOnline = onlineSession.isOnlineMatch();
-  const activeHumanPlayer =
-    state.players.find((p) => !p.isAi && (!isOnline || onlineSession.isLocalPlayer(p.id))) ||
-    state.players[0] ||
-    null;
-
-  const handleAnalogChange = useCallback(
-    (dir: Direction, normX: number, normY: number, magnitude: number) => {
-      inputManager.setTouchAnalog(dir, normX, normY, magnitude);
-    },
-    []
-  );
-
-  const handleBombDown = useCallback(() => {
-    inputManager.setTouchBomb(true);
-  }, []);
-  const handleBombUp = useCallback(() => {
-    inputManager.setTouchBomb(false);
-  }, []);
-
-  const handleGloveDown = useCallback(() => {
-    inputManager.setTouchGlove(true);
-  }, []);
-  const handleGloveUp = useCallback(() => {
-    inputManager.setTouchGlove(false);
-  }, []);
-
-  const handlePunchDown = useCallback(() => {
-    inputManager.triggerTouchPunch();
-  }, []);
-
-  const handleSpecialDown = useCallback(() => {
-    inputManager.triggerTouchSpecial();
-  }, []);
-
-  const handleMountAbilityDown = useCallback(() => {
-    inputManager.triggerTouchMountAbility();
-  }, []);
+  const {
+    cameraToast,
+    activeHumanPlayer,
+    handleAnalogChange,
+    handleBombDown,
+    handleBombUp,
+    handleGloveDown,
+    handleGloveUp,
+    handlePunchDown,
+    handleSpecialDown,
+    handleMountAbilityDown,
+  } = useMatchHudControls(state, cameraMode);
 
   const handleSensitivityChange = useCallback(
     (val: number) => {
@@ -166,13 +129,17 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
             ? isPt
               ? 'Câmera: Visão Geral'
               : 'Camera: Overview'
-            : cameraToast === 'tactical'
+            : cameraToast === 'far'
               ? isPt
-                ? 'Câmera: Visão Tática'
-                : 'Camera: Tactical'
-              : isPt
-                ? 'Câmera: Visão Ação'
-                : 'Camera: Action'}
+                ? 'Câmera: Afastada'
+                : 'Camera: Far'
+              : cameraToast === 'tactical'
+                ? isPt
+                  ? 'Câmera: Visão Tática'
+                  : 'Camera: Tactical'
+                : isPt
+                  ? 'Câmera: Visão Ação'
+                  : 'Camera: Action'}
         </div>
       )}
 
@@ -254,7 +221,7 @@ export const GameHUD: React.FC<GameHUDProps> = React.memo(({
               </button>
               <button
                 onClick={() => {
-                  sound.playMenuSelect();
+                  uiAudio.playSelect();
                   onPauseToggle(false);
                   onOpenSettings?.();
                 }}

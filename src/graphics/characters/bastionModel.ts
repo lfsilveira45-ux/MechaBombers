@@ -44,28 +44,28 @@ export interface BastionLavaUniforms {
 export interface BastionEnergyMaterials {
   magmaOrange: THREE.MeshStandardMaterial;
   magmaYellow: THREE.MeshStandardMaterial;
-  coreGlass: THREE.MeshPhysicalMaterial;
-  hornBronze: THREE.MeshPhysicalMaterial;
+  coreGlass: THREE.MeshStandardMaterial;
+  hornBronze: THREE.MeshStandardMaterial;
   lavaFlowTex: THREE.CanvasTexture;
   lavaCoreTex: THREE.CanvasTexture;
   lavaUniforms: BastionLavaUniforms;
 }
 
 export interface BastionPBRMaterials {
-  brownPrimary: THREE.MeshPhysicalMaterial;
-  brownHighlight: THREE.MeshPhysicalMaterial;
-  brownSecondary: THREE.MeshPhysicalMaterial;
-  hornBronze: THREE.MeshPhysicalMaterial;
+  brownPrimary: THREE.MeshStandardMaterial;
+  brownHighlight: THREE.MeshStandardMaterial;
+  brownSecondary: THREE.MeshStandardMaterial;
+  hornBronze: THREE.MeshStandardMaterial;
   graphite: THREE.MeshStandardMaterial;
   cavityDark: THREE.MeshStandardMaterial;
   treadSole: THREE.MeshStandardMaterial;
   steelRivet: THREE.MeshStandardMaterial;
   magmaOrange: THREE.MeshStandardMaterial;
   magmaYellow: THREE.MeshStandardMaterial;
-  crystalOuter: THREE.MeshPhysicalMaterial;
-  coreGlass: THREE.MeshPhysicalMaterial;
-  visorScreen: THREE.MeshStandardMaterial;
-  visorGlass: THREE.MeshPhysicalMaterial;
+  crystalOuter: THREE.MeshStandardMaterial;
+  coreGlass: THREE.MeshStandardMaterial;
+  visorScreen: THREE.MeshLambertMaterial;
+  visorGlass: THREE.MeshBasicMaterial;
   lavaFlowTex: THREE.CanvasTexture;
   lavaCoreTex: THREE.CanvasTexture;
   lavaUniforms: BastionLavaUniforms;
@@ -172,7 +172,7 @@ function attachFlowingLavaShader(
 }
 
 function attachHornMagmaPulseShader(
-  mat: THREE.MeshPhysicalMaterial,
+  mat: THREE.MeshStandardMaterial,
   uniforms: BastionLavaUniforms
 ): void {
   mat.customProgramCacheKey = () => 'bastion_horn_lava_pulse_v1';
@@ -235,46 +235,40 @@ function createBastionMaterials(): BastionPBRMaterials {
   };
 
   // Forged near-black volcanic obsidian-bronze metallic armor (#1A110E)
-  const brownPrimary = new THREE.MeshPhysicalMaterial({
+  const brownPrimary = new THREE.MeshStandardMaterial({
     color: 0x1a110e,
     metalness: 0.48,
     roughness: 0.36,
     roughnessMap: armorRough,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.45, 0.45),
-    clearcoat: 0.40,
-    clearcoatRoughness: 0.24,
     envMapIntensity: 1.12,
   });
 
   // Slightly lighter forged obsidian-bronze bevel variation (#241713)
-  const brownHighlight = new THREE.MeshPhysicalMaterial({
+  const brownHighlight = new THREE.MeshStandardMaterial({
     color: 0x241713,
     metalness: 0.50,
     roughness: 0.34,
     roughnessMap: armorRough,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.42, 0.42),
-    clearcoat: 0.44,
-    clearcoatRoughness: 0.22,
     envMapIntensity: 1.15,
   });
 
   // Secondary deep near-black armor & inner plates (#110B09)
-  const brownSecondary = new THREE.MeshPhysicalMaterial({
+  const brownSecondary = new THREE.MeshStandardMaterial({
     color: 0x110b09,
     metalness: 0.44,
     roughness: 0.42,
     roughnessMap: armorRough,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.42, 0.42),
-    clearcoat: 0.28,
-    clearcoatRoughness: 0.30,
     envMapIntensity: 0.95,
   });
 
   // Forged dark horn segments with intensely glowing magma vein cracks
-  const hornBronze = new THREE.MeshPhysicalMaterial({
+  const hornBronze = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: hornTex.map,
     emissive: 0xffffff,
@@ -285,8 +279,6 @@ function createBastionMaterials(): BastionPBRMaterials {
     roughnessMap: armorRough,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.36, 0.36),
-    clearcoat: 0.40,
-    clearcoatRoughness: 0.22,
     envMapIntensity: 1.10,
   });
   attachHornMagmaPulseShader(hornBronze, lavaUniforms);
@@ -351,14 +343,12 @@ function createBastionMaterials(): BastionPBRMaterials {
   attachFlowingLavaShader(magmaYellow, lavaUniforms, 'core');
 
   // Translucent faceted volcanic crystal glaze for shoulder spikes
-  const crystalOuter = new THREE.MeshPhysicalMaterial({
+  const crystalOuter = new THREE.MeshStandardMaterial({
     color: 0xffae1a,
     emissive: 0xff6600,
     emissiveIntensity: 1.45,
     roughness: 0.06,
     metalness: 0.08,
-    clearcoat: 0.95,
-    clearcoatRoughness: 0.04,
     normalMap: crystalNormal,
     normalScale: new THREE.Vector2(0.55, 0.55),
     flatShading: true,
@@ -369,14 +359,12 @@ function createBastionMaterials(): BastionPBRMaterials {
   });
 
   // Translucent molten amber dome over central chest reactor sphere
-  const coreGlass = new THREE.MeshPhysicalMaterial({
+  const coreGlass = new THREE.MeshStandardMaterial({
     color: 0xffa81a,
     emissive: 0xff7800,
     emissiveIntensity: 2.35,
     roughness: 0.12,
     metalness: 0.04,
-    clearcoat: 0.82,
-    clearcoatRoughness: 0.08,
     transparent: true,
     opacity: 0.72,
     toneMapped: false,
@@ -650,7 +638,6 @@ function buildHead(mats: BastionPBRMaterials): LimbAssembly {
     browFissureHalo.position.set(s * 0.124, 0.118, 0.268);
     browFissureHalo.rotation.set(0.18, s * 0.36, s * 0.44);
     head.add(browFissureHalo);
-    ex.add(browFissureHalo);
   }
 
   // Sleek dark brow hood rim directly above visor eyes, beneath the glowing V-fissures
@@ -842,7 +829,6 @@ function buildHead(mats: BastionPBRMaterials): LimbAssembly {
     slotHalo.position.set(g * 0.052, -0.104, 0.296);
     slotHalo.rotation.x = 0.06;
     head.add(slotHalo);
-    ex.add(slotHalo);
   }
 
   // 6. Side Mechanical Ear Modules + 7. Thick Forged-Brown Curved Bull Horns
@@ -1003,9 +989,9 @@ function buildHead(mats: BastionPBRMaterials): LimbAssembly {
     const hornCrackHalo = createCharacterLedOrbHalo(0xff6e00, 0.080, 0.40, `horn_halo_${s > 0 ? 'R' : 'L'}`);
     hornCrackHalo.position.set(s * 0.215, 0.055, 0.050);
     hornGroup.add(hornCrackHalo);
-    ex.add(hornCrackHalo);
 
     head.add(hornGroup);
+    ex.add(hornGroup);
   }
 
   return { group: head, exclude: ex };
@@ -1121,7 +1107,6 @@ function buildTorso(mats: BastionPBRMaterials): LimbAssembly {
     chestFissureHalo.position.set(s * 0.158, 0.048, 0.184);
     chestFissureHalo.rotation.set(-0.08, -s * 0.18, 0);
     torso.add(chestFissureHalo);
-    ex.add(chestFissureHalo);
 
     // Upper collar/clavicle strap plate (slightly scaled to leave crisp glowing seam)
     const upperCollarPlate = new THREE.Mesh(
@@ -1285,12 +1270,10 @@ function buildTorso(mats: BastionPBRMaterials): LimbAssembly {
   coreDomeGlass.position.z = 0.032;
   markDetail(coreDomeGlass, 'reactor_glass_dome');
   coreGroup.add(coreDomeGlass);
-  ex.add(coreDomeGlass);
 
   const coreLedHalo = createCharacterLedOrbHalo(0xff8c00, 0.195, 0.65, 'chest_reactor_halo');
   coreLedHalo.position.z = 0.036;
   coreGroup.add(coreLedHalo);
-  ex.add(coreLedHalo);
 
   torso.add(coreGroup);
 
@@ -1347,7 +1330,6 @@ function buildTorso(mats: BastionPBRMaterials): LimbAssembly {
     const ventHalo = createCharacterLedOrbHalo(0xff7200, 0.068, 0.42, `back_exhaust_halo_${s > 0 ? 'R' : 'L'}`);
     ventHalo.position.set(s * 0.160, 0.144, -0.240);
     torso.add(ventHalo);
-    ex.add(ventHalo);
   }
 
   // 5. Pelvis / Waist Armored Codpiece & Hip Skirt Guards with Tight Orange V-Fissure
@@ -1577,7 +1559,6 @@ function buildArm(mats: BastionPBRMaterials, side: 'left' | 'right'): LimbAssemb
   const pauldronVentHalo = createCharacterLedOrbHalo(0xff7200, 0.072, 0.38, `pauldron_vent_halo_${side}`);
   pauldronVentHalo.position.set(s * 0.050, -0.060, 0.048);
   pauldronGroup.add(pauldronVentHalo);
-  ex.add(pauldronVentHalo);
 
   // Front-Lower Pauldron Circular Pivot Hub Cap
   const pauldronHubHousing = new THREE.Mesh(
@@ -1631,7 +1612,6 @@ function buildArm(mats: BastionPBRMaterials, side: 'left' | 'right'): LimbAssemb
     );
     crystalOuterBlade.position.y = 0.014;
     crystalOuterBlade.name = `shoulder_spike_${side}_${k}`;
-    ex.add(crystalOuterBlade);
     spikeWrap.add(crystalOuterBlade);
 
     const crystalInnerCore = new THREE.Mesh(
@@ -1641,13 +1621,11 @@ function buildArm(mats: BastionPBRMaterials, side: 'left' | 'right'): LimbAssemb
     crystalInnerCore.scale.set(0.50, 0.62, 0.50);
     crystalInnerCore.position.y = 0.018;
     markDetail(crystalInnerCore);
-    ex.add(crystalInnerCore);
     spikeWrap.add(crystalInnerCore);
 
     const spikeHalo = createCharacterLedOrbHalo(0xff9800, 0.100, 0.44, `shoulder_spike_halo_${side}_${k}`);
     spikeHalo.position.y = sc.h * 0.55;
     spikeWrap.add(spikeHalo);
-    ex.add(spikeHalo);
 
     pauldronGroup.add(spikeWrap);
   }
@@ -1735,7 +1713,6 @@ function buildArm(mats: BastionPBRMaterials, side: 'left' | 'right'): LimbAssemb
   const wristHalo = createCharacterLedOrbHalo(0xff7200, 0.142, 0.40, `wrist_halo_${side}`);
   wristHalo.position.set(s * 0.018, -0.056, 0.044);
   forearmGroup.add(wristHalo);
-  ex.add(wristHalo);
 
   // Upper forearm cuff ring bridging elbow cleanly into cracked plates
   const upperForearmCollar = new THREE.Mesh(
@@ -2007,7 +1984,6 @@ function buildLeg(mats: BastionPBRMaterials, side: 'left' | 'right'): LimbAssemb
   kneeHalo.position.set(0, -0.024, 0.100);
   kneeHalo.rotation.x = -0.16;
   kneeJointGroup.add(kneeHalo);
-  ex.add(kneeHalo);
 
   leg.add(kneeJointGroup);
 
@@ -2098,7 +2074,6 @@ function buildLeg(mats: BastionPBRMaterials, side: 'left' | 'right'): LimbAssemb
   const shinFissureHalo = createCharacterLedOrbHalo(0xff7200, 0.078, 0.36, `shin_fissure_halo_${side}`);
   shinFissureHalo.position.set(s * 0.014, 0.0, 0.106);
   shinGroup.add(shinFissureHalo);
-  ex.add(shinFissureHalo);
 
   leg.add(shinGroup);
 
@@ -2180,7 +2155,6 @@ function buildLeg(mats: BastionPBRMaterials, side: 'left' | 'right'): LimbAssemb
   instepHalo.position.set(0, 0.048, 0.076);
   instepHalo.rotation.x = -Math.PI * 0.32;
   boot.add(instepHalo);
-  ex.add(instepHalo);
 
   // Sloped Toe Armor Bridge overhanging the toe vent cleanly
   const toeBridge = new THREE.Mesh(
@@ -2221,7 +2195,6 @@ function buildLeg(mats: BastionPBRMaterials, side: 'left' | 'right'): LimbAssemb
   const toeHalo = createCharacterLedDiscHalo(0xff7200, 0.100, 0.50, `boot_toe_halo_${side}`);
   toeHalo.position.set(0, -0.004, 0.160);
   boot.add(toeHalo);
-  ex.add(toeHalo);
 
   const heelBrace = new THREE.Mesh(new THREE.BoxGeometry(0.184, 0.040, 0.076), mats.brownSecondary);
   heelBrace.position.set(0, 0.012, -0.092);
@@ -2246,7 +2219,6 @@ function buildLeg(mats: BastionPBRMaterials, side: 'left' | 'right'): LimbAssemb
   ankleHalo.rotation.y = s * Math.PI / 2;
   ankleHalo.position.set(s * 0.130, 0.022, -0.026);
   boot.add(ankleHalo);
-  ex.add(ankleHalo);
 
   const ankleCenterCap = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.020, 10), mats.brownPrimary);
   ankleCenterCap.rotation.z = Math.PI / 2;

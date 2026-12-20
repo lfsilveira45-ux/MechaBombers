@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { AntiAliasingMode, GameScreen, GameSettings, GraphicsQualityPreset } from '../game/types';
 import { resolveGraphicsPresetSettings } from '../hooks/useGameSettings';
-import { appResourceManager } from './appResourceManager';
+import { sessionCoordinator } from '../core/sessionCoordinator';
 
 export interface ViewerGraphicsPrefs {
   preset: GraphicsQualityPreset;
@@ -11,15 +11,18 @@ export interface ViewerGraphicsPrefs {
   resolutionScale: number;
   isMobile: boolean;
   isSoftwareGl: boolean;
+  isLowEndDevice: boolean;
 }
 
 let cachedSoftwareGl: boolean | null = null;
+let cachedLowEndDevice: boolean | null = null;
+let cachedRendererString: string | null = null;
 
-export function detectViewerSoftwareGl(): boolean {
-  if (cachedSoftwareGl !== null) return cachedSoftwareGl;
+function probeGlRendererString(): string {
+  if (cachedRendererString !== null) return cachedRendererString;
   if (typeof document === 'undefined') {
-    cachedSoftwareGl = false;
-    return false;
+    cachedRendererString = '';
+    return '';
   }
   try {
     const probeCanvas = document.createElement('canvas');
@@ -30,21 +33,49 @@ export function detectViewerSoftwareGl(): boolean {
     if (gl && 'getParameter' in gl) {
       const wgl = gl as WebGLRenderingContext;
       const dbg = wgl.getExtension('WEBGL_debug_renderer_info');
-      const rStr = dbg
+      cachedRendererString = dbg
         ? String(wgl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '')
         : String(wgl.getParameter(wgl.RENDERER) || '');
-      cachedSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render|ANGLE.*Google/i.test(
-        rStr
-      );
       const loseExt = wgl.getExtension('WEBGL_lose_context');
       loseExt?.loseContext();
     } else {
-      cachedSoftwareGl = false;
+      cachedRendererString = '';
     }
   } catch {
-    cachedSoftwareGl = false;
+    cachedRendererString = '';
   }
+  return cachedRendererString;
+}
+
+export function detectViewerSoftwareGl(): boolean {
+  if (cachedSoftwareGl !== null) return cachedSoftwareGl;
+  const rStr = probeGlRendererString();
+  cachedSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render|ANGLE.*Google/i.test(
+    rStr
+  );
   return cachedSoftwareGl;
+}
+
+export function detectViewerLowEndDevice(): boolean {
+  if (cachedLowEndDevice !== null) return cachedLowEndDevice;
+  if (detectViewerSoftwareGl()) {
+    cachedLowEndDevice = true;
+    return true;
+  }
+  if (typeof navigator === 'undefined') {
+    cachedLowEndDevice = false;
+    return false;
+  }
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  const cores = typeof nav.hardwareConcurrency === 'number' ? nav.hardwareConcurrency : 8;
+  const mem = typeof nav.deviceMemory === 'number' ? nav.deviceMemory : 8;
+  const rStr = probeGlRendererString();
+  const weakGpu =
+    /Mali-4|Mali-T|Mali-G3|Mali-G5|Adreno.*(3|4|50|51|53|61)|PowerVR|Intel.*UHD|Intel.*HD Graphics|Microsoft Basic/i.test(
+      rStr
+    );
+  cachedLowEndDevice = cores <= 4 || mem <= 4 || weakGpu;
+  return cachedLowEndDevice;
 }
 
 export function detectViewerIsMobile(): boolean {
@@ -113,6 +144,7 @@ export function readViewerGraphicsPrefs(settings?: Partial<GameSettings>): Viewe
     resolutionScale,
     isMobile: detectViewerIsMobile(),
     isSoftwareGl: detectViewerSoftwareGl(),
+    isLowEndDevice: detectViewerLowEndDevice(),
   };
 }
 
@@ -122,6 +154,9 @@ export function getUiViewerDpr(prefs: ViewerGraphicsPrefs, maxDesktopDpr = 1.5):
 
   if (prefs.isSoftwareGl || prefs.preset === 'performance') {
     return Math.min(nativeDpr, 1.0);
+  }
+  if (prefs.isLowEndDevice && prefs.preset !== 'custom') {
+    return Math.min(nativeDpr, prefs.preset === 'ultra' ? 1.15 : 1.0);
   }
   if (prefs.preset === 'custom') {
     const scaled = Math.max(0.65, Math.min(maxDesktopDpr, prefs.resolutionScale));
@@ -137,8 +172,8 @@ export function getUiViewerDpr(prefs: ViewerGraphicsPrefs, maxDesktopDpr = 1.5):
 }
 
 export function shouldUseUiViewerAntialias(prefs: ViewerGraphicsPrefs): boolean {
-  if (prefs.isSoftwareGl) return false;
-  if (prefs.preset === 'performance') return false;
+  if (prefs.isSoftwareGl || prefs.preset === 'performance') return false;
+  if (prefs.isLowEndDevice && prefs.preset !== 'ultra') return false;
   return prefs.antiAliasing !== 'off';
 }
 
@@ -147,7 +182,7 @@ export function resolveUiViewerTargetFps(
   prefs: ViewerGraphicsPrefs
 ): number {
   const userCap = prefs.targetFps || 60;
-  if (prefs.isSoftwareGl || prefs.preset === 'performance') {
+  if (prefs.isSoftwareGl || prefs.preset === 'performance' || prefs.isLowEndDevice) {
     return Math.min(preferredFps, userCap, 30);
   }
   if (prefs.isMobile && prefs.preset !== 'ultra') {
@@ -203,16 +238,16 @@ let globalListenersAttached = false;
 
 function matchesEntryScreen(entry: SharedLoopEntry): boolean {
   if (entry.screenList && entry.screenList.length > 0) {
-    const cur = appResourceManager.getCurrentScreen();
+    const cur = sessionCoordinator.getCurrentScreen();
     if (!entry.screenList.includes(cur)) return false;
   }
-  if (entry.pauseOnModal && appResourceManager.hasBlockingModal()) {
+  if (entry.pauseOnModal && sessionCoordinator.hasBlockingModal()) {
     return false;
   }
   return true;
 }
 
-appResourceManager.registerViewerStatsProvider(() => {
+sessionCoordinator.registerViewerStatsProvider(() => {
   let activeLoops = 0;
   registeredLoops.forEach((entry) => {
     if (entry.canRunContinuous() || entry.dirtyRequests > 0) {
@@ -260,7 +295,7 @@ function ensureGlobalListeners(): void {
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', handleGlobalVisibilityChange);
   }
-  appResourceManager.subscribeResourceState(() => {
+  sessionCoordinator.subscribeScreenState(() => {
     registeredLoops.forEach((entry) => {
       if (entry.canRunContinuous()) {
         entry.lastRenderTime = 0;

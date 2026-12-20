@@ -19,6 +19,7 @@ import {
   PowerUpType,
 } from '../types';
 import type { DeathmatchRuntimeState } from '../deathmatch/types';
+import type { StoryRuntimeState } from '../story/storyTypes';
 
 export const CARDINAL_DIRS: Direction[] = ['up', 'down', 'left', 'right'];
 export const PLAYER_RADIUS = 0.25;
@@ -33,6 +34,37 @@ export const MOUNT_TYPES: MountType[] = [
   'frost_dragon',
   'shadow_panther',
 ];
+
+const _mountShuffleBag: MountType[] = [];
+
+/**
+ * Picks a mount uniformly from `pool` using a shuffled bag when all mounts are enabled,
+ * guaranteeing every mount hatches before repeating in Battle Mode while preserving randomness.
+ */
+export function pickFairMountFromPool(pool: readonly MountType[] = MOUNT_TYPES): MountType {
+  if (pool.length === 0) return 'blue_raptor';
+  if (pool.length === 1) return pool[0];
+
+  if (pool === MOUNT_TYPES || pool.length === MOUNT_TYPES.length) {
+    if (_mountShuffleBag.length === 0) {
+      for (let i = 0; i < pool.length; i++) {
+        _mountShuffleBag.push(pool[i]);
+      }
+      for (let i = _mountShuffleBag.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = _mountShuffleBag[i];
+        _mountShuffleBag[i] = _mountShuffleBag[j];
+        _mountShuffleBag[j] = tmp;
+      }
+    }
+    const picked = _mountShuffleBag.pop();
+    if (picked && pool.includes(picked)) {
+      return picked;
+    }
+  }
+
+  return pool[Math.floor(Math.random() * pool.length)];
+}
 
 export interface GameState {
   grid: GridCell[][];
@@ -60,10 +92,16 @@ export interface GameState {
   winnerPlayerId: number | null;
   settings: GameSettings;
   isTestRoom?: boolean;
+  simTime?: number;
   activeItemKeys?: number[];
   itemRegistryInitialized?: boolean;
   deathmatch?: DeathmatchRuntimeState;
+  story?: StoryRuntimeState;
 }
+
+export const GRID_KEY_SHIFT = 8;
+export const GRID_KEY_STRIDE = 1 << GRID_KEY_SHIFT; // 256 (supports up to 256x128 worlds)
+export const GRID_KEY_MASK = GRID_KEY_STRIDE - 1; // 255
 
 export function setGridCellItem(
   state: GameState,
@@ -80,7 +118,7 @@ export function setGridCellItem(
   if (!state.activeItemKeys) {
     state.activeItemKeys = [];
   }
-  const key = (y << 6) | (x & 63);
+  const key = (y << GRID_KEY_SHIFT) | (x & GRID_KEY_MASK);
   const keys = state.activeItemKeys;
   const idx = keys.indexOf(key);
   if (item !== null) {
@@ -100,7 +138,7 @@ export function rebuildItemRegistry(state: GameState): void {
     const cols = row.length;
     for (let x = 0; x < cols; x++) {
       if (row[x].item !== null) {
-        keys.push((y << 6) | (x & 63));
+        keys.push((y << GRID_KEY_SHIFT) | (x & GRID_KEY_MASK));
       }
     }
   }

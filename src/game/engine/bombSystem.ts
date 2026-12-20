@@ -1,7 +1,9 @@
 import { BOMB_FUSE_TIME, FLAME_DURATION, getCharacterBombColor } from '../constants';
 import { BombEntity, FlameCell, Direction, PlayerStats } from '../types';
-import { sound } from '../../audio/soundEngine';
+import { gameAudioEvents } from '../events/gameAudioEvents';
 import { GameState, getCols, getRows, getOverlappingPlayerIds, setGridCellItem } from './types';
+import { findGroundedBombAt, findPlayerById, nextEngineId } from './engineHelpers';
+import { isStoryTileBlocked } from '../story/storyWorldGenerator';
 
 const EXPLOSION_CARDINAL_DIRS: ReadonlyArray<{ dx: number; dy: number; dir: Direction }> = [
   { dx: 0, dy: -1, dir: 'up' },
@@ -17,26 +19,16 @@ const PRISMATIC_DIAG_DIRS: ReadonlyArray<{ dx: number; dy: number; angle: number
   { dx: 1, dy: 1, angle: Math.PI * 1.75, dir: 'down_right' },
 ];
 
-function findPlayerById(players: PlayerStats[], id: number): PlayerStats | undefined {
-  for (let i = 0; i < players.length; i++) {
-    if (players[i].id === id) return players[i];
-  }
-  return undefined;
-}
-
-function findGroundedBombAt(bombs: BombEntity[], x: number, y: number): BombEntity | undefined {
-  for (let i = 0; i < bombs.length; i++) {
-    const b = bombs[i];
-    if (!b.isFlying && !b.isHeld && b.x === x && b.y === y) return b;
-  }
-  return undefined;
-}
+const _rayCells: FlameCell[] = [];
+const _echoRayCells: FlameCell[] = [];
+const _blastedX: number[] = [];
+const _blastedY: number[] = [];
 
 /**
  * Try placing a bomb at the player's logical tile
  */
 export function tryPlaceBomb(state: GameState, playerId: number): boolean {
-  if (state.roundState !== 'active') return false;
+  if (state.roundState !== 'active' || state.story?.isShipInterior) return false;
 
   const player = findPlayerById(state.players, playerId);
   if (
@@ -62,7 +54,7 @@ export function tryPlaceBomb(state: GameState, playerId: number): boolean {
   if (player.activeBombs >= effectiveMaxBombs) return false;
 
   // Echo Cadence check: rapid placement
-  const now = performance.now() * 0.001;
+  const now = state.simTime ?? 0;
   if (player.echoCadenceActive) {
     if (now - player.lastBombPlacedTime < 0.22) return false;
   }
@@ -76,7 +68,9 @@ export function tryPlaceBomb(state: GameState, playerId: number): boolean {
 
   // Check cell is walkable
   const cell = state.grid[targetY]?.[targetX];
-  if (!cell || cell.type === 'hard_block' || cell.type === 'soft_block') return false;
+  if (!cell || cell.type === 'hard_block' || cell.type === 'soft_block' || (state.story && isStoryTileBlocked(state, targetX, targetY))) {
+    return false;
+  }
 
   // Determine fire radius and special ability enhancements
   let fireRad = player.fireRadius;
@@ -114,7 +108,7 @@ export function tryPlaceBomb(state: GameState, playerId: number): boolean {
   const overlappingPlayerIds = getOverlappingPlayerIds(state, targetX, targetY);
 
   const newBomb: BombEntity = {
-    id: `bomb_${Date.now()}_${Math.random()}`,
+    id: nextEngineId('bomb'),
     x: targetX,
     y: targetY,
     ownerId: player.id,
@@ -140,7 +134,7 @@ export function tryPlaceBomb(state: GameState, playerId: number): boolean {
   if (player.isAi && !player.botBurstFirstBombId) {
     player.botBurstFirstBombId = newBomb.id;
   }
-  sound.playBombDrop();
+  gameAudioEvents.playBombDrop();
   return true;
 }
 
@@ -175,7 +169,7 @@ export function throwHeldPlayer(state: GameState, player: PlayerStats) {
     const ny = Math.round(player.y + dy * step);
     if (nx < 1 || nx > cols - 2 || ny < 1 || ny > rows - 2) break;
     const c = state.grid[ny]?.[nx];
-    if (c && (c.type === 'hard_block' || c.type === 'soft_block')) break;
+    if ((c && (c.type === 'hard_block' || c.type === 'soft_block')) || (state.story && isStoryTileBlocked(state, nx, ny))) break;
     landX = nx;
     landY = ny;
   }
@@ -189,14 +183,14 @@ export function throwHeldPlayer(state: GameState, player: PlayerStats) {
     targetY: landY,
   };
   target.stunTimer = Math.max(target.stunTimer, 1.0);
-  sound.playGloveThrow();
+  gameAudioEvents.playGloveThrow();
 }
 
 /**
  * White Glove (Luva Branca): Handle bomb button press and hold/release
  */
 export function handleBombButtonAction(state: GameState, playerId: number, isButtonDown: boolean) {
-  if (state.roundState !== 'active') return;
+  if (state.roundState !== 'active' || state.story?.isShipInterior) return;
   const player = findPlayerById(state.players, playerId);
   if (!player || !player.isAlive || player.stunTimer > 0 || (player.vektorPrepTimer && player.vektorPrepTimer > 0)) return;
 
@@ -225,7 +219,7 @@ export function handleBombButtonAction(state: GameState, playerId: number, isBut
         bombNear.heldByPlayerId = player.id;
         bombNear.isMoving = false;
         player.heldBomb = bombNear;
-        sound.playGloveGrab();
+        gameAudioEvents.playGloveGrab();
         return;
       }
 
@@ -246,7 +240,7 @@ export function handleBombButtonAction(state: GameState, playerId: number, isBut
         player.heldPlayerTimer = 1.0;
         playerNear.isHeldByGlove = player.id;
         playerNear.isMoving = false;
-        sound.playGloveGrab();
+        gameAudioEvents.playGloveGrab();
         return;
       }
     }
@@ -267,7 +261,7 @@ export function handleBombButtonAction(state: GameState, playerId: number, isBut
  * Dedicated White Glove (Luva Branca) button: pick up nearby bomb or character on press, throw on release (or tap again if already holding)
  */
 export function handleGloveButtonAction(state: GameState, playerId: number, isPressed: boolean, isHeld: boolean) {
-  if (state.roundState !== 'active') return;
+  if (state.roundState !== 'active' || state.story?.isShipInterior) return;
   const player = findPlayerById(state.players, playerId);
   if (!player || !player.isAlive || player.stunTimer > 0 || (player.vektorPrepTimer && player.vektorPrepTimer > 0)) return;
   if (!player.hasThrow || player.curseEffect === 'block_abilities') return;
@@ -302,7 +296,7 @@ export function handleGloveButtonAction(state: GameState, playerId: number, isPr
       bombNear.heldByPlayerId = player.id;
       bombNear.isMoving = false;
       player.heldBomb = bombNear;
-      sound.playGloveGrab();
+      gameAudioEvents.playGloveGrab();
       return;
     }
 
@@ -323,7 +317,7 @@ export function handleGloveButtonAction(state: GameState, playerId: number, isPr
       player.heldPlayerTimer = 1.0;
       playerNear.isHeldByGlove = player.id;
       playerNear.isMoving = false;
-      sound.playGloveGrab();
+      gameAudioEvents.playGloveGrab();
     }
   } else if (!isHeld && wasHoldingGlove) {
     if (player.heldBomb) {
@@ -417,19 +411,19 @@ export function throwHeldBomb(state: GameState, player: PlayerStats) {
   bomb.flyTimer = 0;
   bomb.flyDuration = 0.52;
 
-  sound.playGloveThrow();
+  gameAudioEvents.playGloveThrow();
 }
 
 /**
  * Boxing Glove (Luva de boxe / Punch)
  */
 export function punchForward(state: GameState, playerId: number): boolean {
-  if (state.roundState !== 'active') return false;
+  if (state.roundState !== 'active' || state.story?.isShipInterior) return false;
   const player = findPlayerById(state.players, playerId);
   if (!player || !player.isAlive || !player.hasPunch || player.curseEffect === 'block_abilities' || (player.vektorPrepTimer && player.vektorPrepTimer > 0)) return false;
 
   player.punchAnimationTimer = 0.35;
-  sound.playPunchSwing();
+  gameAudioEvents.playPunchSwing();
 
   const cols = getCols(state);
   const rows = getRows(state);
@@ -457,7 +451,7 @@ export function punchForward(state: GameState, playerId: number): boolean {
       landX = nx;
       landY = ny;
       const c = state.grid[ny]?.[nx];
-      if (c && (c.type === 'hard_block' || c.type === 'soft_block')) break;
+      if ((c && (c.type === 'hard_block' || c.type === 'soft_block')) || (state.story && isStoryTileBlocked(state, nx, ny))) break;
     }
     targetBomb.isFlying = true;
     targetBomb.flyStartX = punchTileX;
@@ -472,7 +466,7 @@ export function punchForward(state: GameState, playerId: number): boolean {
     targetBomb.flyLastHitPlayerId = null;
     targetBomb.flyTimer = 0;
     targetBomb.flyDuration = 0.42;
-    sound.playPunchImpact();
+    gameAudioEvents.playPunchImpact();
     return true;
   }
 
@@ -497,7 +491,7 @@ export function punchForward(state: GameState, playerId: number): boolean {
       const ny = Math.round(targetPlayer.y + dy * step);
       if (nx < 1 || nx > cols - 2 || ny < 1 || ny > rows - 2) break;
       const c = state.grid[ny]?.[nx];
-      if (c && (c.type === 'hard_block' || c.type === 'soft_block')) break;
+      if ((c && (c.type === 'hard_block' || c.type === 'soft_block')) || (state.story && isStoryTileBlocked(state, nx, ny))) break;
       landX = nx;
       landY = ny;
     }
@@ -510,8 +504,8 @@ export function punchForward(state: GameState, playerId: number): boolean {
       targetY: landY,
     };
     targetPlayer.stunTimer = 1.4;
-    sound.playPunchImpact();
-    sound.playCharacterDamage();
+    gameAudioEvents.playPunchImpact();
+    gameAudioEvents.playCharacterDamage();
     return true;
   }
 
@@ -527,45 +521,45 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
     owner.activeBombs = Math.max(0, owner.activeBombs - 1);
   }
 
-  sound.playExplosion();
+  gameAudioEvents.playExplosion();
 
   if (bomb.sourceAbilityType === 'nova_meteor_impact') {
-    sound.playNovaMeteorImpact();
+    gameAudioEvents.playNovaMeteorImpact();
   } else if (
     bomb.isVolcanoBomb ||
     bomb.isColossal ||
     bomb.sourceAbilityType === 'bastion_volcano' ||
     bomb.sourceAbilityType === 'bastion_colossal'
   ) {
-    sound.playSpecialAbility('bastion');
+    gameAudioEvents.playSpecialAbility('bastion');
   } else if (
     bomb.isElectricShockBomb ||
     bomb.isLightning ||
     bomb.sourceAbilityType === 'fuse_shock' ||
     bomb.sourceAbilityType === 'fuse_lightning'
   ) {
-    sound.playSpecialAbility('fuse');
+    gameAudioEvents.playSpecialAbility('fuse');
   } else if (
     bomb.isNovaSolarBomb ||
     bomb.isNovaEmpowered ||
     bomb.sourceAbilityType === 'nova_solar' ||
     bomb.sourceAbilityType === 'nova_core'
   ) {
-    sound.playSpecialAbility('nova');
+    gameAudioEvents.playSpecialAbility('nova');
   } else if (
     bomb.isPrismatic ||
     bomb.sourceAbilityType === 'prism_overload' ||
     bomb.sourceAbilityType === 'prism_x'
   ) {
-    sound.playSpecialAbility('prism');
+    gameAudioEvents.playSpecialAbility('prism');
   } else if (
     bomb.isEchoBomb ||
     bomb.sourceAbilityType === 'echo_perimeter_wave' ||
     bomb.sourceAbilityType === 'echo_bomb'
   ) {
-    sound.playSpecialAbility('echo');
+    gameAudioEvents.playSpecialAbility('echo');
   } else if (bomb.isSproutMine || bomb.sourceAbilityType === 'sprout_mine') {
-    sound.playSpecialAbility('sprout');
+    gameAudioEvents.playSpecialAbility('sprout');
   }
 
   const isSpecial = !!bomb.sourceAbilityOwnerId;
@@ -604,6 +598,8 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
     flameType: 'center',
     direction: 'none',
     sourceOwnerId: ownerId,
+    bombOwnerId: bomb.ownerId,
+    attackId: bomb.id,
     isSpecialAbilityFlame: isSpecial,
     isMountFlame,
     colorTheme,
@@ -614,14 +610,20 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
   });
 
   // 2. Propagate in 4 cardinal directions
-  const allBlastedCells: Array<{ x: number; y: number }> = [{ x: bomb.x, y: bomb.y }];
+  const trackBlastedCells = Boolean(bomb.isVolcanoBomb || bomb.isElectricShockBomb);
+  if (trackBlastedCells) {
+    _blastedX.length = 0;
+    _blastedY.length = 0;
+    _blastedX.push(bomb.x);
+    _blastedY.push(bomb.y);
+  }
 
   const cols = getCols(state);
   const rows = getRows(state);
 
   for (let dIdx = 0; dIdx < 4; dIdx++) {
     const d = EXPLOSION_CARDINAL_DIRS[dIdx];
-    const rayCells: FlameCell[] = [];
+    _rayCells.length = 0;
     let cumulativeStagger = 0;
 
     for (let r = 1; r <= bomb.fireRadius; r++) {
@@ -637,13 +639,20 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
         break;
       }
 
+      if (state.story && isStoryTileBlocked(state, fx, fy)) {
+        break;
+      }
+
       cumulativeStagger += 0.020 + Math.random() * 0.030;
-      allBlastedCells.push({ x: fx, y: fy });
+      if (trackBlastedCells) {
+        _blastedX.push(fx);
+        _blastedY.push(fy);
+      }
 
       if (cell.type === 'soft_block') {
         cell.type = 'empty';
         state.destroyedBlocks.push({ x: fx, y: fy, timer: 0.5 });
-        rayCells.push({
+        _rayCells.push({
           x: fx,
           y: fy,
           timer: FLAME_DURATION,
@@ -651,6 +660,8 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
           flameType: 'trail',
           direction: d.dir,
           sourceOwnerId: ownerId,
+          bombOwnerId: bomb.ownerId,
+          attackId: bomb.id,
           isSpecialAbilityFlame: isSpecial,
           isMountFlame,
           colorTheme,
@@ -679,7 +690,7 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
         setGridCellItem(state, fx, fy, null);
       }
 
-      rayCells.push({
+      _rayCells.push({
         x: fx,
         y: fy,
         timer: FLAME_DURATION,
@@ -687,6 +698,8 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
         flameType: 'trail',
         direction: d.dir,
         sourceOwnerId: ownerId,
+        bombOwnerId: bomb.ownerId,
+        attackId: bomb.id,
         isSpecialAbilityFlame: isSpecial,
         isMountFlame,
         colorTheme,
@@ -697,20 +710,20 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
       });
     }
 
-    if (rayCells.length > 0) {
-      rayCells[rayCells.length - 1].flameType = 'tip';
-      for (const f of rayCells) {
-        state.flames.push(f);
+    if (_rayCells.length > 0) {
+      _rayCells[_rayCells.length - 1].flameType = 'tip';
+      for (let k = 0; k < _rayCells.length; k++) {
+        state.flames.push(_rayCells[k]);
       }
     }
   }
 
   if (bomb.isVolcanoBomb) {
-    for (const c of allBlastedCells) {
+    for (let k = 0; k < _blastedX.length; k++) {
       state.lavaHazards.push({
-        id: `lava_${Date.now()}_${c.x}_${c.y}_${Math.random()}`,
-        x: c.x,
-        y: c.y,
+        id: nextEngineId('lava'),
+        x: _blastedX[k],
+        y: _blastedY[k],
         timer: 7.0,
         ownerId: bomb.ownerId,
       });
@@ -718,11 +731,11 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
   }
 
   if (bomb.isElectricShockBomb) {
-    for (const c of allBlastedCells) {
+    for (let k = 0; k < _blastedX.length; k++) {
       state.shockHazards.push({
-        id: `shock_${Date.now()}_${c.x}_${c.y}_${Math.random()}`,
-        x: c.x,
-        y: c.y,
+        id: nextEngineId('shock'),
+        x: _blastedX[k],
+        y: _blastedY[k],
         timer: 5.0,
         ownerId: bomb.ownerId,
       });
@@ -740,7 +753,7 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
         ry = 1 + Math.floor(Math.random() * (rows - 2));
       }
       state.meteorStrikes.push({
-        id: `meteor_${Date.now()}_${m}_${Math.random()}`,
+        id: nextEngineId('meteor'),
         targetX: rx,
         targetY: ry,
         currentX: rx,
@@ -767,7 +780,7 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
     const diagRadius = Math.min(2, Math.max(1, Math.floor(bomb.fireRadius * 0.75)));
     for (let dIdx = 0; dIdx < 4; dIdx++) {
       const d = PRISMATIC_DIAG_DIRS[dIdx];
-      const diagRayCells: FlameCell[] = [];
+      _rayCells.length = 0;
       let diagStagger = 0;
 
       for (let r = 1; r <= diagRadius; r++) {
@@ -777,12 +790,16 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
         const cell = state.grid[fy]?.[fx];
         if (!cell || cell.type === 'hard_block') break;
 
+        if (state.story && isStoryTileBlocked(state, fx, fy)) {
+          break;
+        }
+
         diagStagger += 0.020 + Math.random() * 0.030;
 
         if (cell.type === 'soft_block') {
           cell.type = 'empty';
           state.destroyedBlocks.push({ x: fx, y: fy, timer: 0.5 });
-          diagRayCells.push({
+          _rayCells.push({
             x: fx,
             y: fy,
             timer: FLAME_DURATION,
@@ -792,6 +809,8 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
             isDiagonal: true,
             angle: d.angle,
             sourceOwnerId: ownerId,
+            bombOwnerId: bomb.ownerId,
+            attackId: bomb.id,
             isSpecialAbilityFlame: true,
             colorTheme: 'prismatic',
             distance: r,
@@ -813,7 +832,7 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
 
         if (destroyItems && cell.item) setGridCellItem(state, fx, fy, null);
 
-        diagRayCells.push({
+        _rayCells.push({
           x: fx,
           y: fy,
           timer: FLAME_DURATION,
@@ -823,6 +842,8 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
           isDiagonal: true,
           angle: d.angle,
           sourceOwnerId: ownerId,
+          bombOwnerId: bomb.ownerId,
+          attackId: bomb.id,
           isSpecialAbilityFlame: true,
           colorTheme: 'prismatic',
           distance: r,
@@ -832,10 +853,10 @@ export function detonateBomb(state: GameState, bomb: BombEntity) {
         });
       }
 
-      if (diagRayCells.length > 0) {
-        diagRayCells[diagRayCells.length - 1].flameType = 'tip';
-        for (const f of diagRayCells) {
-          state.flames.push(f);
+      if (_rayCells.length > 0) {
+        _rayCells[_rayCells.length - 1].flameType = 'tip';
+        for (let k = 0; k < _rayCells.length; k++) {
+          state.flames.push(_rayCells[k]);
         }
       }
     }
@@ -883,7 +904,7 @@ function spawnEchoBlastWave(
 
   for (let dIdx = 0; dIdx < 4; dIdx++) {
     const d = EXPLOSION_CARDINAL_DIRS[dIdx];
-    const rayCells: FlameCell[] = [];
+    _echoRayCells.length = 0;
     for (let r = 1; r <= radius; r++) {
       const fx = cx + d.dx * r;
       const fy = cy + d.dy * r;
@@ -894,7 +915,7 @@ function spawnEchoBlastWave(
       if (cell.type === 'soft_block') {
         cell.type = 'empty';
         state.destroyedBlocks.push({ x: fx, y: fy, timer: 0.5 });
-        rayCells.push({
+        _echoRayCells.push({
           x: fx,
           y: fy,
           timer: FLAME_DURATION,
@@ -918,7 +939,7 @@ function spawnEchoBlastWave(
         if (rayChained.timer > 0.04) rayChained.timer = 0.04;
       }
       if (destroyItems && cell.item) setGridCellItem(state, fx, fy, null);
-      rayCells.push({
+      _echoRayCells.push({
         x: fx,
         y: fy,
         timer: FLAME_DURATION,
@@ -935,10 +956,10 @@ function spawnEchoBlastWave(
       });
     }
 
-    if (rayCells.length > 0) {
-      rayCells[rayCells.length - 1].flameType = 'tip';
-      for (const f of rayCells) {
-        state.flames.push(f);
+    if (_echoRayCells.length > 0) {
+      _echoRayCells[_echoRayCells.length - 1].flameType = 'tip';
+      for (let k = 0; k < _echoRayCells.length; k++) {
+        state.flames.push(_echoRayCells[k]);
       }
     }
   }
@@ -966,7 +987,11 @@ export function resolveBombLandingTile(
 
   for (let attempt = 0; attempt < cols + rows; attempt++) {
     const cell = state.grid[curY]?.[curX];
-    const isSolid = !cell || cell.type === 'hard_block' || cell.type === 'soft_block';
+    const isSolid =
+      !cell ||
+      cell.type === 'hard_block' ||
+      cell.type === 'soft_block' ||
+      (state.story && isStoryTileBlocked(state, curX, curY));
     const isOccupiedByBomb = !!findGroundedBombAt(state.bombs, curX, curY);
 
     if (!isSolid && !isOccupiedByBomb) {

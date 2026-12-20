@@ -27,7 +27,7 @@ export class HazardMapSystem {
   private bombPredX = new Int16Array(MAX_TRACKED_BOMBS);
   private bombPredY = new Int16Array(MAX_TRACKED_BOMBS);
   private readonly slideOccCount = new Uint8Array(MAX_GRID_CELLS);
-  private readonly bombHeadTile = new Int16Array(MAX_GRID_CELLS);
+  private readonly bombHeadTile = new Int32Array(MAX_GRID_CELLS);
   private readonly bombNextIdx = new Int16Array(MAX_TRACKED_BOMBS);
 
   private readonly specialOwnerIds = new Set<number>();
@@ -53,8 +53,9 @@ export class HazardMapSystem {
     if (this.cachedStateRef === state) return;
     this.cachedStateRef = state;
 
-    this.solidBombGrid.fill(0);
-    this.activeBombGrid.fill(0);
+    const activeGridLimit = Math.min(MAX_GRID_CELLS, rows * GRID_STRIDE);
+    this.solidBombGrid.fill(0, 0, activeGridLimit);
+    this.activeBombGrid.fill(0, 0, activeGridLimit);
     this.specialOwnerIds.clear();
 
     for (let i = 0; i < state.bombs.length; i++) {
@@ -117,9 +118,10 @@ export class HazardMapSystem {
   }
 
   public stampBotPerFrameGrids(state: GameState, bot: PlayerStats, cols: number, rows: number) {
-    this.otherPlayerGrid.fill(0);
-    this.enemyTileGrid.fill(0);
-    this.passableBombGrid.fill(0);
+    const activeGridLimit = Math.min(MAX_GRID_CELLS, rows * GRID_STRIDE);
+    this.otherPlayerGrid.fill(0, 0, activeGridLimit);
+    this.enemyTileGrid.fill(0, 0, activeGridLimit);
+    this.passableBombGrid.fill(0, 0, activeGridLimit);
 
     for (let i = 0; i < state.bombs.length; i++) {
       const b = state.bombs[i];
@@ -248,7 +250,8 @@ export class HazardMapSystem {
     cols: number,
     rows: number
   ): number {
-    this.simDangerGrid.set(dangerGrid);
+    const activeGridLimit = Math.min(MAX_GRID_CELLS, rows * GRID_STRIDE);
+    this.simDangerGrid.set(dangerGrid.subarray(0, activeGridLimit));
     const cIdx = by * GRID_STRIDE + bx;
 
     const existingDanger = dangerGrid[cIdx];
@@ -303,7 +306,8 @@ export class HazardMapSystem {
     rows: number,
     forBot?: PlayerStats
   ) {
-    target.fill(SAFE_TIME);
+    const activeGridLimit = Math.min(MAX_GRID_CELLS, rows * GRID_STRIDE);
+    target.fill(SAFE_TIME, 0, activeGridLimit);
 
     if (forBot?.isShieldedByAegis) {
       return;
@@ -413,7 +417,7 @@ export class HazardMapSystem {
       if (b.isMoving && b.moveDirection !== 'none') {
         if (!slideOccReady) {
           slideOccReady = true;
-          this.slideOccCount.fill(0);
+          this.slideOccCount.fill(0, 0, Math.min(MAX_GRID_CELLS, rows * GRID_STRIDE));
           for (let ob = 0; ob < state.bombs.length; ob++) {
             const other = state.bombs[ob];
             if (!other.isFlying && !other.isHeld && !other.isSproutMine) {
@@ -462,7 +466,7 @@ export class HazardMapSystem {
     // Chain-reaction relaxation using O(1) tile linked list
     const bCount = bombs.length;
     if (bCount > 1) {
-      this.bombHeadTile.fill(-1);
+      this.bombHeadTile.fill(-1, 0, Math.min(MAX_GRID_CELLS, rows * GRID_STRIDE));
       for (let k = 0; k < bCount; k++) {
         if (!bombs[k].isFlying) {
           const pkx = this.bombPredX[k];

@@ -38,7 +38,7 @@ import {
   validateDeathmatchRoster,
 } from '../game/deathmatch';
 import { appResourceManager } from '../graphics/appResourceManager';
-import { sound } from '../audio/soundEngine';
+import { uiAudio } from '../audio/gameAudioBridge';
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -67,6 +67,7 @@ import {
   WifiOff,
   Zap,
 } from 'lucide-react';
+import { LobbyIllustrationBackdrop } from './LobbyIllustrationBackdrop';
 
 interface DeathmatchSetupScreenProps {
   settings: GameSettings;
@@ -153,7 +154,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
       validation.errorCode === 'need_both_teams');
 
   const handleSetConnectivity = (connectivity: DeathmatchConnectivity) => {
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     const { maxPerTeam, maxTotal } = getConnectivityLimits(connectivity);
     // Keep as many participants as fit without auto-balancing teams
     let blueUsed = 0;
@@ -178,10 +179,10 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
 
   const handleAddParticipant = (team: TeamId) => {
     if (!canAddParticipantToTeam(dmSettings.participants, team, dmSettings.connectivity)) {
-      sound.playMenuCancel();
+      uiAudio.playCancel();
       return;
     }
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     const nextId =
       dmSettings.participants.reduce((maxId, p) => Math.max(maxId, p.id), 0) + 1;
     const defaultChar = VALID_CHARACTER_IDS[(nextId - 1) % VALID_CHARACTER_IDS.length];
@@ -214,19 +215,19 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
 
   const handleMoveParticipant = (id: number, targetTeam: TeamId) => {
     if (!canMoveParticipantToTeam(dmSettings.participants, id, targetTeam, dmSettings.connectivity)) {
-      sound.playMenuCancel();
+      uiAudio.playCancel();
       return;
     }
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     handleUpdateParticipant(id, { team: targetTeam });
   };
 
   const handleRemoveParticipant = (id: number) => {
     if (dmSettings.participants.length <= 2) {
-      sound.playMenuCancel();
+      uiAudio.playCancel();
       return;
     }
-    sound.playMenuCancel();
+    uiAudio.playCancel();
     onUpdateDmSettings({
       ...dmSettings,
       participants: dmSettings.participants.filter((p) => p.id !== id),
@@ -338,7 +339,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        sound.playMenuSelect();
+                        uiAudio.playSelect();
                         handleUpdateParticipant(member.id, {
                           isAi: !member.isAi,
                           inputDevice: !member.isAi ? 'cpu' : 'keyboard_1',
@@ -397,7 +398,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
                     <select
                       value={member.isRandom ? 'random' : member.character}
                       onChange={(e) => {
-                        sound.playMenuHover();
+                        uiAudio.playHover();
                         if (e.target.value === 'random') {
                           handleUpdateParticipant(member.id, { isRandom: true });
                         } else {
@@ -421,7 +422,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        sound.playMenuHover();
+                        uiAudio.playHover();
                         const pick =
                           VALID_CHARACTER_IDS[
                             Math.floor(Math.random() * VALID_CHARACTER_IDS.length)
@@ -487,15 +488,17 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
   };
 
   return (
-    <div className="w-full h-[100dvh] flex flex-col bg-[#EAF2FF] dark:bg-[#081020] text-[#0A1D3B] dark:text-slate-100 select-none overflow-hidden">
+    <div className="relative w-full h-[100dvh] flex flex-col mb-lobby-bg text-[#0A1D3B] dark:text-slate-100 select-none overflow-hidden">
+      <LobbyIllustrationBackdrop variant="versus" />
+
       {/* Top Bar */}
-      <header className="shrink-0 bg-gradient-to-b from-white to-[#DCE9FF] dark:from-[#16223b] dark:to-[#0c1426] border-b-2 border-[#0F2B5B] dark:border-[#254885] px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <header className="relative z-20 mb-header-bar shrink-0 px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
             type="button"
             data-back-button="true"
             onClick={() => {
-              sound.playMenuCancel();
+              uiAudio.playCancel();
               onBack();
             }}
             className="px-3 py-2 mb-btn-ice font-ui font-black text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
@@ -507,7 +510,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
           <div>
             <h1 className="font-ui font-black text-base sm:text-xl uppercase tracking-tight text-[#0A1D3B] dark:text-white flex items-center gap-2">
               {isDefense ? (
-                <Shield className="w-5 h-5 text-[#FACC15]" />
+                <Shield className="w-5 h-5 text-[#06B6D4]" />
               ) : (
                 <Swords className="w-5 h-5 text-[#F59E0B]" />
               )}
@@ -531,7 +534,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
             <button
               type="button"
               onClick={() => {
-                sound.playMenuSelect();
+                uiAudio.playSelect();
                 onUpdateDmSettings({ ...dmSettings, modeVariant: 'deathmatch' });
               }}
               className={`px-3 py-1.5 rounded-lg font-ui font-black text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
@@ -546,7 +549,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
             <button
               type="button"
               onClick={() => {
-                sound.playMenuSelect();
+                uiAudio.playSelect();
                 onUpdateDmSettings({ ...dmSettings, modeVariant: 'defense' });
               }}
               className={`px-3 py-1.5 rounded-lg font-ui font-black text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
@@ -590,10 +593,10 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
       </header>
 
       {/* Scrollable Configuration Body */}
-      <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-5 max-w-6xl w-full mx-auto">
+      <div className="relative z-10 flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-5 max-w-6xl w-full mx-auto">
         {/* Rule Notice & Validation Banner */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
-          <div className="bg-white dark:bg-[#0f172a] border-2 border-[#CBD5E1] dark:border-slate-700 rounded-xl p-3 flex items-center gap-2.5">
+          <div className="mb-lobby-panel rounded-xl p-3 flex items-center gap-2.5">
             <Users className="w-5 h-5 text-[#1668F0] dark:text-sky-400 shrink-0" />
             <div>
               <div className="font-ui font-black uppercase">
@@ -607,7 +610,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
             </div>
           </div>
 
-          <div className="bg-white dark:bg-[#0f172a] border-2 border-[#CBD5E1] dark:border-slate-700 rounded-xl p-3 flex items-center gap-2.5">
+          <div className="mb-lobby-panel rounded-xl p-3 flex items-center gap-2.5">
             {isDefense ? (
               <Shield className="w-5 h-5 text-[#0891B2] dark:text-sky-400 shrink-0" />
             ) : (
@@ -640,7 +643,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
             </div>
           </div>
 
-          <div className="bg-white dark:bg-[#0f172a] border-2 border-[#CBD5E1] dark:border-slate-700 rounded-xl p-3 flex items-center gap-2.5">
+          <div className="mb-lobby-panel rounded-xl p-3 flex items-center gap-2.5">
             <Clock className="w-5 h-5 text-[#F59E0B] shrink-0" />
             <div>
               <div className="font-ui font-black uppercase tabular-nums">
@@ -685,7 +688,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
         {/* Section 2: Arena & Match Duration */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Arena Selection (All 10 Open Deathmatch Arenas) */}
-          <div className="bg-white dark:bg-[#0f172a] border-2 border-[#CBD5E1] dark:border-slate-700 rounded-2xl p-4 space-y-3">
+          <div className="mb-lobby-panel rounded-2xl p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-ui font-black text-sm uppercase">
                 {isPt ? 'Arena & Dimensões' : 'Arena & Dimensions'}
@@ -703,7 +706,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
                     key={arena.id}
                     type="button"
                     onClick={() => {
-                      sound.playMenuSelect();
+                      uiAudio.playSelect();
                       onUpdateDmSettings({
                         ...dmSettings,
                         arenaId: arena.id,
@@ -773,7 +776,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
                       key={preset}
                       type="button"
                       onClick={() => {
-                        sound.playMenuSelect();
+                        uiAudio.playSelect();
                         onUpdateDmSettings({ ...dmSettings, sizePreset: preset });
                       }}
                       className={`py-2 px-2 rounded-xl font-accent font-black text-xs cursor-pointer tabular-nums ${
@@ -791,7 +794,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
           </div>
 
           {/* Match Duration (Classic Deathmatch) or Endless Tower Rule (Defense Mode) */}
-          <div className="bg-white dark:bg-[#0f172a] border-2 border-[#CBD5E1] dark:border-slate-700 rounded-2xl p-4 space-y-3">
+          <div className="mb-lobby-panel rounded-2xl p-4 space-y-3">
             {isDefense ? (
               <>
                 <div className="flex items-center justify-between gap-2">
@@ -834,7 +837,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
                       key={sec}
                       type="button"
                       onClick={() => {
-                        sound.playMenuSelect();
+                        uiAudio.playSelect();
                         onUpdateDmSettings({
                           ...dmSettings,
                           durationSec: clampDeathmatchDuration(sec),
@@ -868,7 +871,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
                         durationSec: clampDeathmatchDuration(Number(e.target.value)),
                       })
                     }
-                    className="w-full accent-[#F59E0B] cursor-pointer"
+                    className="mb-range w-full cursor-pointer"
                   />
                 </div>
               </>
@@ -879,7 +882,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
         {/* Section 3: Item Rain & Mount Eggs */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Item Rain */}
-          <div className="bg-white dark:bg-[#0f172a] border-2 border-[#CBD5E1] dark:border-slate-700 rounded-2xl p-4 space-y-3">
+          <div className="mb-lobby-panel rounded-2xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-ui font-black text-sm uppercase flex items-center gap-2">
                 <CloudRain className="w-4 h-4 text-[#0284C7] dark:text-sky-400" />
@@ -896,7 +899,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  sound.playMenuSelect();
+                  uiAudio.playSelect();
                   onUpdateDmSettings({
                     ...dmSettings,
                     itemRain: { ...dmSettings.itemRain, mode: 'auto' },
@@ -913,7 +916,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  sound.playMenuSelect();
+                  uiAudio.playSelect();
                   onUpdateDmSettings({
                     ...dmSettings,
                     itemRain: { ...dmSettings.itemRain, mode: 'custom' },
@@ -950,7 +953,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
                       },
                     })
                   }
-                  className="w-full accent-[#1668F0] cursor-pointer"
+                  className="mb-range w-full cursor-pointer"
                 />
               </div>
             )}
@@ -965,7 +968,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
                     key={n}
                     type="button"
                     onClick={() => {
-                      sound.playMenuSelect();
+                      uiAudio.playSelect();
                       onUpdateDmSettings({
                         ...dmSettings,
                         itemRain: {
@@ -1057,7 +1060,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
           </div>
 
           {/* Mount Eggs */}
-          <div className="bg-white dark:bg-[#0f172a] border-2 border-[#CBD5E1] dark:border-slate-700 rounded-2xl p-4 space-y-3">
+          <div className="mb-lobby-panel rounded-2xl p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-ui font-black text-sm uppercase flex items-center gap-2">
                 <Egg className="w-4 h-4 text-[#16A34A] dark:text-emerald-400" />
@@ -1066,7 +1069,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  sound.playMenuSelect();
+                  uiAudio.playSelect();
                   onUpdateDmSettings({
                     ...dmSettings,
                     mountEggs: {
@@ -1111,7 +1114,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
                       },
                     })
                   }
-                  className="w-full accent-[#16A34A] cursor-pointer"
+                  className="mb-range w-full cursor-pointer"
                 />
               </div>
 
@@ -1136,7 +1139,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
                       },
                     })
                   }
-                  className="w-full accent-[#16A34A] cursor-pointer"
+                  className="mb-range w-full cursor-pointer"
                 />
               </div>
             </div>
@@ -1188,7 +1191,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
         </section>
 
         {/* Item Retention on Death & Explosion Destruction Configuration */}
-        <section className="bg-white dark:bg-[#0f172a] border-2 border-[#CBD5E1] dark:border-slate-700 rounded-2xl p-4 divide-y divide-[#CBD5E1] dark:divide-slate-700/80 space-y-3">
+        <section className="mb-lobby-panel rounded-2xl p-4 divide-y divide-[#CBD5E1] dark:divide-slate-700/80 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="space-y-0.5">
               <div className="font-ui font-black text-xs uppercase">
@@ -1203,7 +1206,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
             <button
               type="button"
               onClick={() => {
-                sound.playMenuSelect();
+                uiAudio.playSelect();
                 onUpdateDmSettings({
                   ...dmSettings,
                   loseItemsOnDeath: !dmSettings.loseItemsOnDeath,
@@ -1233,7 +1236,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
             <button
               type="button"
               onClick={() => {
-                sound.playMenuSelect();
+                uiAudio.playSelect();
                 onUpdateDmSettings({
                   ...dmSettings,
                   bombsDestroyItems: dmSettings.bombsDestroyItems === false,
@@ -1252,7 +1255,7 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
       </div>
 
       {/* Bottom Launch Bar */}
-      <footer className="shrink-0 bg-gradient-to-t from-white to-[#DCE9FF] dark:from-[#0c1426] dark:to-[#131e36] border-t-2 border-[#0F2B5B] dark:border-[#254885] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <footer className="relative z-20 shrink-0 bg-gradient-to-t from-white to-[#DCE9FF] dark:from-[#0c1426] dark:to-[#131e36] border-t-2 border-[#0F2B5B] dark:border-[#254885] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="text-xs font-ui font-bold text-[#475569] dark:text-slate-300 tabular-nums">
           {isDefense
             ? isPt
@@ -1269,10 +1272,10 @@ export const DeathmatchSetupScreen: React.FC<DeathmatchSetupScreenProps> = ({
           disabled={!canStart}
           onClick={() => {
             if (!canStart) {
-              sound.playMenuCancel();
+              uiAudio.playCancel();
               return;
             }
-            sound.playTitleStart();
+            uiAudio.playTitleStart();
             onStartDeathmatch();
           }}
           className={`px-7 py-3 rounded-xl font-ui font-black text-sm uppercase flex items-center gap-2 whitespace-nowrap ${

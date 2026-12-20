@@ -146,7 +146,13 @@ export function initializeGrid(
   else if (eggSpawnRate === 'abundant') minEggs = 7;
   effectiveCustomItems.egg = Math.max(minEggs, effectiveCustomItems.egg || 0);
 
+  const eggCount = Math.max(0, Math.min(45, Number(effectiveCustomItems.egg) || 0));
+  for (let i = 0; i < eggCount && itemsPool.length < 45; i++) {
+    itemsPool.push('egg');
+  }
+
   for (const [key, qty] of Object.entries(effectiveCustomItems)) {
+    if (key === 'egg') continue;
     const pType = key as PowerUpType;
     const count = Math.max(0, Math.min(45, Number(qty) || 0));
     for (let i = 0; i < count; i++) {

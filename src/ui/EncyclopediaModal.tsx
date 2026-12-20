@@ -9,7 +9,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { GameSettings, CharacterId, MountType, PowerUpType } from '../game/types';
 import { CHARACTERS, MOUNTS } from '../game/constants';
 import { appResourceManager } from '../graphics/appResourceManager';
-import { sound } from '../audio/soundEngine';
+import { sessionCoordinator } from '../core/sessionCoordinator';
+import { uiAudio } from '../audio/gameAudioBridge';
 import {
   ArrowLeft,
   ChevronLeft,
@@ -268,7 +269,7 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({
   const activeMount = MOUNT_TYPES[safeIndex] || MOUNT_TYPES[0];
   const activeItem = ITEM_TYPES[safeIndex] || ITEM_TYPES[0];
 
-  useEffect(() => appResourceManager.acquireBlockingModal(), []);
+  useEffect(() => sessionCoordinator.acquireBlockingModal(), []);
 
   useEffect(() => {
     setSelectedIndex(0);
@@ -282,7 +283,7 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({
   }, [activeTab, activeChar]);
 
   const cycleEntry = (dir: -1 | 1) => {
-    sound.playMenuMove();
+    uiAudio.playMove();
     setSelectedIndex((prev) => (prev + dir + maxIndex) % maxIndex);
   };
 
@@ -301,7 +302,7 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({
         cycleEntryRef.current(1);
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        sound.playMenuCancel();
+        uiAudio.playCancel();
         onClose();
       }
     };
@@ -342,7 +343,7 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({
               type="button"
               data-back-button="true"
               onClick={() => {
-                sound.playMenuCancel();
+                uiAudio.playCancel();
                 onClose();
               }}
               className="h-8 sm:h-9 px-1.5 sm:px-3.5 rounded-xl mb-btn-ice flex items-center gap-0.5 sm:gap-1 cursor-pointer font-ui font-black text-[9px] sm:text-xs uppercase whitespace-nowrap"
@@ -356,7 +357,7 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({
             <button
               type="button"
               onClick={() => {
-                sound.playMenuSelect();
+                uiAudio.playSelect();
                 setActiveTab('characters');
               }}
               className={`h-8 sm:h-9 px-1.5 sm:px-3.5 rounded-xl border-2 flex items-center gap-1 sm:gap-1.5 font-ui font-black text-[8.5px] sm:text-xs uppercase transition-all shrink-0 cursor-pointer whitespace-nowrap ${
@@ -372,7 +373,7 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({
             <button
               type="button"
               onClick={() => {
-                sound.playMenuSelect();
+                uiAudio.playSelect();
                 setActiveTab('mounts');
               }}
               className={`h-8 sm:h-9 px-1.5 sm:px-3.5 rounded-xl border-2 flex items-center gap-1 sm:gap-1.5 font-ui font-black text-[8.5px] sm:text-xs uppercase transition-all shrink-0 cursor-pointer whitespace-nowrap ${
@@ -388,7 +389,7 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({
             <button
               type="button"
               onClick={() => {
-                sound.playMenuSelect();
+                uiAudio.playSelect();
                 setActiveTab('items');
               }}
               className={`h-8 sm:h-9 px-1.5 sm:px-3.5 rounded-xl border-2 flex items-center gap-1 sm:gap-1.5 font-ui font-black text-[8.5px] sm:text-xs uppercase transition-all shrink-0 cursor-pointer whitespace-nowrap ${
@@ -613,7 +614,7 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({
                         key={cid}
                         type="button"
                         onClick={() => {
-                          sound.playMenuMove();
+                          uiAudio.playMove();
                           setSelectedIndex(idx);
                         }}
                         className={`py-1.5 [@media(max-height:460px)]:py-1 px-0.5 sm:px-1 rounded-lg font-ui font-black text-[7.5px] sm:text-[9px] tracking-tight uppercase cursor-pointer border-2 transition-all flex items-center justify-center gap-0.5 sm:gap-1 min-w-0 ${
@@ -645,7 +646,7 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({
                         key={mt}
                         type="button"
                         onClick={() => {
-                          sound.playMenuMove();
+                          uiAudio.playMove();
                           setSelectedIndex(idx);
                         }}
                         className={`py-1.5 [@media(max-height:460px)]:py-1 px-1 rounded-lg font-ui font-black text-[8px] sm:text-[9.5px] tracking-tight uppercase cursor-pointer border-2 transition-all flex items-center justify-center gap-1 min-w-0 ${
@@ -675,7 +676,7 @@ export const EncyclopediaModal: React.FC<EncyclopediaModalProps> = ({
                         key={it}
                         type="button"
                         onClick={() => {
-                          sound.playMenuMove();
+                          uiAudio.playMove();
                           setSelectedIndex(idx);
                         }}
                         className={`py-1.5 [@media(max-height:460px)]:py-1 px-0.5 sm:px-1 rounded-lg font-ui font-black text-[6.5px] sm:text-[7.5px] lg:text-[8.5px] tracking-tight uppercase cursor-pointer border-2 transition-all flex items-center justify-center gap-0.5 sm:gap-1 min-w-0 ${

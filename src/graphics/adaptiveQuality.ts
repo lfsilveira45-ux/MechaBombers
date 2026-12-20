@@ -19,6 +19,7 @@ export interface DprBounds {
 
 export function detectHardwareCapabilities(renderer: THREE.WebGLRenderer): HardwareCapabilities {
   let isSoftwareGl = false;
+  let isWeakGpu = false;
   try {
     const gl = renderer.getContext();
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
@@ -26,8 +27,13 @@ export function detectHardwareCapabilities(renderer: THREE.WebGLRenderer): Hardw
       ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '')
       : String(gl.getParameter(gl.RENDERER) || '');
     isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(rStr);
+    isWeakGpu =
+      /Intel\(R\) HD|Intel\(R\) UHD|Intel HD|Intel UHD|Mali-4|Mali-T|Mali-G3|Mali-G5|Adreno \(TM\) [1-5]|Adreno \(TM\) 61|PowerVR|VideoCore|Vivante/i.test(
+        rStr
+      );
   } catch {
     isSoftwareGl = false;
+    isWeakGpu = false;
   }
 
   let isMobile = false;
@@ -63,8 +69,9 @@ export function detectHardwareCapabilities(renderer: THREE.WebGLRenderer): Hardw
 
   const isLowEndDevice =
     isSoftwareGl ||
-    (isMobile &&
-      ((deviceMemoryGb !== null && deviceMemoryGb <= 4) || hardwareConcurrency <= 4));
+    isWeakGpu ||
+    (deviceMemoryGb !== null && deviceMemoryGb <= 4) ||
+    hardwareConcurrency <= 4;
 
   return {
     isSoftwareGl,
@@ -103,11 +110,11 @@ export function resolveTargetDprBounds(
   let baseDpr = 1.15;
 
   if (preset === 'performance') {
-    minDpr = 0.65;
+    minDpr = caps.isLowEndDevice ? 0.6 : 0.65;
     maxDpr = caps.isLowEndDevice ? 0.92 : 1.0;
     baseDpr = Math.min(maxDpr, nativeDpr);
   } else if (preset === 'balanced') {
-    minDpr = 0.7;
+    minDpr = caps.isLowEndDevice ? 0.62 : 0.7;
     maxDpr = caps.isMobile ? 1.05 : Math.min(1.15, Math.max(1.0, nativeDpr));
     if (caps.isLowEndDevice) {
       maxDpr = Math.min(maxDpr, 1.0);
@@ -135,6 +142,8 @@ export function resolveTargetDprBounds(
   const safeH = Math.max(200, viewportHeight);
   const pixelBudget = caps.isSoftwareGl
     ? 1280 * 720
+    : caps.isLowEndDevice && preset !== 'ultra'
+    ? 1600 * 900
     : caps.isMobile
     ? preset === 'ultra'
       ? 2400 * 1350
@@ -189,7 +198,7 @@ const THERMAL_STATE_NAMES: Record<AdaptiveThermalTier, AdaptiveThermalState> = {
 
 const BG_STRIDE_BY_TIER: Record<AdaptiveThermalTier, number> = {
   0: 1,
-  1: 1,
+  1: 2,
   2: 2,
   3: 2,
   4: 3,
@@ -221,7 +230,7 @@ export class DynamicResolutionController {
   private windowRenderMsSum = 0;
   private windowFrames = 0;
   private windowDroppedFrames = 0;
-  private cooldownRemainingSec = 1.2;
+  private cooldownRemainingSec = 0.9;
   private healthyStreak = 0;
   private tierCooldownSec = 0;
 
@@ -251,8 +260,8 @@ export class DynamicResolutionController {
       this.windowDroppedFrames = 0;
       this.sampleCount = 0;
       this.latestJitterMs = 0;
-      this.cooldownRemainingSec = 1.2;
-      this.tierCooldownSec = 1.5;
+      this.cooldownRemainingSec = 0.9;
+      this.tierCooldownSec = 1.2;
     } else {
       this.scaleFactor = clamp(this.scaleFactor, minFactor, 1.0);
     }
@@ -328,8 +337,8 @@ export class DynamicResolutionController {
       this.frameSamplesMs[this.windowFrames % MAX_JITTER_SAMPLES] = frameMs;
     }
 
-    // Evaluate over ~1.4s window with enough samples so brief explosions don't resize WebGL targets
-    if (this.windowElapsedSec < 1.4 || this.windowFrames < 24) {
+    // Evaluate over ~1.1s window with enough samples so brief explosions don't resize WebGL targets
+    if (this.windowElapsedSec < 1.1 || this.windowFrames < 20) {
       return this.buildResult(false, false);
     }
 

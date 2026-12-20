@@ -231,9 +231,19 @@ export function getLedHaloTexture(): THREE.CanvasTexture {
   return _ledHaloTex;
 }
 
+let _sharedUnitPlaneGeom: THREE.PlaneGeometry | null = null;
+function getSharedUnitPlaneGeom(): THREE.PlaneGeometry {
+  if (!_sharedUnitPlaneGeom) {
+    _sharedUnitPlaneGeom = new THREE.PlaneGeometry(1, 1);
+    _sharedUnitPlaneGeom.userData.isSharedCache = true;
+  }
+  return _sharedUnitPlaneGeom;
+}
+
 /**
  * Creates a soft radial AdditiveBlending LED bloom quad for flat emitters, vents, ear rings, and cores.
- * Uses a per-character material (not isSharedCache) so CharacterAnimator dissolve opacity works cleanly.
+ * Uses a per-character material (not isSharedCache) so CharacterAnimator dissolve opacity works cleanly,
+ * while `userData.isAdditiveHalo` lets `finalizeCharacterModel` batch same-limb halos into one draw call.
  */
 export function createCharacterLedDiscHalo(
   colorHex: number,
@@ -251,7 +261,9 @@ export function createCharacterLedDiscHalo(
     side: THREE.DoubleSide,
     toneMapped: false,
   });
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(radius * 2, radius * 2), mat);
+  mat.userData.isAdditiveHalo = true;
+  const mesh = new THREE.Mesh(getSharedUnitPlaneGeom(), mat);
+  mesh.scale.set(radius * 2, radius * 2, 1);
   mesh.name = name;
   mesh.userData.noOutline = true;
   mesh.renderOrder = 8;
@@ -259,7 +271,7 @@ export function createCharacterLedDiscHalo(
 }
 
 /**
- * Creates two crossed orthogonal radial LED bloom quads for omnidirectional 3D volumetric glow
+ * Creates three crossed orthogonal radial LED bloom quads for omnidirectional 3D volumetric glow
  * around spherical cores, beacons, crystals, and coils without Sprite billboarding matrix issues.
  */
 export function createCharacterLedOrbHalo(
@@ -281,17 +293,22 @@ export function createCharacterLedOrbHalo(
     side: THREE.DoubleSide,
     toneMapped: false,
   });
-  const geom = new THREE.PlaneGeometry(radius * 2, radius * 2);
+  mat.userData.isAdditiveHalo = true;
+  const geom = getSharedUnitPlaneGeom();
+  const s = radius * 2;
   const pXY = new THREE.Mesh(geom, mat);
+  pXY.scale.set(s, s, 1);
   pXY.userData.noOutline = true;
   pXY.renderOrder = 8;
 
   const pZY = new THREE.Mesh(geom, mat);
+  pZY.scale.set(s, s, 1);
   pZY.rotation.y = Math.PI / 2;
   pZY.userData.noOutline = true;
   pZY.renderOrder = 8;
 
   const pXZ = new THREE.Mesh(geom, mat);
+  pXZ.scale.set(s, s, 1);
   pXZ.rotation.x = Math.PI / 2;
   pXZ.userData.noOutline = true;
   pXZ.renderOrder = 8;
@@ -304,16 +321,9 @@ export function createCharacterLedOrbHalo(
  * Invisible placeholder visor glass material so no glass reflection, haze, or glare
  * ever obscures the pure matte pitch-black OLED visor screen and sharp emissive eyes.
  */
-export function createCleanVisorGlassMaterial(_tintHex = 0x000000): THREE.MeshPhysicalMaterial {
-  return new THREE.MeshPhysicalMaterial({
+export function createCleanVisorGlassMaterial(_tintHex = 0x000000): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({
     color: 0x000000,
-    roughness: 1.0,
-    metalness: 0.0,
-    clearcoat: 0.0,
-    clearcoatRoughness: 1.0,
-    reflectivity: 0.0,
-    specularIntensity: 0.0,
-    envMapIntensity: 0.0,
     transparent: true,
     opacity: 0.0,
     depthWrite: false,
@@ -323,25 +333,18 @@ export function createCleanVisorGlassMaterial(_tintHex = 0x000000): THREE.MeshPh
 
 /**
  * Pure matte pitch-black (#000000) zero-reflection visor screen material.
- * Zero diffuse albedo, zero directional specular, and zero environment reflections
- * keep the visor completely dark while the emissive eye texture glows sharply.
+ * Uses lightweight MeshLambertMaterial with pure black albedo and self-lit emissive map.
  */
 export function createPureBlackVisorScreenMaterial(
   visorTex: THREE.Texture,
   emissiveIntensity = 3.35
-): THREE.MeshPhysicalMaterial {
-  return new THREE.MeshPhysicalMaterial({
+): THREE.MeshLambertMaterial {
+  return new THREE.MeshLambertMaterial({
     color: 0x000000,
     map: visorTex,
     emissive: 0xffffff,
     emissiveMap: visorTex,
     emissiveIntensity,
-    roughness: 1.0,
-    metalness: 0.0,
-    specularIntensity: 0.0,
-    reflectivity: 0.0,
-    clearcoat: 0.0,
-    envMapIntensity: 0.0,
     side: THREE.DoubleSide,
     toneMapped: false,
     polygonOffset: true,

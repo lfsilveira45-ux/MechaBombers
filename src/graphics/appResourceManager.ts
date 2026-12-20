@@ -1,5 +1,4 @@
-import { ArenaTheme, CharacterId, GameScreen, GraphicsQualityPreset } from '../game/types';
-import type { GameState } from '../game/logic';
+import { ArenaTheme, CharacterId, GraphicsQualityPreset } from '../game/types';
 import type { AdaptiveThermalTier } from './adaptiveQuality';
 import { loadArenaBackgroundModule } from './arenaBackgrounds';
 import { getArenaFloorMaps } from './textures/floorTextures';
@@ -15,11 +14,6 @@ import {
   type SecondaryTextureProfile,
   type SecondaryTextureCompressionMode,
 } from './backgrounds/backgroundTextureUtils';
-
-type Listener = () => void;
-type HudListener = (snapshot: GameState) => void;
-type TrimmerFn = (retainRatio?: number) => void;
-type ViewerStatsFn = () => { totalViewers: number; activeLoops: number };
 
 export type AssetCategory =
   | 'core'
@@ -54,24 +48,12 @@ function yieldToMainThread(): Promise<void> {
 }
 
 class AppResourceManager {
-  private currentScreen: GameScreen = 'title';
-  private blockingModalCount = 0;
-
-  private readonly resourceListeners = new Set<Listener>();
-  private readonly hudListeners = new Set<HudListener>();
-  private readonly idleTrimmers = new Set<TrimmerFn>();
-  private viewerStatsProvider: ViewerStatsFn | null = null;
-  private lastHudSnapshot: GameState | null = null;
-
-  // Rolling 1-second timestamp ring buffer for accurate HUD updates/sec without allocations
-  private readonly hudTimestamps = new Float64Array(128);
-  private hudTsWriteIdx = 0;
-
   // Bounded preload queue & deduplication sets (prevents unconstrained parallel spikes)
   private readonly preloadedCharacters = new Set<CharacterId>();
   private readonly preloadedArenas = new Set<ArenaTheme>();
   private activeQueueCount = 0;
   private readonly pendingQueue: Array<() => void> = [];
+  private pendingQueueHead = 0;
 
   // Dynamic secondary arena background texture quality & compression state
   private graphicsPreset: GraphicsQualityPreset = 'balanced';
@@ -197,106 +179,6 @@ class AppResourceManager {
     return getSecondaryTextureProfile();
   }
 
-  public setCurrentScreen(screen: GameScreen): void {
-    if (this.currentScreen === screen) return;
-    this.currentScreen = screen;
-    this.notifyResourceListeners();
-  }
-
-  public getCurrentScreen(): GameScreen {
-    return this.currentScreen;
-  }
-
-  public acquireBlockingModal(): () => void {
-    this.blockingModalCount++;
-    if (this.blockingModalCount === 1) {
-      this.notifyResourceListeners();
-    }
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      this.blockingModalCount = Math.max(0, this.blockingModalCount - 1);
-      if (this.blockingModalCount === 0) {
-        this.notifyResourceListeners();
-      }
-    };
-  }
-
-  public hasBlockingModal(): boolean {
-    return this.blockingModalCount > 0;
-  }
-
-  public subscribeResourceState(listener: Listener): () => void {
-    this.resourceListeners.add(listener);
-    return () => {
-      this.resourceListeners.delete(listener);
-    };
-  }
-
-  private notifyResourceListeners(): void {
-    this.resourceListeners.forEach((fn) => fn());
-  }
-
-  public publishHudSnapshot(snapshot: GameState | null): void {
-    this.lastHudSnapshot = snapshot;
-    if (snapshot) {
-      const now = performance.now();
-      this.hudTimestamps[this.hudTsWriteIdx] = now;
-      this.hudTsWriteIdx = (this.hudTsWriteIdx + 1) & 127;
-      this.hudListeners.forEach((fn) => fn(snapshot));
-    }
-  }
-
-  public subscribeHudSnapshot(listener: HudListener): () => void {
-    this.hudListeners.add(listener);
-    if (this.lastHudSnapshot) {
-      listener(this.lastHudSnapshot);
-    }
-    return () => {
-      this.hudListeners.delete(listener);
-    };
-  }
-
-  public getLastHudSnapshot(): GameState | null {
-    return this.lastHudSnapshot;
-  }
-
-  public resetHudStats(): void {
-    this.hudTimestamps.fill(0);
-    this.lastHudSnapshot = null;
-  }
-
-  public getHudUpdatesPerSec(): number {
-    const cutoff = performance.now() - 1000;
-    let count = 0;
-    for (let i = 0; i < 128; i++) {
-      if (this.hudTimestamps[i] >= cutoff) count++;
-    }
-    return count;
-  }
-
-  public registerIdleTrimmer(trimmer: TrimmerFn): () => void {
-    this.idleTrimmers.add(trimmer);
-    return () => {
-      this.idleTrimmers.delete(trimmer);
-    };
-  }
-
-  public trimAllIdlePools(retainRatio = 0.25): void {
-    this.idleTrimmers.forEach((fn) => fn(retainRatio));
-  }
-
-  public registerViewerStatsProvider(provider: ViewerStatsFn): void {
-    this.viewerStatsProvider = provider;
-  }
-
-  public getViewerStats(): { totalViewers: number; activeLoops: number } {
-    return this.viewerStatsProvider
-      ? this.viewerStatsProvider()
-      : { totalViewers: 0, activeLoops: 0 };
-  }
-
   private enqueueBoundedTask<T>(task: () => Promise<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const run = () => {
@@ -305,8 +187,14 @@ class AppResourceManager {
           .then(resolve, reject)
           .finally(() => {
             this.activeQueueCount = Math.max(0, this.activeQueueCount - 1);
-            const next = this.pendingQueue.shift();
-            if (next) next();
+            if (this.pendingQueueHead < this.pendingQueue.length) {
+              const next = this.pendingQueue[this.pendingQueueHead++];
+              if (this.pendingQueueHead >= this.pendingQueue.length) {
+                this.pendingQueue.length = 0;
+                this.pendingQueueHead = 0;
+              }
+              next();
+            }
           });
       };
 

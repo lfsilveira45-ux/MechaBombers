@@ -124,7 +124,7 @@ export class BotController {
       if (bot.heldBomb) {
         this.tacticalBrain.faceNearestEnemy(state, bot);
         throwHeldBomb(state, bot);
-        plan.pathQueue = [];
+        plan.pathQueue.length = 0;
         plan.mode = 'wandering';
         plan.thinkCooldown = 0;
         continue;
@@ -133,7 +133,7 @@ export class BotController {
       if (bot.clampHeldTarget) {
         this.tacticalBrain.faceBestClampThrowDirection(state, bot, cols, rows);
         triggerSpecialAbility(state, bot.id);
-        plan.pathQueue = [];
+        plan.pathQueue.length = 0;
         plan.mode = 'wandering';
         plan.thinkCooldown = 0;
         continue;
@@ -252,7 +252,7 @@ export class BotController {
               plan.stuckTimer += deltaTime;
               if (plan.stuckTimer > 0.24) {
                 plan.stuckTimer = 0;
-                plan.pathQueue = [];
+                plan.pathQueue.length = 0;
                 plan.safeTile = null;
                 plan.waitTimer = 0.55 + Math.random() * 0.35;
                 bot.isMoving = false;
@@ -312,13 +312,13 @@ export class BotController {
           this.hazardMap.activeBombGrid[nextIdx] === 0;
 
         if (nextDanger < SAFE_TIME || (!tileWalkable && !onlyPlayerBlocked)) {
-          plan.pathQueue = [];
+          plan.pathQueue.length = 0;
           plan.thinkCooldown = 0;
           plan.blockedTileTimer = 0;
         } else if (onlyPlayerBlocked) {
           plan.blockedTileTimer += deltaTime;
           if (plan.blockedTileTimer > 0.22) {
-            plan.pathQueue = [];
+            plan.pathQueue.length = 0;
             plan.thinkCooldown = 0;
             plan.blockedTileTimer = 0;
           }
@@ -335,7 +335,7 @@ export class BotController {
       }
 
       if (plan.stationaryTimer >= 0.6 + plan.decisionJitter && !isCurrentlyInDanger) {
-        plan.pathQueue = [];
+        plan.pathQueue.length = 0;
         plan.mode = 'wandering';
         plan.stationaryTimer = 0;
         plan.thinkCooldown = 0;
@@ -405,7 +405,7 @@ export class BotController {
           if (mdx * mdx + mdy * mdy < 0.000009) {
             plan.stuckTimer += deltaTime;
             if (plan.stuckTimer > 0.25) {
-              plan.pathQueue = [];
+              plan.pathQueue.length = 0;
               plan.stuckTimer = 0;
               plan.thinkCooldown = 0;
               plan.waitTimer = 0.55 + Math.random() * 0.35;

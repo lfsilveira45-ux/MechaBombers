@@ -125,7 +125,8 @@ export function createMeadowBackground(
       ctx.fill();
     }
   }, 'meadow_forest_floor_tex_v4');
-  forestFloorTex.repeat.set(16, 16);
+  const floorRep = options?.isStoryOpenWorld ? 28 : 16;
+  forestFloorTex.repeat.set(floorRep, floorRep);
 
   const forestFloorNorm = createNormalMapTexture(256, 256, (ctx, w, h) => {
     const rng = makeRng(1110);
@@ -143,7 +144,7 @@ export function createMeadowBackground(
       ctx.stroke();
     }
   }, 2.1, 'meadow_forest_floor_norm_v3');
-  forestFloorNorm.repeat.set(16, 16);
+  forestFloorNorm.repeat.set(floorRep, floorRep);
 
   // 1.2 Painted Botanical Foliage Textures (High-Contrast Layered Leaves + Alpha Leaf Sprig Cutout)
   const coniferBoughTex = createTexture(256, 256, (ctx, w, h) => {

@@ -10,7 +10,7 @@ import {
   OnlineRoomState,
   OnlineSessionSnapshot,
 } from '../game/online/onlineSession';
-import { sound } from '../audio/soundEngine';
+import { uiAudio } from '../audio/gameAudioBridge';
 import {
   Globe,
   Users,
@@ -91,13 +91,13 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
 
   const handleCreateRoom = () => {
     onlineSession.clearError();
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     onlineSession.createRoom(playerName, initialCharacter, 'keyboard_1');
   };
 
   const handleQuickJoin = () => {
     onlineSession.clearError();
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     onlineSession.quickJoin(playerName, initialCharacter, 'keyboard_1');
   };
 
@@ -105,7 +105,7 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
     onlineSession.clearError();
     const targetCode = (explicitCode ?? roomCodeInput).trim().toUpperCase();
     if (!targetCode) return;
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     onlineSession.joinRoom(targetCode, playerName, initialCharacter, 'keyboard_1');
   };
 
@@ -113,12 +113,12 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
     if (!room?.code) return;
     navigator.clipboard?.writeText(room.code);
     setCopiedCode(true);
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     window.setTimeout(() => setCopiedCode(false), 1800);
   };
 
   const handleBack = () => {
-    sound.playMenuCancel();
+    uiAudio.playCancel();
     if (room) {
       onlineSession.leaveRoom();
     } else {
@@ -273,7 +273,7 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
                 </div>
                 <button
                   onClick={() => {
-                    sound.playMenuSelect();
+                    uiAudio.playSelect();
                     onlineSession.requestRoomsList();
                   }}
                   disabled={!session.connected}
@@ -398,7 +398,7 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
             {isHost ? (
               <button
                 onClick={() => {
-                  sound.playMenuSelect();
+                  uiAudio.playSelect();
                   onlineSession.startGame();
                 }}
                 disabled={room.participants.length + room.config.botFillCount < 2}
@@ -434,7 +434,7 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
                 </div>
                 <button
                   onClick={() => {
-                    sound.playMenuSelect();
+                    uiAudio.playSelect();
                     onlineSession.addLocalPlayer();
                   }}
                   disabled={localPlayers.length >= 4 || room.participants.length >= maxCapacity}
@@ -469,7 +469,7 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
                       {localPlayers.length > 1 && (
                         <button
                           onClick={() => {
-                            sound.playMenuCancel();
+                            uiAudio.playCancel();
                             onlineSession.removeLocalPlayer(lp.slotKey);
                           }}
                           className="p-1.5 rounded-lg bg-red-950/60 border border-red-500/60 text-red-300 hover:bg-red-900 cursor-pointer"
@@ -484,7 +484,7 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
                       <select
                         value={lp.character}
                         onChange={(e) => {
-                          sound.playMenuSelect();
+                          uiAudio.playSelect();
                           onlineSession.updateLocalPlayer(lp.slotKey, {
                             character: e.target.value as CharacterId,
                           });
@@ -501,7 +501,7 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
                       <select
                         value={lp.inputDevice}
                         onChange={(e) => {
-                          sound.playMenuSelect();
+                          uiAudio.playSelect();
                           onlineSession.updateLocalPlayer(lp.slotKey, {
                             inputDevice: e.target.value as InputDevice,
                           });
@@ -519,7 +519,7 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
                         <div className="grid grid-cols-2 gap-1.5">
                           <button
                             onClick={() => {
-                              sound.playMenuSelect();
+                              uiAudio.playSelect();
                               onlineSession.updateLocalPlayer(lp.slotKey, { team: 'blue' });
                             }}
                             className={`py-1.5 rounded-lg font-ui font-black text-[10px] border cursor-pointer ${
@@ -532,7 +532,7 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
                           </button>
                           <button
                             onClick={() => {
-                              sound.playMenuSelect();
+                              uiAudio.playSelect();
                               onlineSession.updateLocalPlayer(lp.slotKey, { team: 'red' });
                             }}
                             className={`py-1.5 rounded-lg font-ui font-black text-[10px] border cursor-pointer ${
@@ -709,7 +709,7 @@ export const OnlineLobbyScreen: React.FC<OnlineLobbyScreenProps> = ({
                   <button
                     disabled={!isHost}
                     onClick={() => {
-                      sound.playMenuSelect();
+                      uiAudio.playSelect();
                       onlineSession.updateRoomConfig({
                         bombsDestroyItems: room.config.bombsDestroyItems === false,
                       });

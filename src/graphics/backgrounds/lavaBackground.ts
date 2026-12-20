@@ -219,7 +219,8 @@ export function createLavaBackground(
       ctx.stroke();
     }
   }, 'lava_basalt_soil_v5');
-  rockySoilTex.repeat.set(9, 9);
+  const soilRep = options?.isStoryOpenWorld ? 18 : 9;
+  rockySoilTex.repeat.set(soilRep, soilRep);
 
   const rockySoilNorm = createNormalMapTexture(512, 512, (ctx, w, h) => {
     const rng = makeRng(21902);
@@ -251,7 +252,7 @@ export function createLavaBackground(
       ctx.stroke();
     }
   }, 2.9, 'lava_basalt_norm_v5');
-  rockySoilNorm.repeat.set(9, 9);
+  rockySoilNorm.repeat.set(soilRep, soilRep);
 
   // Subdivided Charcoal-Basalt Ground Mesh
   const groundW = cols + 76;

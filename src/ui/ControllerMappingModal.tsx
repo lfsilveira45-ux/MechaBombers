@@ -6,7 +6,8 @@
 import React, { useState, useEffect } from 'react';
 import { GameSettings, InputDevice } from '../game/types';
 import { inputManager, ConnectedGamepadInfo } from '../game/inputManager';
-import { sound } from '../audio/soundEngine';
+import { uiAudio } from '../audio/gameAudioBridge';
+import { gameAudioEvents } from '../game/events/gameAudioEvents';
 import { Gamepad2, X, Bluetooth } from 'lucide-react';
 
 interface ControllerMappingModalProps {
@@ -70,7 +71,7 @@ export const ControllerMappingModal: React.FC<ControllerMappingModalProps> = ({
   }, []);
 
   const handleDeviceChange = (playerId: number, dev: InputDevice) => {
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     setAssignments((prev) => ({
       ...prev,
       [playerId]: dev,
@@ -78,19 +79,19 @@ export const ControllerMappingModal: React.FC<ControllerMappingModalProps> = ({
   };
 
   const handleSave = () => {
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     onSavePlayerDevices(assignments);
     onClose();
   };
 
   const requestBluetoothPair = async () => {
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     if (typeof navigator !== 'undefined' && (navigator as any).bluetooth) {
       try {
         await (navigator as any).bluetooth.requestDevice({
           acceptAllDevices: true,
         });
-        sound.playVictoryFanfare();
+        gameAudioEvents.playVictoryFanfare();
       } catch {
         // User cancelled or unsupported
       }
@@ -115,7 +116,7 @@ export const ControllerMappingModal: React.FC<ControllerMappingModalProps> = ({
           <button
             data-back-button="true"
             onClick={() => {
-              sound.playMenuCancel();
+              uiAudio.playCancel();
               onClose();
             }}
             className="p-1.5 mb-btn-ice cursor-pointer"
@@ -233,7 +234,7 @@ export const ControllerMappingModal: React.FC<ControllerMappingModalProps> = ({
         <div className="p-4 border-t-2 border-[#0F2B5B] bg-gradient-to-b from-[#F1F6FF] to-[#DFECFF] flex justify-end gap-3">
           <button
             onClick={() => {
-              sound.playMenuCancel();
+              uiAudio.playCancel();
               onClose();
             }}
             className="px-4 py-2 mb-btn-ice font-ui font-black text-xs cursor-pointer whitespace-nowrap"

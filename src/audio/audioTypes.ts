@@ -1,4 +1,15 @@
-import type { ArenaTheme } from '../game/types';
+export type AudioArenaThemeId =
+  | 'meadow'
+  | 'lava'
+  | 'factory'
+  | 'desert'
+  | 'cyberpunk'
+  | 'ice_castle'
+  | 'space_station'
+  | 'toxic_sewer'
+  | 'candy_park'
+  | 'haunted_graveyard'
+  | 'test_room';
 
 export type SoundCategory =
   | 'ui'
@@ -9,7 +20,7 @@ export type SoundCategory =
   | 'match'
   | 'environments';
 
-export type AudioEnvironmentId = ArenaTheme | 'menus';
+export type AudioEnvironmentId = AudioArenaThemeId | 'menus';
 
 export type SoundEventId =
   | 'menu_hover'

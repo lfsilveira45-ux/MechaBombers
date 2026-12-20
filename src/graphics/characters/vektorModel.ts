@@ -35,16 +35,16 @@ import {
 } from './vektorGeometry';
 
 interface VektorPBRMaterials {
-  whitePrimary: THREE.MeshPhysicalMaterial;
-  whiteSecondary: THREE.MeshPhysicalMaterial;
-  blueArmor: THREE.MeshPhysicalMaterial;
+  whitePrimary: THREE.MeshStandardMaterial;
+  whiteSecondary: THREE.MeshStandardMaterial;
+  blueArmor: THREE.MeshStandardMaterial;
   graphite: THREE.MeshStandardMaterial;
   cavityDark: THREE.MeshStandardMaterial;
   steelTrim: THREE.MeshStandardMaterial;
   cyanGlow: THREE.MeshStandardMaterial;
   cyanCore: THREE.MeshStandardMaterial;
-  visorScreen: THREE.MeshStandardMaterial;
-  visorGlass: THREE.MeshPhysicalMaterial;
+  visorScreen: THREE.MeshLambertMaterial;
+  visorGlass: THREE.MeshBasicMaterial;
 }
 
 function createVektorMaterials(): VektorPBRMaterials {
@@ -53,39 +53,33 @@ function createVektorMaterials(): VektorPBRMaterials {
   const carbonNormal = getCharCarbonNormalTex();
   const carbonRough = getCharCarbonRoughnessTex();
 
-  const whitePrimary = new THREE.MeshPhysicalMaterial({
+  const whitePrimary = new THREE.MeshStandardMaterial({
     color: 0xedf2f9,
     metalness: 0.16,
     roughness: 0.26,
     roughnessMap: armorRough,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.18, 0.18),
-    clearcoat: 0.56,
-    clearcoatRoughness: 0.14,
     envMapIntensity: 1.05,
   });
 
-  const whiteSecondary = new THREE.MeshPhysicalMaterial({
+  const whiteSecondary = new THREE.MeshStandardMaterial({
     color: 0xdbe3f0,
     metalness: 0.22,
     roughness: 0.32,
     roughnessMap: armorRough,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.16, 0.16),
-    clearcoat: 0.38,
-    clearcoatRoughness: 0.20,
     envMapIntensity: 0.96,
   });
 
-  const blueArmor = new THREE.MeshPhysicalMaterial({
+  const blueArmor = new THREE.MeshStandardMaterial({
     color: 0x165ef0,
     metalness: 0.58,
     roughness: 0.22,
     roughnessMap: armorRough,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.16, 0.16),
-    clearcoat: 0.62,
-    clearcoatRoughness: 0.12,
     envMapIntensity: 1.18,
   });
 
@@ -374,7 +368,6 @@ function buildHead(mats: VektorPBRMaterials): LimbAssembly {
   const crestHalo = createCharacterLedDiscHalo(0x00efff, 0.072, 0.30, 'crest_led_halo');
   crestHalo.position.set(0, 0.313, 0.148);
   crestHalo.rotation.x = -0.28;
-  ex.add(crestHalo);
   head.add(crestHalo);
 
   // 4. Electric Blue Forehead Brow Band + Proud Glowing Cyan Forehead Strips
@@ -446,7 +439,6 @@ function buildHead(mats: VektorPBRMaterials): LimbAssembly {
     const browHalo = createCharacterLedDiscHalo(0x00f2ff, 0.056, 0.26, `brow_halo_${s > 0 ? 'R' : 'L'}`);
     browHalo.position.set(s * 0.118, 0.126, 0.348);
     browHalo.rotation.y = s * 0.34;
-    ex.add(browHalo);
     head.add(browHalo);
 
     // Outer temple brow rivets
@@ -557,7 +549,6 @@ function buildHead(mats: VektorPBRMaterials): LimbAssembly {
     }
     const cheekHalo = createCharacterLedDiscHalo(0x00efff, 0.046, 0.28, `cheek_halo_${s > 0 ? 'R' : 'L'}`);
     cheekHalo.position.set(0, 0, 0.018);
-    ex.add(cheekHalo);
     ventGroup.add(cheekHalo);
     head.add(ventGroup);
   }
@@ -663,7 +654,6 @@ function buildHead(mats: VektorPBRMaterials): LimbAssembly {
     const earHalo = createCharacterLedDiscHalo(0x00f2ff, 0.095, 0.36, `ear_halo_${s > 0 ? 'R' : 'L'}`);
     earHalo.rotation.y = s * (Math.PI / 2);
     earHalo.position.x = s * 0.044;
-    ex.add(earHalo);
     earSide.add(earHalo);
 
     // Thin mechanical cross-spokes recessed strictly between inner & outer cyan rings
@@ -740,7 +730,6 @@ function buildHead(mats: VektorPBRMaterials): LimbAssembly {
 
     const fin2Halo = createCharacterLedDiscHalo(0x00f2ff, 0.072, 0.30, `wing_mid_halo_${s > 0 ? 'R' : 'L'}`);
     fin2Halo.position.set(s * 0.010, 0.145, 0.014);
-    ex.add(fin2Halo);
     fin2Group.add(fin2Halo);
     wingCluster.add(fin2Group);
 
@@ -779,7 +768,6 @@ function buildHead(mats: VektorPBRMaterials): LimbAssembly {
 
     const fin3Halo = createCharacterLedDiscHalo(0x00f2ff, 0.068, 0.28, `wing_low_halo_${s > 0 ? 'R' : 'L'}`);
     fin3Halo.position.set(s * 0.010, 0.132, 0.014);
-    ex.add(fin3Halo);
     fin3Group.add(fin3Halo);
     wingCluster.add(fin3Group);
 
@@ -989,7 +977,6 @@ function buildTorso(mats: VektorPBRMaterials): LimbAssembly {
 
   const chestCoreHalo = createCharacterLedOrbHalo(0x00f6ff, 0.132, 0.44, 'chest_core_halo');
   chestCoreHalo.position.z = 0.036;
-  ex.add(chestCoreHalo);
   coreGroup.add(chestCoreHalo);
 
   torso.add(coreGroup);
@@ -1007,7 +994,6 @@ function buildTorso(mats: VektorPBRMaterials): LimbAssembly {
     const ribHalo = createCharacterLedDiscHalo(0x00f0ff, 0.054, 0.30, `rib_halo_${s > 0 ? 'R' : 'L'}`);
     ribHalo.position.set(s * 0.090, -0.060, 0.118);
     ribHalo.rotation.y = s * 0.50;
-    ex.add(ribHalo);
     torso.add(ribHalo);
   }
 
@@ -1165,7 +1151,6 @@ function buildArm(mats: VektorPBRMaterials, side: 'left' | 'right'): LimbAssembl
 
   const intakeHalo = createCharacterLedOrbHalo(0x00f2ff, 0.068, 0.32, `pauldron_halo_${side}`);
   intakeHalo.position.set(sign * 0.138, 0.006, 0.010);
-  ex.add(intakeHalo);
   pauldron.add(intakeHalo);
 
   arm.add(pauldron);
@@ -1280,7 +1265,6 @@ function buildArm(mats: VektorPBRMaterials, side: 'left' | 'right'): LimbAssembl
   const cuffHalo = createCharacterLedDiscHalo(0x00f2ff, 0.052, 0.30, `forearm_halo_${side}`);
   cuffHalo.position.set(sign * 0.104, -0.028, 0);
   cuffHalo.rotation.y = sign * (Math.PI / 2);
-  ex.add(cuffHalo);
   forearm.add(cuffHalo);
 
   arm.add(forearm);
@@ -1500,7 +1484,6 @@ function buildLeg(mats: VektorPBRMaterials, side: 'left' | 'right'): LimbAssembl
 
   const kneeHalo = createCharacterLedDiscHalo(0x00f2ff, 0.054, 0.34, `knee_halo_${side}`);
   kneeHalo.position.set(footOutX * 0.72, -0.134, 0.102);
-  ex.add(kneeHalo);
   leg.add(kneeHalo);
 
   // 4. Flared Chunky White Lower Shin / Calf Greaves + Outer Ankle Core Pod
@@ -1586,7 +1569,6 @@ function buildLeg(mats: VektorPBRMaterials, side: 'left' | 'right'): LimbAssembl
   const ankleHalo = createCharacterLedDiscHalo(0x00f2ff, 0.056, 0.34, `ankle_halo_${side}`);
   ankleHalo.rotation.y = sign * (Math.PI / 2);
   ankleHalo.position.x = sign * 0.023;
-  ex.add(ankleHalo);
   anklePod.add(ankleHalo);
 
   leg.add(anklePod);
@@ -1697,7 +1679,6 @@ function buildLeg(mats: VektorPBRMaterials, side: 'left' | 'right'): LimbAssembl
 
   const toeHalo = createCharacterLedDiscHalo(0x00f2ff, 0.060, 0.34, `toe_halo_${side}`);
   toeHalo.position.set(0, -0.008, 0.172);
-  ex.add(toeHalo);
   boot.add(toeHalo);
 
   leg.add(boot);

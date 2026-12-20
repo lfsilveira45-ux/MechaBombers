@@ -40,8 +40,8 @@ import {
   createDefaultHUDLayout,
   resolveAllHUDPositions,
 } from '../game/hudLayout';
-import { sound } from '../audio/soundEngine';
-import { appResourceManager } from '../graphics/appResourceManager';
+import { uiAudio } from '../audio/gameAudioBridge';
+import { sessionCoordinator } from '../core/sessionCoordinator';
 import { ArenaPreview3D } from './ArenaPreview3D';
 import { HudCanvasLayer } from './hud/HudCanvasLayer';
 
@@ -70,7 +70,7 @@ export const HUDCustomizationScreen: React.FC<HUDCustomizationScreenProps> = ({
   const [savedBanner, setSavedBanner] = useState(false);
   const [isPanelCollapsed, setIsPanelCollapsed] = useState(false);
 
-  useEffect(() => appResourceManager.acquireBlockingModal(), []);
+  useEffect(() => sessionCoordinator.acquireBlockingModal(), []);
 
   const dragStateRef = useRef<{
     id: HUDElementId;
@@ -184,7 +184,7 @@ export const HUDCustomizationScreen: React.FC<HUDCustomizationScreenProps> = ({
   );
 
   const handleResetSelectedPosition = useCallback(() => {
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     const defaults = createDefaultHUDLayout();
     const defEl = defaults.elements[selectedId];
     setDraftLayout((prev) => {
@@ -205,17 +205,17 @@ export const HUDCustomizationScreen: React.FC<HUDCustomizationScreenProps> = ({
   }, [selectedId, safeRect]);
 
   const handleResetSelectedSize = useCallback(() => {
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     updateSelectedScale(1.0);
   }, [updateSelectedScale]);
 
   const handleRestoreAllDefaults = useCallback(() => {
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     setDraftLayout(createDefaultHUDLayout());
   }, []);
 
   const handleSave = useCallback(() => {
-    sound.playMenuSelect();
+    uiAudio.playSelect();
     onSaveLayout(draftLayout);
     setSavedSnapshot(JSON.stringify(draftLayout));
     setSavedBanner(true);
@@ -223,7 +223,7 @@ export const HUDCustomizationScreen: React.FC<HUDCustomizationScreenProps> = ({
   }, [draftLayout, onSaveLayout]);
 
   const handleRequestBack = useCallback(() => {
-    sound.playMenuCancel();
+    uiAudio.playCancel();
     if (isDirty) {
       setShowUnsavedPrompt(true);
     } else {
@@ -233,7 +233,7 @@ export const HUDCustomizationScreen: React.FC<HUDCustomizationScreenProps> = ({
 
   const cycleSelectedElement = useCallback(
     (delta: number) => {
-      sound.playMenuSelect();
+      uiAudio.playSelect();
       const idx = HUD_ELEMENT_ORDER.indexOf(selectedId);
       const nextIdx = (idx + delta + HUD_ELEMENT_ORDER.length) % HUD_ELEMENT_ORDER.length;
       setSelectedId(HUD_ELEMENT_ORDER[nextIdx]);
@@ -293,7 +293,7 @@ export const HUDCustomizationScreen: React.FC<HUDCustomizationScreenProps> = ({
           <button
             type="button"
             onClick={() => {
-              sound.playMenuSelect();
+              uiAudio.playSelect();
               setIsPreviewMode(true);
             }}
             className="px-2.5 py-1.5 rounded-xl bg-[#0f254f] hover:bg-[#173672] border border-[#38bdf8]/45 text-[#7dd3fc] font-ui font-extrabold text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
@@ -325,7 +325,7 @@ export const HUDCustomizationScreen: React.FC<HUDCustomizationScreenProps> = ({
         <button
           type="button"
           onClick={() => {
-            sound.playMenuSelect();
+            uiAudio.playSelect();
             setIsPreviewMode(false);
           }}
           className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-[#07132c]/95 border border-[#38bdf8]/85 text-[#e0f2fe] font-ui font-black text-xs flex items-center gap-2 cursor-pointer shadow-[0_0_20px_rgba(34,211,238,0.3)] hover:bg-[#0e2656]"

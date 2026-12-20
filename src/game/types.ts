@@ -411,6 +411,7 @@ export interface FlameCell {
   renderKey?: number; // Float-safe unique render key for continuous Deathmatch coordinates
   chainOwnerId?: number;
   attackId?: string;
+  bombOwnerId?: number;
 }
 
 export interface DestroyedBlockEffect {
@@ -521,6 +522,7 @@ export interface GameSettings {
   showPerformanceMonitor: boolean;
   uiTheme: 'light' | 'dark';
   bombsDestroyItems?: boolean;
+  storyAutoFitArenaCamera?: boolean;
 }
 
 export const DEFAULT_CUSTOM_ITEMS: Record<PowerUpType, number> = {
@@ -559,4 +561,7 @@ export type GameScreen =
   | 'deathmatch_setup'
   | 'deathmatch_battle'
   | 'deathmatch_victory'
-  | 'online_lobby';
+  | 'online_lobby'
+  | 'story_setup'
+  | 'story_bridge'
+  | 'story_play';

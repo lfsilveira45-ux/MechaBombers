@@ -15,7 +15,7 @@ import {
 } from '../game/deathmatch';
 import { inputManager } from '../game/inputManager';
 import { appResourceManager } from '../graphics/appResourceManager';
-import { sound } from '../audio/soundEngine';
+import { uiAudio } from '../audio/gameAudioBridge';
 import {
   ArrowLeft,
   ChevronLeft,
@@ -97,7 +97,7 @@ export const DeathmatchArenaSelect: React.FC<DeathmatchArenaSelectProps> = ({
   }, [selectedArena.theme, arenaIndex]);
 
   const cycleArena = (dir: -1 | 1) => {
-    sound.playMenuMove();
+    uiAudio.playMove();
     const nextIdx =
       (arenaIndex + dir + AVAILABLE_DEATHMATCH_ARENAS.length) %
       AVAILABLE_DEATHMATCH_ARENAS.length;
@@ -140,7 +140,7 @@ export const DeathmatchArenaSelect: React.FC<DeathmatchArenaSelectProps> = ({
             type="button"
             data-back-button="true"
             onClick={() => {
-              sound.playMenuSelect();
+              uiAudio.playSelect();
               onBack();
             }}
             className="w-9 h-9 rounded-xl mb-btn-ice flex items-center justify-center cursor-pointer shrink-0"
@@ -152,7 +152,7 @@ export const DeathmatchArenaSelect: React.FC<DeathmatchArenaSelectProps> = ({
           <button
             type="button"
             onClick={() => {
-              sound.playMenuSelect();
+              uiAudio.playSelect();
               onBack();
             }}
             className="hidden sm:flex px-3.5 h-9 rounded-xl mb-btn-ice items-center justify-center font-ui font-black text-xs sm:text-sm tracking-wide uppercase cursor-pointer shrink-0 whitespace-nowrap"
@@ -180,7 +180,7 @@ export const DeathmatchArenaSelect: React.FC<DeathmatchArenaSelectProps> = ({
             type="button"
             data-autofocus="true"
             onClick={() => {
-              sound.playTitleStart();
+              uiAudio.playTitleStart();
               onStartDeathmatch();
             }}
             className="flex items-center gap-1.5 sm:gap-2 px-5 sm:px-7 py-2 rounded-full mb-btn-gold font-ui font-black text-xs sm:text-sm tracking-wide uppercase cursor-pointer whitespace-nowrap"
@@ -276,7 +276,7 @@ export const DeathmatchArenaSelect: React.FC<DeathmatchArenaSelectProps> = ({
                   key={arena.id}
                   type="button"
                   onClick={() => {
-                    sound.playMenuMove();
+                    uiAudio.playMove();
                     onUpdateDmSettings({
                       ...dmSettings,
                       arenaId: arena.id,

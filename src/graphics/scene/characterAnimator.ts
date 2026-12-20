@@ -34,6 +34,27 @@ import { isDynamicEntityShadowTheme, setEntityShadows } from './lightingManager'
 import { ParticleSystem } from './particleSystem';
 import { VictorySystem } from './victorySystem';
 import { disposeObjectSafely } from '../outlineUtils';
+import { syncStoryEnemyOverlay } from '../story/storyEnemyVisuals';
+import {
+  animateStoryThemeBot,
+  createStoryThemeBotMesh,
+} from '../story/storyThemeBotModels';
+import { createStoryBossMesh } from '../story/storyBossMesh';
+import {
+  computeStoryPlayerShipPose,
+  type StoryPlayerShipPose,
+} from '../story/storyShipChoreography';
+
+const _shipPose: StoryPlayerShipPose = {
+  active: false,
+  visible: true,
+  x: 0,
+  y: 0,
+  z: 0,
+  rotY: 0,
+  scale: 1,
+  isWalking: false,
+};
 
 const ALL_MOUNT_TYPES: readonly MountType[] = [
   'blue_raptor',
@@ -68,6 +89,115 @@ const CHARACTER_BODY_COLOR_HEX: Partial<Record<CharacterId, number>> = Object.fr
 );
 
 const compareNumericIds = (a: number, b: number): number => a - b;
+
+let sharedAobaDomeGeo: THREE.IcosahedronGeometry | null = null;
+let sharedAobaWireGeo: THREE.IcosahedronGeometry | null = null;
+let sharedAobaRingGeo: THREE.RingGeometry | null = null;
+let sharedAimBaseRingGeo: THREE.RingGeometry | null = null;
+let sharedAimInnerRingGeo: THREE.RingGeometry | null = null;
+let sharedAimArcGeo: THREE.RingGeometry | null = null;
+let sharedAimHeadGeo: THREE.ExtrudeGeometry | null = null;
+let sharedAimChevGeo: THREE.ExtrudeGeometry | null = null;
+let sharedTeamRingGeo: THREE.RingGeometry | null = null;
+
+function getSharedAobaDomeGeo(): THREE.IcosahedronGeometry {
+  if (!sharedAobaDomeGeo) {
+    sharedAobaDomeGeo = new THREE.IcosahedronGeometry(0.84, 1);
+    sharedAobaDomeGeo.userData.isSharedCache = true;
+  }
+  return sharedAobaDomeGeo;
+}
+
+function getSharedAobaWireGeo(): THREE.IcosahedronGeometry {
+  if (!sharedAobaWireGeo) {
+    sharedAobaWireGeo = new THREE.IcosahedronGeometry(0.87, 1);
+    sharedAobaWireGeo.userData.isSharedCache = true;
+  }
+  return sharedAobaWireGeo;
+}
+
+function getSharedAobaRingGeo(): THREE.RingGeometry {
+  if (!sharedAobaRingGeo) {
+    sharedAobaRingGeo = new THREE.RingGeometry(0.68, 0.96, 28);
+    sharedAobaRingGeo.userData.isSharedCache = true;
+  }
+  return sharedAobaRingGeo;
+}
+
+function getSharedAimBaseRingGeo(): THREE.RingGeometry {
+  if (!sharedAimBaseRingGeo) {
+    sharedAimBaseRingGeo = new THREE.RingGeometry(0.64, 0.73, 44);
+    sharedAimBaseRingGeo.userData.isSharedCache = true;
+  }
+  return sharedAimBaseRingGeo;
+}
+
+function getSharedAimInnerRingGeo(): THREE.RingGeometry {
+  if (!sharedAimInnerRingGeo) {
+    sharedAimInnerRingGeo = new THREE.RingGeometry(0.52, 0.56, 36);
+    sharedAimInnerRingGeo.userData.isSharedCache = true;
+  }
+  return sharedAimInnerRingGeo;
+}
+
+function getSharedAimArcGeo(): THREE.RingGeometry {
+  if (!sharedAimArcGeo) {
+    sharedAimArcGeo = new THREE.RingGeometry(0.61, 0.83, 28, 1, -Math.PI / 2 - 0.9, 1.8);
+    sharedAimArcGeo.userData.isSharedCache = true;
+  }
+  return sharedAimArcGeo;
+}
+
+function getSharedAimHeadGeo(): THREE.ExtrudeGeometry {
+  if (!sharedAimHeadGeo) {
+    const headShape = new THREE.Shape();
+    headShape.moveTo(0, -1.26);
+    headShape.lineTo(0.32, -0.78);
+    headShape.lineTo(0.11, -0.84);
+    headShape.lineTo(0, -0.92);
+    headShape.lineTo(-0.11, -0.84);
+    headShape.lineTo(-0.32, -0.78);
+    headShape.closePath();
+
+    sharedAimHeadGeo = new THREE.ExtrudeGeometry(headShape, {
+      depth: 0.032,
+      bevelEnabled: true,
+      bevelThickness: 0.01,
+      bevelSize: 0.01,
+      bevelSegments: 2,
+    });
+    sharedAimHeadGeo.userData.isSharedCache = true;
+  }
+  return sharedAimHeadGeo;
+}
+
+function getSharedAimChevGeo(): THREE.ExtrudeGeometry {
+  if (!sharedAimChevGeo) {
+    const chevShape = new THREE.Shape();
+    chevShape.moveTo(0, -1.52);
+    chevShape.lineTo(0.22, -1.22);
+    chevShape.lineTo(0.08, -1.26);
+    chevShape.lineTo(0, -1.33);
+    chevShape.lineTo(-0.08, -1.26);
+    chevShape.lineTo(-0.22, -1.22);
+    chevShape.closePath();
+
+    sharedAimChevGeo = new THREE.ExtrudeGeometry(chevShape, {
+      depth: 0.025,
+      bevelEnabled: false,
+    });
+    sharedAimChevGeo.userData.isSharedCache = true;
+  }
+  return sharedAimChevGeo;
+}
+
+function getSharedTeamRingGeo(): THREE.RingGeometry {
+  if (!sharedTeamRingGeo) {
+    sharedTeamRingGeo = new THREE.RingGeometry(0.36, 0.50, 24);
+    sharedTeamRingGeo.userData.isSharedCache = true;
+  }
+  return sharedTeamRingGeo;
+}
 
 interface DissolveMaterialEntry {
   mesh: THREE.Mesh;
@@ -250,6 +380,9 @@ export class CharacterAnimator {
 
   private humanSlotNumbers = new Map<number, number>();
   private humanIdsScratch: number[] = [];
+  private humanSlotCacheKey = '';
+  private readonly echoBombOwners = new Set<number>();
+  private readonly novaStrikeOwners = new Set<number>();
 
   constructor(playersGroup: THREE.Group) {
     this.playersGroup = playersGroup;
@@ -270,7 +403,7 @@ export class CharacterAnimator {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const dome = new THREE.Mesh(new THREE.IcosahedronGeometry(0.84, 1), domeMat);
+    const dome = new THREE.Mesh(getSharedAobaDomeGeo(), domeMat);
     dome.scale.set(1, 1.06, 1);
     group.add(dome);
 
@@ -282,7 +415,7 @@ export class CharacterAnimator {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const wire = new THREE.Mesh(new THREE.IcosahedronGeometry(0.87, 1), wireMat);
+    const wire = new THREE.Mesh(getSharedAobaWireGeo(), wireMat);
     wire.scale.set(1, 1.06, 1);
     group.add(wire);
 
@@ -294,7 +427,7 @@ export class CharacterAnimator {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.96, 28), ringMat);
+    const ring = new THREE.Mesh(getSharedAobaRingGeo(), ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = -0.48;
     group.add(ring);
@@ -520,7 +653,7 @@ export class CharacterAnimator {
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
-    const baseRing = new THREE.Mesh(new THREE.RingGeometry(0.64, 0.73, 44), baseRingMat);
+    const baseRing = new THREE.Mesh(getSharedAimBaseRingGeo(), baseRingMat);
     baseRing.rotation.x = -Math.PI / 2;
     group.add(baseRing);
 
@@ -534,7 +667,7 @@ export class CharacterAnimator {
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
-    const innerRing = new THREE.Mesh(new THREE.RingGeometry(0.52, 0.56, 36), innerRingMat);
+    const innerRing = new THREE.Mesh(getSharedAimInnerRingGeo(), innerRingMat);
     innerRing.rotation.x = -Math.PI / 2;
     group.add(innerRing);
 
@@ -549,61 +682,29 @@ export class CharacterAnimator {
       polygonOffsetUnits: -3,
     });
     // Centered at theta = -PI/2 so rotated(-PI/2) aligns arc apex along +Z
-    const frontArc = new THREE.Mesh(
-      new THREE.RingGeometry(0.61, 0.83, 28, 1, -Math.PI / 2 - 0.9, 1.8),
-      arcMat
-    );
+    const frontArc = new THREE.Mesh(getSharedAimArcGeo(), arcMat);
     frontArc.rotation.x = -Math.PI / 2;
     frontArc.position.y = 0.004;
     group.add(frontArc);
 
-    const headShape = new THREE.Shape();
-    headShape.moveTo(0, -1.26);
-    headShape.lineTo(0.32, -0.78);
-    headShape.lineTo(0.11, -0.84);
-    headShape.lineTo(0, -0.92);
-    headShape.lineTo(-0.11, -0.84);
-    headShape.lineTo(-0.32, -0.78);
-    headShape.closePath();
-
-    const headGeo = new THREE.ExtrudeGeometry(headShape, {
-      depth: 0.032,
-      bevelEnabled: true,
-      bevelThickness: 0.01,
-      bevelSize: 0.01,
-      bevelSegments: 2,
-    });
     const headMat = new THREE.MeshBasicMaterial({
       color: 0x22d3ee,
       transparent: true,
       opacity: 0.95,
       depthWrite: false,
     });
-    const headMesh = new THREE.Mesh(headGeo, headMat);
+    const headMesh = new THREE.Mesh(getSharedAimHeadGeo(), headMat);
     headMesh.rotation.x = -Math.PI / 2;
     headMesh.position.y = 0.008;
     group.add(headMesh);
 
-    const chevShape = new THREE.Shape();
-    chevShape.moveTo(0, -1.52);
-    chevShape.lineTo(0.22, -1.22);
-    chevShape.lineTo(0.08, -1.26);
-    chevShape.lineTo(0, -1.33);
-    chevShape.lineTo(-0.08, -1.26);
-    chevShape.lineTo(-0.22, -1.22);
-    chevShape.closePath();
-
-    const chevGeo = new THREE.ExtrudeGeometry(chevShape, {
-      depth: 0.025,
-      bevelEnabled: false,
-    });
     const chevMat = new THREE.MeshBasicMaterial({
       color: 0xa5f3fc,
       transparent: true,
       opacity: 0.88,
       depthWrite: false,
     });
-    const chevMesh = new THREE.Mesh(chevGeo, chevMat);
+    const chevMesh = new THREE.Mesh(getSharedAimChevGeo(), chevMat);
     chevMesh.rotation.x = -Math.PI / 2;
     chevMesh.position.y = 0.012;
     group.add(chevMesh);
@@ -634,6 +735,49 @@ export class CharacterAnimator {
     }
     const created = createBombermanMesh(CHARACTERS[charId]);
     created.userData.charId = charId;
+    return created;
+  }
+
+  private getStoryCustomMeshInfo(
+    playerId: number,
+    state: GameState
+  ): { key: string; isBoss: boolean } | null {
+    const story = state.story;
+    if (!story || story.isShipInterior) return null;
+    if (story.boss.playerId === playerId) {
+      return {
+        key: `boss:${story.boss.archetype}:${story.boss.primaryColor}`,
+        isBoss: true,
+      };
+    }
+    const meta = story.enemies[playerId];
+    if (meta) {
+      return {
+        key: `minion:${story.sectorId}:${meta.archetype}:${meta.primaryColor}:${meta.secondaryColor}:${playerId}`,
+        isBoss: false,
+      };
+    }
+    return null;
+  }
+
+  private spawnStoryCustomMesh(playerId: number, state: GameState, customKey: string): THREE.Group {
+    const story = state.story!;
+    let created: THREE.Group;
+    if (story.boss.playerId === playerId) {
+      const b = story.boss;
+      created = createStoryBossMesh(b.archetype, b.primaryColor, b.secondaryColor, b.glowColor);
+    } else {
+      const m = story.enemies[playerId]!;
+      created = createStoryThemeBotMesh(
+        story.sectorId,
+        m.archetype,
+        m.primaryColor,
+        m.secondaryColor,
+        m.visorColor,
+        playerId
+      );
+    }
+    created.userData.storyCustomKey = customKey;
     return created;
   }
 
@@ -882,14 +1026,27 @@ export class CharacterAnimator {
 
     for (let i = 0; i < state.players.length; i++) {
       const player = state.players[i];
+      const storyCustom = this.getStoryCustomMeshInfo(player.id, state);
       let pMesh = this.playerMeshes.get(player.id);
-      if (pMesh && pMesh.userData.charId !== player.character) {
-        this.releasePlayerToPool((pMesh.userData.charId as CharacterId) || 'vektor', pMesh);
-        this.playerMeshes.delete(player.id);
-        pMesh = undefined;
+      if (pMesh) {
+        const mismatch = storyCustom
+          ? pMesh.userData.storyCustomKey !== storyCustom.key
+          : Boolean(pMesh.userData.isStoryCustomMesh) || pMesh.userData.charId !== player.character;
+        if (mismatch) {
+          if (pMesh.userData.isStoryCustomMesh) {
+            this.playersGroup.remove(pMesh);
+            disposeObjectSafely(pMesh);
+          } else {
+            this.releasePlayerToPool((pMesh.userData.charId as CharacterId) || 'vektor', pMesh);
+          }
+          this.playerMeshes.delete(player.id);
+          pMesh = undefined;
+        }
       }
       if (!pMesh) {
-        pMesh = this.getPooledPlayer(player.character);
+        pMesh = storyCustom
+          ? this.spawnStoryCustomMesh(player.id, state, storyCustom.key)
+          : this.getPooledPlayer(player.character);
         this.playersGroup.add(pMesh);
         this.playerMeshes.set(player.id, pMesh);
       }
@@ -903,7 +1060,7 @@ export class CharacterAnimator {
 
       // Temporarily bind transparent dissolve material twins on first instance of each character
       // so WebGL compiles dissolve shaders during arena load rather than mid-match on death.
-      if (!warmedCharTypes.has(player.character)) {
+      if (!pMesh.userData.isStoryCustomMesh && !warmedCharTypes.has(player.character)) {
         warmedCharTypes.add(player.character);
         const entries = pMesh.userData.dissolveEntries as DissolveMaterialEntry[] | undefined;
         if (entries) {
@@ -1101,8 +1258,13 @@ export class CharacterAnimator {
   public resetForRebuild(): void {
     if (this.playerMeshes.size > 0) {
       for (const mesh of this.playerMeshes.values()) {
-        const cId = (mesh.userData.charId as CharacterId) || 'vektor';
-        this.releasePlayerToPool(cId, mesh);
+        if (mesh.userData.isStoryCustomMesh) {
+          this.playersGroup.remove(mesh);
+          disposeObjectSafely(mesh);
+        } else {
+          const cId = (mesh.userData.charId as CharacterId) || 'vektor';
+          this.releasePlayerToPool(cId, mesh);
+        }
       }
       this.playerMeshes.clear();
     }
@@ -1171,38 +1333,69 @@ export class CharacterAnimator {
       state.deathmatch?.timeOutActive && state.deathmatch.modeVariant !== 'defense'
     );
 
-    this.humanSlotNumbers.clear();
     this.humanIdsScratch.length = 0;
+    let humanKey = '';
     for (let i = 0; i < state.players.length; i++) {
       const p = state.players[i];
-      if (!p.isAi) this.humanIdsScratch.push(p.id);
+      if (!p.isAi) {
+        this.humanIdsScratch.push(p.id);
+        humanKey += (humanKey ? ',' : '') + p.id;
+      }
     }
-    if (this.humanIdsScratch.length > 1) {
-      this.humanIdsScratch.sort(compareNumericIds);
-    }
-    for (let hi = 0; hi < this.humanIdsScratch.length; hi++) {
-      this.humanSlotNumbers.set(this.humanIdsScratch[hi], hi + 1);
+    if (humanKey !== this.humanSlotCacheKey) {
+      this.humanSlotCacheKey = humanKey;
+      this.humanSlotNumbers.clear();
+      if (this.humanIdsScratch.length > 1) {
+        this.humanIdsScratch.sort(compareNumericIds);
+      }
+      for (let hi = 0; hi < this.humanIdsScratch.length; hi++) {
+        this.humanSlotNumbers.set(this.humanIdsScratch[hi], hi + 1);
+      }
     }
     const humanSlotNumbers = this.humanSlotNumbers;
 
+    this.echoBombOwners.clear();
+    this.novaStrikeOwners.clear();
+    for (let bi = 0; bi < state.bombs.length; bi++) {
+      const b = state.bombs[bi];
+      if (b.isEchoBomb) this.echoBombOwners.add(b.ownerId);
+      if (b.isNovaSolarBomb) this.novaStrikeOwners.add(b.ownerId);
+    }
+    if (state.meteorStrikes) {
+      for (let mi = 0; mi < state.meteorStrikes.length; mi++) {
+        this.novaStrikeOwners.add(state.meteorStrikes[mi].ownerId);
+      }
+    }
+
     for (const player of state.players) {
+      const storyCustom = this.getStoryCustomMeshInfo(player.id, state);
       let pMesh = this.playerMeshes.get(player.id);
-      if (pMesh && pMesh.userData.charId !== player.character) {
-        this.releasePlayerToPool((pMesh.userData.charId as CharacterId) || 'vektor', pMesh);
-        this.playerMeshes.delete(player.id);
-        pMesh = undefined;
+      if (pMesh) {
+        const mismatch = storyCustom
+          ? pMesh.userData.storyCustomKey !== storyCustom.key
+          : Boolean(pMesh.userData.isStoryCustomMesh) || pMesh.userData.charId !== player.character;
+        if (mismatch) {
+          if (pMesh.userData.isStoryCustomMesh) {
+            this.playersGroup.remove(pMesh);
+            disposeObjectSafely(pMesh);
+          } else {
+            this.releasePlayerToPool((pMesh.userData.charId as CharacterId) || 'vektor', pMesh);
+          }
+          this.playerMeshes.delete(player.id);
+          pMesh = undefined;
+        }
       }
       if (!pMesh) {
-        pMesh = this.getPooledPlayer(player.character);
+        pMesh = storyCustom
+          ? this.spawnStoryCustomMesh(player.id, state, storyCustom.key)
+          : this.getPooledPlayer(player.character);
         this.playersGroup.add(pMesh);
         this.playerMeshes.set(player.id, pMesh);
       }
 
-      const distToCam = cameraPosition
-        ? Math.hypot(player.x - cameraPosition.x, player.y - cameraPosition.z)
-        : 0;
-      const isDistant = cameraPosition ? distToCam > 14.0 : false;
-      const isVeryDistant = cameraPosition ? distToCam > 18.0 : false;
+      const camDx = cameraPosition ? player.x - cameraPosition.x : 0;
+      const camDz = cameraPosition ? player.y - cameraPosition.z : 0;
+      const isVeryDistant = cameraPosition ? (camDx * camDx + camDz * camDz) > 324.0 : false;
       const effectiveCastShadows = castShadows && !isVeryDistant;
 
       if (pMesh.userData.lastCastShadows !== effectiveCastShadows) {
@@ -1249,7 +1442,7 @@ export class CharacterAnimator {
         this.releaseMountToPool(prevMountType, mMesh);
         this.mountMeshes.delete(player.id);
         mMesh = undefined;
-        if ((prevMountType === 'blue_raptor' || prevMountType === 'green_turtle' || prevMountType === 'pink_digger' || prevMountType === 'red_flyer' || prevMountType === 'golden_lion' || prevMountType === 'frost_dragon') && player.isAlive && player.isInvulnerable) {
+        if ((prevMountType === 'blue_raptor' || prevMountType === 'green_turtle' || prevMountType === 'pink_digger' || prevMountType === 'red_flyer' || prevMountType === 'golden_lion' || prevMountType === 'frost_dragon' || prevMountType === 'shadow_panther') && player.isAlive && player.isInvulnerable) {
           const bio = this.getOrCreateAobaBioShield(player.id);
           if (prevMountType === 'green_turtle') {
             bio.domeMat.color.setHex(0x65f522);
@@ -1271,6 +1464,10 @@ export class CharacterAnimator {
             bio.domeMat.color.setHex(0x00dfff);
             bio.wireMat.color.setHex(0x79e9ff);
             bio.ringMat.color.setHex(0x12bfff);
+          } else if (prevMountType === 'shadow_panther') {
+            bio.domeMat.color.setHex(0xc026d3);
+            bio.wireMat.color.setHex(0xe879f9);
+            bio.ringMat.color.setHex(0x9333ea);
           } else {
             bio.domeMat.color.setHex(0x00e5ff);
             bio.wireMat.color.setHex(0x7df9ff);
@@ -1287,7 +1484,18 @@ export class CharacterAnimator {
       }
 
       if (!player.isAlive) {
-        setRobotVisorExpression(pMesh, 'defeated');
+        if (!pMesh.userData.isStoryCustomMesh) {
+          setRobotVisorExpression(pMesh, 'defeated');
+        }
+        const bossMetaDead =
+          state.story?.boss.playerId === player.id ? state.story.boss : undefined;
+        syncStoryEnemyOverlay(pMesh, state.story?.enemies[player.id], bossMetaDead, false, time, false, deltaTime);
+        if (pMesh.userData.isStoryBossMesh && bossMetaDead?.defeating) {
+          pMesh.visible = true;
+          pMesh.position.set(player.x, 0, player.y);
+          pMesh.scale.set(1, 1, 1);
+          continue;
+        }
         if (mMesh) mMesh.visible = false;
         const deadIce = this.iceMeshes.get(player.id);
         if (deadIce) deadIce.visible = false;
@@ -1463,7 +1671,7 @@ export class CharacterAnimator {
             opacity: 0.78,
             depthWrite: false,
           });
-          teamRing = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.50, 24), ringMat);
+          teamRing = new THREE.Mesh(getSharedTeamRingGeo(), ringMat);
           teamRing.rotation.x = -Math.PI / 2;
           this.playersGroup.add(teamRing);
           this.teamRingMeshes.set(player.id, teamRing);
@@ -1485,9 +1693,27 @@ export class CharacterAnimator {
         teamRing.visible = false;
       }
 
-      if (isRespawnLeadIn) {
+      let isShipCrewActive = false;
+      if (state.story && !player.isAi) {
+        const totalHumans = Math.max(1, humanSlotNumbers.size);
+        const humanIdx = Math.max(0, (humanSlotNumbers.get(player.id) ?? 1) - 1);
+        const isBoarded = state.story.boardedPlayerIds.includes(player.id);
+        computeStoryPlayerShipPose(
+          state.story,
+          humanIdx,
+          totalHumans,
+          player.spawnX ?? player.x,
+          player.spawnY ?? player.y,
+          isBoarded,
+          _shipPose
+        );
+        isShipCrewActive = _shipPose.active;
+      }
+
+      if (isRespawnLeadIn || (isShipCrewActive && !_shipPose.visible)) {
         pMesh.visible = false;
         if (mMesh) mMesh.visible = false;
+        if (teamRing) teamRing.visible = false;
         const hiddenShield = this.spawnShieldMeshes.get(player.id);
         if (hiddenShield) hiddenShield.visible = false;
         const hiddenArrow = this.specialAimArrows.get(player.id);
@@ -1498,10 +1724,57 @@ export class CharacterAnimator {
         this.hideVektorAfterimages(player.id);
         this.respawnBurstTriggered.delete(player.id);
         particles.clearRespawnAura(player.id);
+        const bossMetaHidden =
+          state.story?.boss.playerId === player.id ? state.story.boss : undefined;
+        syncStoryEnemyOverlay(pMesh, state.story?.enemies[player.id], bossMetaHidden, false, time, false, deltaTime);
+        continue;
+      }
+
+      if (isShipCrewActive && _shipPose.visible) {
+        pMesh.visible = true;
+        if (mMesh) mMesh.visible = false;
+        if (teamRing) teamRing.visible = false;
+        const hiddenShield = this.spawnShieldMeshes.get(player.id);
+        if (hiddenShield) hiddenShield.visible = false;
+        const hiddenArrow = this.specialAimArrows.get(player.id);
+        if (hiddenArrow) hiddenArrow.visible = false;
+        const hiddenIndicator = this.humanIndicators.get(player.id);
+        if (hiddenIndicator) hiddenIndicator.visible = false;
+        if (parts.echoSonarWaveGroup) parts.echoSonarWaveGroup.visible = false;
+        this.hideVektorAfterimages(player.id);
+        this.respawnBurstTriggered.delete(player.id);
+        particles.clearRespawnAura(player.id);
+
+        pMesh.position.set(_shipPose.x, _shipPose.y, _shipPose.z);
+        pMesh.rotation.set(0, _shipPose.rotY, 0);
+        pMesh.scale.setScalar(_shipPose.scale);
+
+        if (!pMesh.userData.isStoryCustomMesh) {
+          setRobotVisorExpression(pMesh, _shipPose.isWalking ? 'moving' : 'riding');
+          if (_shipPose.isWalking) {
+            const walkMotion = animateCharacterWalk(player.character, time * 1.45, parts);
+            pMesh.position.y = _shipPose.y + walkMotion.bounceY * _shipPose.scale;
+            pMesh.rotation.x = walkMotion.bodyPitchX;
+            pMesh.rotation.z = walkMotion.bodyRollZ;
+          } else {
+            resetCharacterWalkPosture(parts);
+          }
+        }
         continue;
       }
 
       pMesh.visible = true;
+      const bossMetaAlive =
+        state.story?.boss.playerId === player.id ? state.story.boss : undefined;
+      syncStoryEnemyOverlay(
+        pMesh,
+        state.story?.enemies[player.id],
+        bossMetaAlive,
+        player.isAlive,
+        time,
+        player.isMoving,
+        deltaTime
+      );
 
       if (isRespawnStretch) {
         const stretchP = Math.min(1, (respElapsed - 0.25) / Math.max(0.05, respAnimDur - 0.25));
@@ -1509,7 +1782,7 @@ export class CharacterAnimator {
         const scaleY = 1.0 + 1.95 * decay;
         const scaleXZ = 1.0 / Math.sqrt(scaleY);
         pMesh.scale.set(scaleXZ, scaleY, scaleXZ);
-      } else if (!player.umbraWarp) {
+      } else if (!player.umbraWarp && !pMesh.userData.isStoryThemeBot && !pMesh.userData.isStoryBossMesh) {
         pMesh.scale.set(1, 1, 1);
       }
 
@@ -1524,13 +1797,15 @@ export class CharacterAnimator {
         particles.clearRespawnAura(player.id);
       }
 
-      let threatCache = pMesh.userData.exprThreatCache as ExpressionThreatCache | undefined;
-      if (!threatCache) {
-        threatCache = { nextCheckTime: -1, bombCount: -1, flameCount: -1, inDanger: false };
-        pMesh.userData.exprThreatCache = threatCache;
+      if (!pMesh.userData.isStoryCustomMesh) {
+        let threatCache = pMesh.userData.exprThreatCache as ExpressionThreatCache | undefined;
+        if (!threatCache) {
+          threatCache = { nextCheckTime: -1, bombCount: -1, flameCount: -1, inDanger: false };
+          pMesh.userData.exprThreatCache = threatCache;
+        }
+        const currentExpr = determinePlayerExpression(player, state, time, threatCache);
+        setRobotVisorExpression(pMesh, currentExpr);
       }
-      const currentExpr = determinePlayerExpression(player, state, time, threatCache);
-      setRobotVisorExpression(pMesh, currentExpr);
 
       if (player.curseEffect && player.curseEffect !== 'none') {
         pMesh.userData.hasCurseGlow = true;
@@ -1796,7 +2071,22 @@ export class CharacterAnimator {
         mountElev,
         player.y + Math.cos(visualRot) * riderHoriz + speedTremorZ
       );
-      pMesh.rotation.y = visualRot;
+      if (pMesh.userData.isStoryBossMesh && bossMetaAlive) {
+        const adx = bossMetaAlive.attackDirX;
+        const ady = bossMetaAlive.attackDirY;
+        const desiredBossYaw = Math.atan2(adx, ady);
+        if (typeof pMesh.userData.bossYaw !== 'number' || bossMetaAlive.attackKind === 'spectral_blink_reap') {
+          pMesh.userData.bossYaw = desiredBossYaw;
+        } else {
+          const prevYaw = pMesh.userData.bossYaw as number;
+          const diff = Math.atan2(Math.sin(desiredBossYaw - prevYaw), Math.cos(desiredBossYaw - prevYaw));
+          const turnRate = bossMetaAlive.attackState === 'windup' ? 18 : 11;
+          pMesh.userData.bossYaw = prevYaw + diff * (1 - Math.exp(-turnRate * Math.max(0.001, deltaTime)));
+        }
+        pMesh.rotation.y = pMesh.userData.bossYaw as number;
+      } else {
+        pMesh.rotation.y = visualRot;
+      }
 
       if (player.heartEffectTimer > 0) {
         if (heartOutline) {
@@ -1983,7 +2273,7 @@ export class CharacterAnimator {
           | {
               bioLimeGlow: THREE.MeshStandardMaterial;
               bioCoreGlow: THREE.MeshStandardMaterial;
-              coreGlass: THREE.MeshPhysicalMaterial;
+              coreGlass: THREE.MeshStandardMaterial;
             }
           | undefined;
         if (sproutMats && (!player.curseEffect || player.curseEffect === 'none')) {
@@ -2014,9 +2304,9 @@ export class CharacterAnimator {
         const prismMats = pMesh.userData.prismEnergyMats as
           | {
               cyanGlow: THREE.MeshStandardMaterial;
-              cyanCrystalOuter: THREE.MeshPhysicalMaterial;
+              cyanCrystalOuter: THREE.MeshStandardMaterial;
               cyanCrystalCore: THREE.MeshStandardMaterial;
-              pinkCrystalOuter: THREE.MeshPhysicalMaterial;
+              pinkCrystalOuter: THREE.MeshStandardMaterial;
               pinkCrystalCore: THREE.MeshStandardMaterial;
             }
           | undefined;
@@ -2069,7 +2359,7 @@ export class CharacterAnimator {
           | {
               cyanEmissive: THREE.MeshStandardMaterial;
               cyanHotCore: THREE.MeshStandardMaterial;
-              cyanCrystalOuter: THREE.MeshPhysicalMaterial;
+              cyanCrystalOuter: THREE.MeshStandardMaterial;
               cyanCrystalCore: THREE.MeshStandardMaterial;
               dorsalHexMat: THREE.ShaderMaterial;
             }
@@ -2093,9 +2383,9 @@ export class CharacterAnimator {
           | {
               pinkEmissive: THREE.MeshStandardMaterial;
               pinkHotCore: THREE.MeshStandardMaterial;
-              pinkSpringMetallic: THREE.MeshPhysicalMaterial;
+              pinkSpringMetallic: THREE.MeshStandardMaterial;
               pinkCrystalCore: THREE.MeshStandardMaterial;
-              pinkCrystalOuter: THREE.MeshPhysicalMaterial;
+              pinkCrystalOuter: THREE.MeshStandardMaterial;
               earPanelMat: THREE.MeshStandardMaterial;
               bootPropulsionMat: THREE.MeshStandardMaterial;
             }
@@ -2120,14 +2410,7 @@ export class CharacterAnimator {
         }
         pMesh.userData.prevSpecialCooldown = player.specialCooldown;
 
-        let hasActiveEchoBomb = false;
-        for (let bi = 0; bi < state.bombs.length; bi++) {
-          const b = state.bombs[bi];
-          if (b.ownerId === player.id && b.isEchoBomb) {
-            hasActiveEchoBomb = true;
-            break;
-          }
-        }
+        const hasActiveEchoBomb = this.echoBombOwners.has(player.id);
         const specRem = Math.max(0, (pMesh.userData.echoSpecialSurgeUntil || 0) - time);
         const isEchoBroadcast = Boolean(
           specRem > 0 || hasActiveEchoBomb || player.specialPrepared || player.echoCadenceActive
@@ -2141,7 +2424,7 @@ export class CharacterAnimator {
               cyanEmissive: THREE.MeshStandardMaterial;
               cyanHotCore: THREE.MeshStandardMaterial;
               cyanCrystalCore: THREE.MeshStandardMaterial;
-              cyanCrystalOuter: THREE.MeshPhysicalMaterial;
+              cyanCrystalOuter: THREE.MeshStandardMaterial;
               dishRimMat: THREE.MeshStandardMaterial;
               dishBeaconMat: THREE.MeshStandardMaterial;
               cableMat: THREE.MeshStandardMaterial;
@@ -2196,22 +2479,7 @@ export class CharacterAnimator {
         const salvoUntil = (pMesh.userData.novaSalvoUntil as number | undefined) ?? -1;
         const salvoStart = (pMesh.userData.novaSalvoStart as number | undefined) ?? time;
 
-        let hasActiveSolarStrike = false;
-        for (let bi = 0; bi < state.bombs.length; bi++) {
-          const b = state.bombs[bi];
-          if (b.ownerId === player.id && b.isNovaSolarBomb) {
-            hasActiveSolarStrike = true;
-            break;
-          }
-        }
-        if (!hasActiveSolarStrike && state.meteorStrikes) {
-          for (let mi = 0; mi < state.meteorStrikes.length; mi++) {
-            if (state.meteorStrikes[mi].ownerId === player.id) {
-              hasActiveSolarStrike = true;
-              break;
-            }
-          }
-        }
+        const hasActiveSolarStrike = this.novaStrikeOwners.has(player.id);
 
         if (salvoUntil > time && novaRig) {
           const salvoProgress = Math.min(1, Math.max(0, (time - salvoStart) / 1.95));
@@ -2243,8 +2511,24 @@ export class CharacterAnimator {
         }
       }
 
-      // 1. DEDICATED CHARACTER WALK / IDLE GAIT (unmounted)
-      if (
+      // 1. DEDICATED CHARACTER / STORY BOT WALK & IDLE GAIT (unmounted)
+      const animCharId: CharacterId = pMesh.userData.isStoryCustomMesh ? 'vektor' : player.character;
+      if (pMesh.userData.isStoryBossMesh) {
+        pMesh.position.y = mountElev;
+        pMesh.rotation.x = 0;
+        pMesh.rotation.z = 0;
+      } else if (pMesh.userData.isStoryThemeBot && !player.mount && !player.punchedFlight) {
+        const enemyMeta = state.story?.enemies[player.id];
+        animateStoryThemeBot(
+          pMesh,
+          animTime,
+          player.isMoving,
+          Boolean(enemyMeta && enemyMeta.hitFlashTimer > 0)
+        );
+        pMesh.position.y = mountElev;
+        pMesh.rotation.x = 0;
+        pMesh.rotation.z = 0;
+      } else if (
         !player.mount &&
         !player.punchedFlight &&
         !(player.isHopping && player.hopperJumpTimer !== undefined) &&
@@ -2252,7 +2536,7 @@ export class CharacterAnimator {
         !isVektorPrep
       ) {
         if (player.isMoving) {
-          const walkMotion = animateCharacterWalk(player.character, animTime, parts, {
+          const walkMotion = animateCharacterWalk(animCharId, animTime, parts, {
             overrideArms: hasArmOverride,
             overrideLegs: hasLegOverride,
             overrideClamp: Boolean(hasClampArmOverride),
@@ -2269,7 +2553,7 @@ export class CharacterAnimator {
             applyHopperSpringLeg(rightLeg, 1);
             rightLeg.rotation.set(0, 0, 0);
           }
-          const idleMotion = animateCharacterIdleQuirks(player.character, animTime, parts, {
+          const idleMotion = animateCharacterIdleQuirks(animCharId, animTime, parts, {
             overrideArms: hasArmOverride,
             overrideLegs: hasLegOverride,
           });
@@ -2626,7 +2910,10 @@ export class CharacterAnimator {
           baseIceScale * meltRatio,
           baseIceScale * (0.65 + 0.35 * meltRatio)
         );
-        const iceMat = iceMesh.userData.iceMat as THREE.MeshPhysicalMaterial | undefined;
+        const iceMat = iceMesh.userData.iceMat as
+          | THREE.MeshStandardMaterial
+          | THREE.MeshPhysicalMaterial
+          | undefined;
         if (iceMat) {
           iceMat.opacity = 0.62 * meltRatio;
         }

@@ -1,18 +1,18 @@
 import { Direction, PlayerStats } from '../types';
 import { MAX_SPEED } from '../constants';
 
-export const GRID_STRIDE = 64;
-export const MAX_GRID_CELLS = 2048; // Supports up to 64x32 grids cleanly
+export const GRID_STRIDE = 256;
+export const MAX_GRID_CELLS = 256 * 128; // Supports up to 256x128 open-world Story grids cleanly
 export const SAFE_TIME = 9999;
 export const MAX_TRACKED_BOMBS = 256;
 export const SUBTILE_DANGER_RADIUS_SQ = 0.72 * 0.72; // Matches 0.65 kill radius + safety margin
 
-export const CLAIM_ITEM = 1 << 12;
-export const CLAIM_BLOCK = 2 << 12;
-export const CLAIM_ENEMY = 3 << 12;
-export const CLAIM_BOMB = 4 << 12;
-export const CLAIM_WANDER = 5 << 12;
-export const CLAIM_TILE = 6 << 12;
+export const CLAIM_ITEM = 1 << 16;
+export const CLAIM_BLOCK = 2 << 16;
+export const CLAIM_ENEMY = 3 << 16;
+export const CLAIM_BOMB = 4 << 16;
+export const CLAIM_WANDER = 5 << 16;
+export const CLAIM_TILE = 6 << 16;
 
 export interface BotPlan {
   mode: 'evading' | 'collecting_item' | 'hunting_block' | 'hunting_enemy' | 'wandering';

@@ -35,11 +35,13 @@ export {
 
 export {
   createLavaHazardMesh,
+  getSharedLavaStepMaterials,
   createShockHazardMesh,
   createLaserHazardMesh,
   createConnectedLaserTrailMesh,
   getSharedLaserBeamMaterial,
   createMeteorMesh,
+  getSharedMeteorOuterReticleMats,
   createVolcanoLavaShotMesh,
 } from './models/hazardModels';
 
@@ -53,7 +55,7 @@ export {
   createAegisBurstMesh,
 } from './models/mountVfxModels';
 
-export { type FlameState, createFlameMesh } from './models/flameModels';
+export { type FlameState, createFlameMesh, getSharedFlameFadeMaterial } from './models/flameModels';
 
 export { createPowerUpMesh } from './models/powerUpModels';
 

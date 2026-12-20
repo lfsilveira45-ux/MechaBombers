@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { Camera, Gamepad2, Pause, Play, Sliders, X } from 'lucide-react';
-import { sound } from '../../audio/soundEngine';
+import { uiAudio } from '../../audio/gameAudioBridge';
 
 interface MatchTimerWidgetProps {
   timeRemaining: number;
@@ -240,7 +240,7 @@ export const ControlsQuickPopover: React.FC<ControlsQuickPopoverProps> = ({
         <button
           type="button"
           onClick={() => {
-            sound.playMenuCancel();
+            uiAudio.playCancel();
             onClose();
           }}
           className="p-1 rounded-lg hover:bg-white/10 text-[#94a3b8] hover:text-white cursor-pointer"
@@ -258,7 +258,7 @@ export const ControlsQuickPopover: React.FC<ControlsQuickPopoverProps> = ({
           <button
             type="button"
             onClick={() => {
-              sound.playMenuSelect();
+              uiAudio.playSelect();
               onToggleGamepad();
             }}
             className={`px-3 py-1 rounded-lg font-ui font-black text-[11px] border cursor-pointer transition-colors ${
@@ -309,7 +309,7 @@ export const ControlsQuickPopover: React.FC<ControlsQuickPopoverProps> = ({
           <button
             type="button"
             onClick={() => {
-              sound.playMenuSelect();
+              uiAudio.playSelect();
               onOpenGamepadMapping();
             }}
             className="w-full py-2 rounded-xl bg-[#0f295c] hover:bg-[#153678] border border-[#38bdf8]/50 font-ui font-extrabold text-[11px] text-[#e0f2fe] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"

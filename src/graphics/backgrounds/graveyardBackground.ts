@@ -98,7 +98,8 @@ export function createGraveyardBackground(
     },
     'graveyard_lawn_moss_v3'
   );
-  groundGrassTex.repeat.set(16, 16);
+  const mossRep = options?.isStoryOpenWorld ? 28 : 16;
+  groundGrassTex.repeat.set(mossRep, mossRep);
 
   const groundNormTex = getCachedTex(
     256,
@@ -123,7 +124,7 @@ export function createGraveyardBackground(
     'graveyard_lawn_norm_v3',
     false
   );
-  groundNormTex.repeat.set(16, 16);
+  groundNormTex.repeat.set(mossRep, mossRep);
 
   const ashlarStoneTex = getCachedTex(
     512,
@@ -812,10 +813,19 @@ export function createGraveyardBackground(
       wz >= northEdge - 0.1 &&
       wz <= southEdge + 0.1;
     if (inArena) {
-      tPos.setY(i, -0.08);
-      tColors[i * 3] = 0.25;
-      tColors[i * 3 + 1] = 0.28;
-      tColors[i * 3 + 2] = 0.25;
+      if (options?.isStoryOpenWorld) {
+        const grassTone = THREE.MathUtils.clamp(0.45 + Math.sin(wx * 0.45 + wz * 0.38) * 0.42, 0, 1);
+        tmpCol.copy(cMossDark).lerp(cMossBright, grassTone);
+        tPos.setY(i, -0.04);
+        tColors[i * 3] = tmpCol.r;
+        tColors[i * 3 + 1] = tmpCol.g;
+        tColors[i * 3 + 2] = tmpCol.b;
+      } else {
+        tPos.setY(i, -0.08);
+        tColors[i * 3] = 0.25;
+        tColors[i * 3 + 1] = 0.28;
+        tColors[i * 3 + 2] = 0.25;
+      }
       continue;
     }
 

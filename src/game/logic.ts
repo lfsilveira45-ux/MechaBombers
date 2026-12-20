@@ -14,6 +14,6 @@ export {
   detonateBomb,
   resolveBombLandingTile,
 } from './engine/bombSystem';
-export { movePlayer, collectItem, scatterLostItems, checkCurseTransfers, killPlayer } from './engine/movementSystem';
+export { movePlayer, collectItem, scatterLostItems, checkCurseTransfers, dismountPlayer, killPlayer } from './engine/movementSystem';
 export { triggerPlayerAction, triggerPunchAction, triggerSpecialAbility, triggerMountAbility, hurlClampTarget } from './engine/abilitySystem';
 export { updateGame } from './engine/simulationLoop';

@@ -3,7 +3,7 @@ import { GameScreen, InputDevice } from '../game/types';
 import { GameState } from '../game/logic';
 import { HUDLayoutConfig, SafeViewportRect } from '../game/hudLayout';
 import { CameraMode, SceneManager } from '../graphics/sceneManager';
-import { appResourceManager } from '../graphics/appResourceManager';
+import { hudSnapshotStore } from '../game/hud/hudSnapshotStore';
 import { GameHUD } from './GameHUD';
 import { onlineSession } from '../game/online/onlineSession';
 
@@ -15,6 +15,9 @@ const PerformanceMonitor = lazy(() =>
 );
 const DeathmatchHud = lazy(() =>
   import('./DeathmatchHud').then((m) => ({ default: m.DeathmatchHud }))
+);
+const StoryHud = lazy(() =>
+  import('./story/StoryHud').then((m) => ({ default: m.StoryHud }))
 );
 
 interface BattleHudOverlayProps {
@@ -42,6 +45,9 @@ interface BattleHudOverlayProps {
   showPerformanceMonitor?: boolean;
   onOpenSettings: () => void;
   onTriggerDefenseCoinToss?: () => void;
+  onEnterStorySpaceship?: (playerId?: number) => void;
+  onRetryStorySector?: () => void;
+  onReturnToStoryBridge?: () => void;
 }
 
 export const BattleHudOverlay: React.FC<BattleHudOverlayProps> = React.memo(({
@@ -69,13 +75,16 @@ export const BattleHudOverlay: React.FC<BattleHudOverlayProps> = React.memo(({
   showPerformanceMonitor,
   onOpenSettings,
   onTriggerDefenseCoinToss,
+  onEnterStorySpaceship,
+  onRetryStorySector,
+  onReturnToStoryBridge,
 }) => {
   const [hudState, setHudState] = useState<GameState | null>(() =>
-    appResourceManager.getLastHudSnapshot()
+    hudSnapshotStore.getLastHudSnapshot()
   );
 
   useEffect(() => {
-    return appResourceManager.subscribeHudSnapshot((snapshot) => {
+    return hudSnapshotStore.subscribeHudSnapshot((snapshot) => {
       setHudState(snapshot);
     });
   }, []);
@@ -87,9 +96,44 @@ export const BattleHudOverlay: React.FC<BattleHudOverlayProps> = React.memo(({
     : hudState.players.filter((p) => !p.isAi).length;
   const canCycleCamera = currentScreen === 'test_room' || humanPlayerCount < 2;
 
+  if (currentScreen === 'story_bridge' || hudState.story?.isShipInterior) {
+    return showPerformanceMonitor ? (
+      <div className="absolute inset-0 z-10 pointer-events-none">
+        <Suspense fallback={null}>
+          <PerformanceMonitor sceneManagerRef={sceneManagerRef} language={language} />
+        </Suspense>
+      </div>
+    ) : null;
+  }
+
   return (
     <div className="absolute inset-0 z-10 pointer-events-none">
-      {hudState.deathmatch ? (
+      {hudState.story && !hudState.story.isShipInterior ? (
+        <Suspense fallback={null}>
+          <StoryHud
+            state={hudState}
+            gameStateRef={gameStateRef}
+            sceneManagerRef={sceneManagerRef}
+            hudLayout={hudLayout}
+            safeRect={safeRect}
+            onUpdateHudLayout={onUpdateHudLayout}
+            onPauseToggle={onPauseToggle}
+            isPaused={isPaused}
+            onEnterSpaceship={(playerId?: number) => onEnterStorySpaceship?.(playerId)}
+            onRetrySector={() => onRetryStorySector?.()}
+            onReturnToBridge={() => onReturnToStoryBridge?.()}
+            onReturnToTitle={onReturnToTitle}
+            showGamepad={showGamepad}
+            onToggleGamepad={onToggleGamepad}
+            cameraMode={cameraMode}
+            canCycleCamera={canCycleCamera}
+            onCycleCamera={onCycleCamera}
+            playerDevices={playerDevices}
+            onUpdatePlayerDevice={onUpdatePlayerDevice}
+            onOpenSettings={onOpenSettings}
+          />
+        </Suspense>
+      ) : hudState.deathmatch ? (
         <Suspense fallback={null}>
           <DeathmatchHud
             state={hudState}

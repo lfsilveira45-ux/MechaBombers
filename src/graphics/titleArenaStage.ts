@@ -80,12 +80,42 @@ function buildNormalMapFromHeightCanvas(
   return tex;
 }
 
+let cachedDeckMaps: {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+} | null = null;
+let cachedStonePlateMaps: {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+} | null = null;
+let cachedDarkArmorMaps: {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+} | null = null;
+let cachedBrushedMetalMaps: {
+  roughnessMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+} | null = null;
+let cachedCliffMaps: {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+} | null = null;
+let cachedBannerBlue: THREE.CanvasTexture | null = null;
+let cachedBannerRed: THREE.CanvasTexture | null = null;
+let cachedContactShadowTex: THREE.CanvasTexture | null = null;
+
 function createGrandDeckMaps(maxAnisotropy: number): {
   map: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
 } {
+  if (cachedDeckMaps) return cachedDeckMaps;
+
   const size = 512;
+  const bumpSize = 256;
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = size;
   colorCanvas.height = size;
@@ -97,8 +127,8 @@ function createGrandDeckMaps(maxAnisotropy: number): {
   const rCtx = roughCanvas.getContext('2d');
 
   const bumpCanvas = document.createElement('canvas');
-  bumpCanvas.width = size;
-  bumpCanvas.height = size;
+  bumpCanvas.width = bumpSize;
+  bumpCanvas.height = bumpSize;
   const bCtx = bumpCanvas.getContext('2d');
 
   const cols = 16;
@@ -125,12 +155,16 @@ function createGrandDeckMaps(maxAnisotropy: number): {
     rCtx.fillRect(0, 0, size, size);
 
     bCtx.fillStyle = '#707070';
-    bCtx.fillRect(0, 0, size, size);
+    bCtx.fillRect(0, 0, bumpSize, bumpSize);
+    const bCellW = bumpSize / cols;
+    const bCellH = bumpSize / rows;
 
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const x = c * cellW;
         const y = r * cellH;
+        const bx = c * bCellW;
+        const by = r * bCellH;
         const isAlt = (r + c) % 2 === 0;
         const isEdge = r === 0 || r === rows - 1 || c === 0 || c === cols - 1;
 
@@ -149,12 +183,12 @@ function createGrandDeckMaps(maxAnisotropy: number): {
         ctx.fillStyle = isEdge ? 'rgba(255,255,255,0.03)' : 'rgba(15,23,42,0.035)';
         ctx.fillRect(x + 4, y + 4, cellW * 0.35, cellH * 0.25);
 
-        // Recessed bevel seam in bump map
+        // Recessed bevel seam in 256px bump map
         bCtx.fillStyle = '#a4a4a4';
-        bCtx.fillRect(x + 2, y + 2, cellW - 4, cellH - 4);
+        bCtx.fillRect(bx + 1, by + 1, bCellW - 2, bCellH - 2);
         bCtx.strokeStyle = '#323232';
-        bCtx.lineWidth = 2;
-        bCtx.strokeRect(x + 1, y + 1, cellW - 2, cellH - 2);
+        bCtx.lineWidth = 1.5;
+        bCtx.strokeRect(bx + 0.5, by + 0.5, bCellW - 1, bCellH - 1);
 
         ctx.strokeStyle = isEdge
           ? 'rgba(148, 163, 184, 0.22)'
@@ -273,7 +307,8 @@ function createGrandDeckMaps(maxAnisotropy: number): {
 
   const normalMap = buildNormalMapFromHeightCanvas(bumpCanvas, 2.2, maxAnisotropy);
 
-  return { map, roughnessMap, normalMap };
+  cachedDeckMaps = { map, roughnessMap, normalMap };
+  return cachedDeckMaps;
 }
 
 /**
@@ -657,43 +692,42 @@ export function buildTitleArenaStage(
   skyDome.updateMatrix();
   group.add(skyDome);
 
-  // 2. High-Standard Textured PBR Material Library
+  // 2. High-Standard Cached Textured PBR Material Library (generated once per session)
   const deckMaps = createGrandDeckMaps(maxAniso);
-  disposableTextures.push(deckMaps.map, deckMaps.roughnessMap, deckMaps.normalMap);
 
-  const stonePlateMaps = createArmorPlateMaps(
-    '#e2e8f0',
-    'rgba(51,65,85,0.45)',
-    'rgba(255,255,255,0.65)',
-    2,
-    2,
-    maxAniso
-  );
-  disposableTextures.push(
-    stonePlateMaps.map,
-    stonePlateMaps.roughnessMap,
-    stonePlateMaps.normalMap
-  );
+  if (!cachedStonePlateMaps) {
+    cachedStonePlateMaps = createArmorPlateMaps(
+      '#e2e8f0',
+      'rgba(51,65,85,0.45)',
+      'rgba(255,255,255,0.65)',
+      2,
+      2,
+      maxAniso
+    );
+  }
+  const stonePlateMaps = cachedStonePlateMaps;
 
-  const darkArmorMaps = createArmorPlateMaps(
-    '#334155',
-    'rgba(15,23,42,0.72)',
-    'rgba(148,163,184,0.38)',
-    2,
-    2,
-    maxAniso
-  );
-  disposableTextures.push(
-    darkArmorMaps.map,
-    darkArmorMaps.roughnessMap,
-    darkArmorMaps.normalMap
-  );
+  if (!cachedDarkArmorMaps) {
+    cachedDarkArmorMaps = createArmorPlateMaps(
+      '#334155',
+      'rgba(15,23,42,0.72)',
+      'rgba(148,163,184,0.38)',
+      2,
+      2,
+      maxAniso
+    );
+  }
+  const darkArmorMaps = cachedDarkArmorMaps;
 
-  const brushedMetalMaps = createBrushedMetalMaps(maxAniso);
-  disposableTextures.push(brushedMetalMaps.roughnessMap, brushedMetalMaps.normalMap);
+  if (!cachedBrushedMetalMaps) {
+    cachedBrushedMetalMaps = createBrushedMetalMaps(maxAniso);
+  }
+  const brushedMetalMaps = cachedBrushedMetalMaps;
 
-  const cliffMaps = createCliffStoneMaps(maxAniso);
-  disposableTextures.push(cliffMaps.map, cliffMaps.normalMap);
+  if (!cachedCliffMaps) {
+    cachedCliffMaps = createCliffStoneMaps(maxAniso);
+  }
+  const cliffMaps = cachedCliffMaps;
 
   const floorMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -734,29 +768,25 @@ export function buildTitleArenaStage(
   );
 
   const brushedSteelMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: 0x94a3b8,
       roughnessMap: brushedMetalMaps.roughnessMap,
       normalMap: brushedMetalMaps.normalMap,
       normalScale: new THREE.Vector2(0.3, 0.3),
       roughness: 0.24,
       metalness: 0.88,
-      clearcoat: 0.25,
-      clearcoatRoughness: 0.22,
       envMapIntensity: 1.15,
     })
   );
 
   const goldTrimMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshStandardMaterial({
       color: 0xfacc15,
       roughnessMap: brushedMetalMaps.roughnessMap,
       normalMap: brushedMetalMaps.normalMap,
       normalScale: new THREE.Vector2(0.3, 0.3),
       roughness: 0.20,
       metalness: 0.90,
-      clearcoat: 0.45,
-      clearcoatRoughness: 0.16,
       emissive: 0x854d0e,
       emissiveIntensity: 0.20,
       envMapIntensity: 1.25,
@@ -879,7 +909,10 @@ export function buildTitleArenaStage(
   const podCowlingInst = trackInst(new THREE.InstancedMesh(podBodyGeo, darkArmorMat, 4));
   const podRimInst = trackInst(new THREE.InstancedMesh(podRimGeo, goldTrimMat, 4));
   const podJetInst = trackInst(new THREE.InstancedMesh(thrusterFlameGeo, thrusterMat, 4));
-  const turbineRotors: THREE.Object3D[] = [];
+  const rotorBladeInst = trackInst(
+    new THREE.InstancedMesh(rotorBladeGeo, brushedSteelMat, turbineCoords.length * 3)
+  );
+  rotorBladeInst.frustumCulled = false;
 
   turbineCoords.forEach(([tx, tz], idx) => {
     _tmpPos.set(tx, -0.68, tz);
@@ -899,16 +932,6 @@ export function buildTitleArenaStage(
     _tmpQuat.setFromEuler(_tmpEuler);
     _tmpMat4.compose(_tmpPos, _tmpQuat, _tmpScale);
     podJetInst.setMatrixAt(idx, _tmpMat4);
-
-    const rotor = new THREE.Group();
-    rotor.position.set(tx, -1.03, tz);
-    for (let b = 0; b < 3; b++) {
-      const blade = new THREE.Mesh(rotorBladeGeo, brushedSteelMat);
-      blade.rotation.y = (b / 3) * Math.PI;
-      rotor.add(blade);
-    }
-    group.add(rotor);
-    turbineRotors.push(rotor);
   });
   [podCowlingInst, podRimInst, podJetInst].forEach((inst) => {
     inst.instanceMatrix.needsUpdate = true;
@@ -917,6 +940,7 @@ export function buildTitleArenaStage(
     inst.updateMatrix();
     group.add(inst);
   });
+  group.add(rotorBladeInst);
 
   // 4. Instanced Segmented Perimeter Balustrades
   const buttressGeo = trackGeom(new THREE.BoxGeometry(0.46, 0.76, 0.46));
@@ -1086,21 +1110,29 @@ export function buildTitleArenaStage(
     base.position.set(px, 0.225, 0);
     base.castShadow = true;
     base.receiveShadow = true;
+    base.matrixAutoUpdate = false;
+    base.updateMatrix();
     archGroup.add(base);
 
     const body = new THREE.Mesh(gatePylonBodyGeo, citadelStoneMat);
     body.position.set(px, 1.78, 0);
     body.castShadow = true;
     body.receiveShadow = true;
+    body.matrixAutoUpdate = false;
+    body.updateMatrix();
     archGroup.add(body);
 
     const strip = new THREE.Mesh(gateStripGeo, energyCyanMat);
     strip.position.set(px, 1.78, 0.35);
+    strip.matrixAutoUpdate = false;
+    strip.updateMatrix();
     archGroup.add(strip);
 
     const cap = new THREE.Mesh(gateCapGeo, goldTrimMat);
     cap.position.set(px, 3.22, 0);
     cap.castShadow = true;
+    cap.matrixAutoUpdate = false;
+    cap.updateMatrix();
     archGroup.add(cap);
   }
 
@@ -1110,6 +1142,8 @@ export function buildTitleArenaStage(
   );
   outerArch.position.set(0, 3.26, 0);
   outerArch.castShadow = true;
+  outerArch.matrixAutoUpdate = false;
+  outerArch.updateMatrix();
   archGroup.add(outerArch);
 
   const innerArch = new THREE.Mesh(
@@ -1117,20 +1151,29 @@ export function buildTitleArenaStage(
     energyCyanMat
   );
   innerArch.position.set(0, 3.26, 0.08);
+  innerArch.matrixAutoUpdate = false;
+  innerArch.updateMatrix();
   archGroup.add(innerArch);
+
+  archGroup.matrixAutoUpdate = false;
+  archGroup.updateMatrix();
 
   const crestGroup = new THREE.Group();
   crestGroup.position.set(0, 6.45, 0.14);
   const bombCore = new THREE.Mesh(
-    trackGeom(new THREE.SphereGeometry(0.42, 16, 14)),
+    trackGeom(new THREE.SphereGeometry(0.42, 14, 12)),
     darkArmorMat
   );
+  bombCore.matrixAutoUpdate = false;
+  bombCore.updateMatrix();
   crestGroup.add(bombCore);
   const bombCollar = new THREE.Mesh(
-    trackGeom(new THREE.CylinderGeometry(0.16, 0.18, 0.16, 12)),
+    trackGeom(new THREE.CylinderGeometry(0.16, 0.18, 0.16, 10)),
     goldTrimMat
   );
   bombCollar.position.y = 0.42;
+  bombCollar.matrixAutoUpdate = false;
+  bombCollar.updateMatrix();
   crestGroup.add(bombCollar);
   const bombSpark = new THREE.Mesh(
     trackGeom(new THREE.OctahedronGeometry(0.16, 0)),
@@ -1167,14 +1210,20 @@ export function buildTitleArenaStage(
   for (const sx of [-1, 1]) {
     const bz = new THREE.Group();
     bz.position.set(sx * 4.55, 0, -5.85);
+    bz.matrixAutoUpdate = false;
+    bz.updateMatrix();
     const ped = new THREE.Mesh(brazierPedGeo, darkArmorMat);
     ped.position.y = 0.31;
     ped.castShadow = true;
     ped.receiveShadow = true;
+    ped.matrixAutoUpdate = false;
+    ped.updateMatrix();
     bz.add(ped);
     const bowl = new THREE.Mesh(brazierBowlGeo, goldTrimMat);
     bowl.position.y = 0.76;
     bowl.castShadow = true;
+    bowl.matrixAutoUpdate = false;
+    bowl.updateMatrix();
     bz.add(bowl);
 
     const flame = new THREE.Mesh(flameConeGeo, flameMat);
@@ -1242,25 +1291,26 @@ export function buildTitleArenaStage(
   colonnadeArchWall.updateMatrix();
   group.add(colonnadeArchWall);
 
-  const bannerTexBlue = createHeraldicBannerTexture('#1d4ed8', '#1e3a8a', '#facc15', maxAniso);
-  const bannerTexRed = createHeraldicBannerTexture('#dc2626', '#7f1d1d', '#fde047', maxAniso);
-  disposableTextures.push(bannerTexBlue, bannerTexRed);
+  if (!cachedBannerBlue) {
+    cachedBannerBlue = createHeraldicBannerTexture('#1d4ed8', '#1e3a8a', '#facc15', maxAniso);
+  }
+  if (!cachedBannerRed) {
+    cachedBannerRed = createHeraldicBannerTexture('#dc2626', '#7f1d1d', '#fde047', maxAniso);
+  }
+  const bannerTexBlue = cachedBannerBlue;
+  const bannerTexRed = cachedBannerRed;
 
   const bannerGeo = trackGeom(new THREE.PlaneGeometry(0.88, 1.95));
   bannerGeo.translate(0, -0.975, 0);
   const bannerMatBlue = trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshLambertMaterial({
       map: bannerTexBlue,
-      roughness: 0.68,
-      metalness: 0.08,
       side: THREE.DoubleSide,
     })
   );
   const bannerMatRed = trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshLambertMaterial({
       map: bannerTexRed,
-      roughness: 0.68,
-      metalness: 0.08,
       side: THREE.DoubleSide,
     })
   );
@@ -1347,22 +1397,16 @@ export function buildTitleArenaStage(
     group.add(inst);
   });
 
-  // 10. Instanced Floating Sky-Islands & Opaque Stylized Clouds (Fast, Zero Transparent Overdraw)
+  // 10. Instanced Floating Sky-Islands & Opaque Stylized Clouds (Lightweight Lambert + Cached Textures)
   const rockMat = trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshLambertMaterial({
       map: cliffMaps.map,
-      normalMap: cliffMaps.normalMap,
-      normalScale: new THREE.Vector2(0.7, 0.7),
       color: initialIsDark ? 0x64748b : 0xcbd5e1,
-      roughness: 0.82,
-      metalness: 0.08,
     })
   );
   const islandCapMat = trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshLambertMaterial({
       color: initialIsDark ? 0x0f4c5c : 0x22c55e,
-      roughness: 0.72,
-      metalness: 0.06,
     })
   );
 
@@ -1395,13 +1439,13 @@ export function buildTitleArenaStage(
     group.add(inst);
   });
 
-  // Opaque low-poly cloud strata (single InstancedMesh — replaces 35+ transparent draw calls!)
+  // Opaque low-poly cloud strata (single InstancedMesh, detail=0)
   const cloudMat = trackMat(
     new THREE.MeshLambertMaterial({
       color: initialIsDark ? 0x1e3a6e : 0xf8fafc,
     })
   );
-  const cloudPuffGeo = trackGeom(new THREE.DodecahedronGeometry(1.0, 1));
+  const cloudPuffGeo = trackGeom(new THREE.DodecahedronGeometry(1.0, 0));
   const cloudSeeds: Array<{
     baseX: number;
     baseY: number;
@@ -1455,16 +1499,29 @@ export function buildTitleArenaStage(
   });
   group.add(sparkInst);
 
-  const contactShadowTex = createContactShadowTexture();
-  disposableTextures.push(contactShadowTex);
+  if (!cachedContactShadowTex) {
+    cachedContactShadowTex = createContactShadowTexture();
+  }
+  const contactShadowTex = cachedContactShadowTex;
 
   scene.add(group);
 
   const update = (_dt: number, elapsed: number) => {
-    // Corner turbine rotors
-    for (let i = 0; i < turbineRotors.length; i++) {
-      turbineRotors[i].rotation.y = elapsed * 5.2 + i;
+    // Batched corner turbine rotors (single InstancedMesh = 1 draw call)
+    _tmpScale.set(1, 1, 1);
+    let bladeIdx = 0;
+    for (let i = 0; i < turbineCoords.length; i++) {
+      const [tx, tz] = turbineCoords[i];
+      const baseAngle = elapsed * 5.2 + i;
+      _tmpPos.set(tx, -1.03, tz);
+      for (let b = 0; b < 3; b++) {
+        _tmpEuler.set(0, baseAngle + (b / 3) * Math.PI, 0);
+        _tmpQuat.setFromEuler(_tmpEuler);
+        _tmpMat4.compose(_tmpPos, _tmpQuat, _tmpScale);
+        rotorBladeInst.setMatrixAt(bladeIdx++, _tmpMat4);
+      }
     }
+    rotorBladeInst.instanceMatrix.needsUpdate = true;
 
     // Corner bastion halos
     for (let i = 0; i < towerBeaconHalos.length; i++) {

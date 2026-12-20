@@ -364,6 +364,58 @@ interface ZombieArmRig {
   side: -1 | 1;
 }
 
+const CURVE_LUT_SAMPLES = 128;
+
+interface ZombieCurveLut {
+  count: number;
+  px: Float32Array;
+  pz: Float32Array;
+  tx: Float32Array;
+  tz: Float32Array;
+}
+
+function buildCurveLut(curve: THREE.CatmullRomCurve3): ZombieCurveLut {
+  const px = new Float32Array(CURVE_LUT_SAMPLES);
+  const pz = new Float32Array(CURVE_LUT_SAMPLES);
+  const tx = new Float32Array(CURVE_LUT_SAMPLES);
+  const tz = new Float32Array(CURVE_LUT_SAMPLES);
+  const p = new THREE.Vector3();
+  const t = new THREE.Vector3();
+  for (let i = 0; i < CURVE_LUT_SAMPLES; i++) {
+    const u = i / CURVE_LUT_SAMPLES;
+    curve.getPointAt(u, p);
+    curve.getTangentAt(u, t);
+    const tLen = Math.hypot(t.x, t.z) || 1;
+    px[i] = p.x;
+    pz[i] = p.z;
+    tx[i] = t.x / tLen;
+    tz[i] = t.z / tLen;
+  }
+  return { count: CURVE_LUT_SAMPLES, px, pz, tx, tz };
+}
+
+function sampleCurveLut(
+  lut: ZombieCurveLut,
+  u: number,
+  outPos: THREE.Vector3,
+  outTan: THREE.Vector3
+): void {
+  const f = u * lut.count;
+  const i0 = Math.floor(f) % lut.count;
+  const i1 = (i0 + 1) % lut.count;
+  const a = f - Math.floor(f);
+  outPos.set(
+    lut.px[i0] + (lut.px[i1] - lut.px[i0]) * a,
+    0,
+    lut.pz[i0] + (lut.pz[i1] - lut.pz[i0]) * a
+  );
+  outTan.set(
+    lut.tx[i0] + (lut.tx[i1] - lut.tx[i0]) * a,
+    0,
+    lut.tz[i0] + (lut.tz[i1] - lut.tz[i0]) * a
+  );
+}
+
 interface ZombieRig {
   root: THREE.Group;
   pelvis: THREE.Group;
@@ -383,6 +435,7 @@ interface ZombieRig {
   gutGroup: THREE.Group;
   tatterBack: THREE.Mesh;
   curve: THREE.CatmullRomCurve3;
+  curveLut: ZombieCurveLut;
   curveLen: number;
   scale: number;
   stepDuration: number;
@@ -391,16 +444,16 @@ interface ZombieRig {
   cycleOffset: number;
   injuredSide: 'left' | 'right';
   limpAsymmetry: number;
+  cachedStepN: number;
+  cachedStanceWorld: THREE.Vector3;
+  cachedSwingPrev: THREE.Vector3;
+  cachedSwingNext: THREE.Vector3;
 }
 
 const _pos = new THREE.Vector3();
 const _tan = new THREE.Vector3();
 const _lWorld = new THREE.Vector3();
 const _rWorld = new THREE.Vector3();
-const _lPrev = new THREE.Vector3();
-const _lNext = new THREE.Vector3();
-const _rPrev = new THREE.Vector3();
-const _rNext = new THREE.Vector3();
 const _hipWorld = new THREE.Vector3();
 const _pelvisPos = new THREE.Vector3();
 const _deltaVec = new THREE.Vector3();
@@ -423,7 +476,7 @@ function smoothstep01(x: number): number {
  * Evaluates a point offset laterally from a closed patrol curve at arc-length `arcS`.
  */
 function sampleCurveOffset(
-  curve: THREE.CatmullRomCurve3,
+  curveLut: ZombieCurveLut,
   curveLen: number,
   arcS: number,
   lateralX: number,
@@ -432,8 +485,7 @@ function sampleCurveOffset(
 ): THREE.Vector3 {
   const wrapped = ((arcS % curveLen) + curveLen) % curveLen;
   const u = wrapped / curveLen;
-  curve.getPointAt(u, _pos);
-  curve.getTangentAt(u, _tan);
+  sampleCurveLut(curveLut, u, _pos, _tan);
   // Right vector in XZ plane matching root.rotation.y = atan2(tan.x, tan.z): U x F = (tan.z, 0, -tan.x)
   const tLen = Math.hypot(_tan.x, _tan.z) || 1;
   const rx = _tan.z / tLen;
@@ -1234,6 +1286,7 @@ export function createRoamingGraveyardZombies(
       gutGroup,
       tatterBack,
       curve,
+      curveLut: buildCurveLut(curve),
       curveLen: curve.getLength(),
       scale,
       stepDuration,
@@ -1242,6 +1295,10 @@ export function createRoamingGraveyardZombies(
       cycleOffset: variantIdx * 1.9,
       injuredSide,
       limpAsymmetry: 0.78 + (variantIdx % 2) * 0.24,
+      cachedStepN: Number.NaN,
+      cachedStanceWorld: new THREE.Vector3(),
+      cachedSwingPrev: new THREE.Vector3(),
+      cachedSwingNext: new THREE.Vector3(),
     };
   };
 
@@ -1410,34 +1467,41 @@ export function createRoamingGraveyardZombies(
     let leftPitch = 0;
     let rightPitch = 0;
 
+    if (z.cachedStepN !== n) {
+      z.cachedStepN = n;
+      if (isLeftSwing) {
+        sampleCurveOffset(z.curveLut, z.curveLen, (n + 0.5) * stepWorld, hipLatWorld, terrainHeightAt, z.cachedStanceWorld);
+        sampleCurveOffset(z.curveLut, z.curveLen, (n - 0.5) * stepWorld, -hipLatWorld, terrainHeightAt, z.cachedSwingPrev);
+        sampleCurveOffset(z.curveLut, z.curveLen, (n + 1.5) * stepWorld, -hipLatWorld, terrainHeightAt, z.cachedSwingNext);
+      } else {
+        sampleCurveOffset(z.curveLut, z.curveLen, (n + 0.5) * stepWorld, -hipLatWorld, terrainHeightAt, z.cachedStanceWorld);
+        sampleCurveOffset(z.curveLut, z.curveLen, (n - 0.5) * stepWorld, hipLatWorld, terrainHeightAt, z.cachedSwingPrev);
+        sampleCurveOffset(z.curveLut, z.curveLen, (n + 1.5) * stepWorld, hipLatWorld, terrainHeightAt, z.cachedSwingNext);
+      }
+    }
+
     if (isLeftSwing) {
       // RIGHT FOOT IS LOCKED AT FIXED STEP INDEX `n` -> ZERO SLIDING!
-      sampleCurveOffset(z.curve, z.curveLen, (n + 0.5) * stepWorld, hipLatWorld, terrainHeightAt, _rWorld);
+      _rWorld.copy(z.cachedStanceWorld);
 
       // LEFT FOOT SWINGS FROM STEP `n - 1` TO STEP `n + 1`
-      sampleCurveOffset(z.curve, z.curveLen, (n - 0.5) * stepWorld, -hipLatWorld, terrainHeightAt, _lPrev);
-      sampleCurveOffset(z.curve, z.curveLen, (n + 1.5) * stepWorld, -hipLatWorld, terrainHeightAt, _lNext);
-
       const swSmooth = smoothstep01(swingFrac);
       const isLeftInjured = z.injuredSide === 'left';
       const horizBlend = isLeftInjured ? Math.pow(swSmooth, 1.35) : swSmooth;
-      _lWorld.lerpVectors(_lPrev, _lNext, horizBlend);
+      _lWorld.lerpVectors(z.cachedSwingPrev, z.cachedSwingNext, horizBlend);
       const clearance = (isLeftInjured ? 0.065 : 0.135) * z.scale;
       leftLift = Math.sin(swingFrac * Math.PI) * clearance;
       _lWorld.y = terrainHeightAt(_lWorld.x, _lWorld.z) + leftLift;
       leftPitch = Math.sin(swingFrac * Math.PI * 2) * (isLeftInjured ? 0.16 : 0.28);
     } else {
       // LEFT FOOT IS LOCKED AT FIXED STEP INDEX `n` -> ZERO SLIDING!
-      sampleCurveOffset(z.curve, z.curveLen, (n + 0.5) * stepWorld, -hipLatWorld, terrainHeightAt, _lWorld);
+      _lWorld.copy(z.cachedStanceWorld);
 
       // RIGHT FOOT SWINGS FROM STEP `n - 1` TO STEP `n + 1`
-      sampleCurveOffset(z.curve, z.curveLen, (n - 0.5) * stepWorld, hipLatWorld, terrainHeightAt, _rPrev);
-      sampleCurveOffset(z.curve, z.curveLen, (n + 1.5) * stepWorld, hipLatWorld, terrainHeightAt, _rNext);
-
       const swSmooth = smoothstep01(swingFrac);
       const isRightInjured = z.injuredSide === 'right';
       const horizBlend = isRightInjured ? Math.pow(swSmooth, 1.35) : swSmooth;
-      _rWorld.lerpVectors(_rPrev, _rNext, horizBlend);
+      _rWorld.lerpVectors(z.cachedSwingPrev, z.cachedSwingNext, horizBlend);
       const clearance = (isRightInjured ? 0.065 : 0.135) * z.scale;
       rightLift = Math.sin(swingFrac * Math.PI) * clearance;
       _rWorld.y = terrainHeightAt(_rWorld.x, _rWorld.z) + rightLift;
@@ -1453,8 +1517,7 @@ export function createRoamingGraveyardZombies(
       const { tSteps, bodyArc, isLeftSwing, swingFrac, leftPitch, rightPitch } = computeFootTargets(z, time);
 
       const u = (((bodyArc % z.curveLen) + z.curveLen) % z.curveLen) / z.curveLen;
-      z.curve.getPointAt(u, _pos);
-      z.curve.getTangentAt(u, _tan);
+      sampleCurveLut(z.curveLut, u, _pos, _tan);
 
       const rootYaw = Math.atan2(_tan.x, _tan.z);
       const groundY = terrainHeightAt(_pos.x, _pos.z);

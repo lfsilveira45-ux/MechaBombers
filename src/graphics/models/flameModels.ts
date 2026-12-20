@@ -229,6 +229,37 @@ function getFlameMaterials(colorTheme?: string): FlameMaterialSet {
   return matSet;
 }
 
+const QUANTIZED_FLAME_FADE_STEPS = 16;
+const flameFadeMaterialCache = new Map<string, THREE.Material[]>();
+
+/**
+ * Returns a shared transparent material for flame fade-out, quantized to 16 opacity steps
+ * so explosion tiles never allocate or clone per-instance materials.
+ */
+export function getSharedFlameFadeMaterial(
+  baseMat: THREE.Material,
+  baseOpacity: number,
+  opacityFactor: number
+): THREE.Material {
+  const step = Math.max(0, Math.min(QUANTIZED_FLAME_FADE_STEPS - 1, (opacityFactor * QUANTIZED_FLAME_FADE_STEPS) | 0));
+  const key = `${baseMat.uuid}_${baseOpacity.toFixed(2)}`;
+  let table = flameFadeMaterialCache.get(key);
+  if (!table) {
+    table = new Array<THREE.Material>(QUANTIZED_FLAME_FADE_STEPS);
+    flameFadeMaterialCache.set(key, table);
+  }
+  let mat = table[step];
+  if (!mat) {
+    mat = baseMat.clone();
+    mat.transparent = true;
+    mat.depthWrite = false;
+    mat.opacity = (step / (QUANTIZED_FLAME_FADE_STEPS - 1)) * baseOpacity;
+    markShared(mat);
+    table[step] = mat;
+  }
+  return mat;
+}
+
 export function createFlameMesh(
   stateOrIsCenter: FlameState | boolean,
   dir: string,

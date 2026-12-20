@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ArenaTheme, CharacterId } from '../../game/types';
 import { CHARACTERS } from '../../game/constants';
 import { getSmokePuffSoftTexture, getDeathFlashStarTexture } from '../textureGenerator';
+import { getStoryDestructibleDebrisColors } from '../story/storyDestructibleModels';
 
 const sharedDebrisGeom = new THREE.BoxGeometry(0.18, 0.18, 0.18);
 const sharedPuffGeom = new THREE.DodecahedronGeometry(0.22, 0);
@@ -41,6 +42,71 @@ function getCharDeathColors(charId: CharacterId): number[] {
     charDeathColorsCache.set(charId, colors);
   }
   return colors;
+}
+
+const charBodyColorCache = new Map<CharacterId, number>();
+function getCharBodyColorHex(charId: CharacterId): number {
+  let c = charBodyColorCache.get(charId);
+  if (c === undefined) {
+    const charDef = CHARACTERS[charId] || CHARACTERS.vektor;
+    c = parseInt(charDef.bodyColor.slice(1), 16);
+    charBodyColorCache.set(charId, c);
+  }
+  return c;
+}
+
+function writeUniformScaleEulerXYZMatrix(
+  arr: Float32Array,
+  offset: number,
+  px: number,
+  py: number,
+  pz: number,
+  rx: number,
+  ry: number,
+  rz: number,
+  s: number
+): void {
+  const c1 = Math.cos(rx * 0.5);
+  const c2 = Math.cos(ry * 0.5);
+  const c3 = Math.cos(rz * 0.5);
+  const s1 = Math.sin(rx * 0.5);
+  const s2 = Math.sin(ry * 0.5);
+  const s3 = Math.sin(rz * 0.5);
+
+  const qx = s1 * c2 * c3 + c1 * s2 * s3;
+  const qy = c1 * s2 * c3 - s1 * c2 * s3;
+  const qz = c1 * c2 * s3 + s1 * s2 * c3;
+  const qw = c1 * c2 * c3 - s1 * s2 * s3;
+
+  const x2 = qx + qx;
+  const y2 = qy + qy;
+  const z2 = qz + qz;
+  const xx = qx * x2;
+  const xy = qx * y2;
+  const xz = qx * z2;
+  const yy = qy * y2;
+  const yz = qy * z2;
+  const zz = qz * z2;
+  const wx = qw * x2;
+  const wy = qw * y2;
+  const wz = qw * z2;
+
+  arr[offset] = (1 - (yy + zz)) * s;
+  arr[offset + 1] = (xy + wz) * s;
+  arr[offset + 2] = (xz - wy) * s;
+  arr[offset + 3] = 0;
+  arr[offset + 4] = (xy - wz) * s;
+  arr[offset + 5] = (1 - (xx + zz)) * s;
+  arr[offset + 6] = (yz + wx) * s;
+  arr[offset + 7] = 0;
+  arr[offset + 8] = (xz + wy) * s;
+  arr[offset + 9] = (yz - wx) * s;
+  arr[offset + 10] = (1 - (xx + yy)) * s;
+  arr[offset + 11] = 0;
+  arr[offset + 12] = px;
+  arr[offset + 13] = py;
+  arr[offset + 14] = pz;
+  arr[offset + 15] = 1;
 }
 
 const MAX_DEBRIS = 48;
@@ -199,8 +265,11 @@ export class ParticleSystem {
   private quality: 'low' | 'high' = 'high';
   private densityScale = 1.0;
 
+  private debrisColorsDirty = false;
+  private readonly shardColorsDirty = [false, false, false, false];
+  private respawnAuraColorsDirty = false;
+
   private readonly tempPos = new THREE.Vector3();
-  private readonly tempEuler = new THREE.Euler();
   private readonly tempQuat = new THREE.Quaternion();
   private readonly tempScale = new THREE.Vector3();
   private readonly tempMat = new THREE.Matrix4();
@@ -472,12 +541,13 @@ export class ParticleSystem {
     const cap = Math.max(6, Math.round((this.quality === 'low' ? 16 : 28) * this.densityScale));
     if (this.activeDebris.length > cap) return;
 
-    const colorHex = theme === 'lava' ? 0xea580c : theme === 'factory' ? 0x0284c7 : 0xa16207;
-    const baseDebris = this.quality === 'low' ? 2 : 4;
+    const palette = getStoryDestructibleDebrisColors(theme);
+    const baseDebris = this.quality === 'low' ? 3 : 5;
     const debrisCount = Math.max(1, Math.round(baseDebris * this.densityScale));
 
     for (let i = 0; i < debrisCount; i++) {
       if (this.activeDebris.length >= MAX_DEBRIS) break;
+      const colorHex = palette[i % palette.length];
       const px = x + (Math.random() - 0.5) * 0.5;
       const py = 0.4;
       const pz = y + (Math.random() - 0.5) * 0.5;
@@ -512,6 +582,7 @@ export class ParticleSystem {
           colorHex,
         });
       }
+      this.debrisColorsDirty = true;
     }
   }
 
@@ -576,6 +647,8 @@ export class ParticleSystem {
         ? [0xfacc15, 0xfde047, 0xf59e0b, 0xffffff]
         : mountType === 'frost_dragon'
         ? [0x00dfff, 0x79e9ff, 0x12bfff, 0xe9ffff]
+        : mountType === 'shadow_panther'
+        ? [0xc026d3, 0xe879f9, 0x9333ea, 0xf5d0fe]
         : [0x00e5ff, 0x38bdf8, 0x67e8f9, 0xffffff];
     const baseCount = this.quality === 'low' ? 12 : 22;
     const count = Math.max(6, Math.round(baseCount * this.densityScale));
@@ -634,6 +707,7 @@ export class ParticleSystem {
           colorHex,
         });
       }
+      this.shardColorsDirty[shapeIdx] = true;
     }
   }
 
@@ -726,12 +800,15 @@ export class ParticleSystem {
           colorHex,
         });
       }
+      this.shardColorsDirty[shapeIdx] = true;
     }
   }
 
   public spawnDeathFragments(x: number, y: number, charId: CharacterId): void {
     this.spawnDeathExplosion(x, 0.45, y, charId);
   }
+
+  private respawnAuraOverwriteIdx = 0;
 
   private spawnRespawnAuraParticle(
     ownerId: number,
@@ -740,17 +817,17 @@ export class ParticleSystem {
     colorHex: number,
     isBurst: boolean
   ): void {
-    if (this.activeRespawnAura.length >= MAX_RESPAWN_AURA) {
-      const recycled = this.activeRespawnAura.shift();
-      if (recycled && this.respawnAuraStructPool.length < MAX_RESPAWN_AURA) {
-        this.respawnAuraStructPool.push(recycled);
-      }
-    }
     const ang = Math.random() * Math.PI * 2;
     const rad = isBurst ? 0.12 + Math.random() * 0.28 : 0.24 + Math.random() * 0.28;
     const radialSpeed = isBurst ? 0.9 + Math.random() * 1.1 : 0.18 + Math.random() * 0.25;
     const life = isBurst ? 0.55 + Math.random() * 0.25 : 0.45 + Math.random() * 0.30;
-    const slot = this.respawnAuraStructPool.pop();
+    let overwriteSlot: (typeof this.activeRespawnAura)[number] | undefined;
+    if (this.activeRespawnAura.length >= MAX_RESPAWN_AURA) {
+      const idx = this.respawnAuraOverwriteIdx % this.activeRespawnAura.length;
+      this.respawnAuraOverwriteIdx++;
+      overwriteSlot = this.activeRespawnAura[idx];
+    }
+    const slot = overwriteSlot || this.respawnAuraStructPool.pop();
     const px = x + Math.cos(ang) * rad;
     const pz = y + Math.sin(ang) * rad;
     const py = isBurst ? 0.22 + Math.random() * 0.85 : 0.12 + Math.random() * 0.55;
@@ -772,24 +849,28 @@ export class ParticleSystem {
       slot.maxLife = life;
       slot.initialScale = initScale;
       slot.colorHex = colorHex;
-      this.activeRespawnAura.push(slot);
-    } else {
-      this.activeRespawnAura.push({
-        ownerId,
-        x: px,
-        y: py,
-        z: pz,
-        vx,
-        vy,
-        vz,
-        rx: Math.random() * Math.PI,
-        ry: Math.random() * Math.PI,
-        life,
-        maxLife: life,
-        initialScale: initScale,
-        colorHex,
-      });
+      if (!overwriteSlot) {
+        this.activeRespawnAura.push(slot);
+      }
+      this.respawnAuraColorsDirty = true;
+      return;
     }
+    this.activeRespawnAura.push({
+      ownerId,
+      x: px,
+      y: py,
+      z: pz,
+      vx,
+      vy,
+      vz,
+      rx: Math.random() * Math.PI,
+      ry: Math.random() * Math.PI,
+      life,
+      maxLife: life,
+      initialScale: initScale,
+      colorHex,
+    });
+    this.respawnAuraColorsDirty = true;
   }
 
   public emitRespawnAura(
@@ -800,8 +881,7 @@ export class ParticleSystem {
     deltaTime: number,
     triggerBurst = false
   ): void {
-    const charDef = CHARACTERS[charId] || CHARACTERS.vektor;
-    const colorHex = parseInt(charDef.bodyColor.slice(1), 16);
+    const colorHex = getCharBodyColorHex(charId);
 
     if (triggerBurst) {
       const burstCount = Math.max(6, Math.round(12 * this.densityScale));
@@ -822,6 +902,7 @@ export class ParticleSystem {
 
   public clearRespawnAura(ownerId: number): void {
     this.respawnEmitAccum.delete(ownerId);
+    let removedAny = false;
     for (let i = this.activeRespawnAura.length - 1; i >= 0; i--) {
       if (this.activeRespawnAura[i].ownerId === ownerId) {
         const removed = this.activeRespawnAura[i];
@@ -832,14 +913,16 @@ export class ParticleSystem {
         if (this.respawnAuraStructPool.length < MAX_RESPAWN_AURA) {
           this.respawnAuraStructPool.push(removed);
         }
+        removedAny = true;
       }
     }
+    if (removedAny) this.respawnAuraColorsDirty = true;
   }
 
   public update(deltaTime: number): void {
     // 1. Update Block Debris Instances
     if (this.activeDebris.length > 0 || this.debrisInstMesh.count > 0) {
-      this.tempScale.set(1, 1, 1);
+      let debrisSwapped = false;
       for (let i = this.activeDebris.length - 1; i >= 0; i--) {
         const d = this.activeDebris[i];
         d.life -= deltaTime;
@@ -847,6 +930,7 @@ export class ParticleSystem {
           const last = this.activeDebris.pop()!;
           if (i < this.activeDebris.length) {
             this.activeDebris[i] = last;
+            debrisSwapped = true;
           }
           if (this.debrisStructPool.length < MAX_DEBRIS) {
             this.debrisStructPool.push(d);
@@ -864,21 +948,26 @@ export class ParticleSystem {
           d.vy = -d.vy * 0.35;
         }
       }
+      if (debrisSwapped) this.debrisColorsDirty = true;
+
+      const dMatArr = this.debrisInstMesh.instanceMatrix.array as Float32Array;
+      const syncDebrisColors = this.debrisColorsDirty;
       for (let i = 0; i < this.activeDebris.length; i++) {
         const d = this.activeDebris[i];
-        this.tempPos.set(d.x, d.y, d.z);
-        this.tempEuler.set(d.rx, d.ry, 0);
-        this.tempQuat.setFromEuler(this.tempEuler);
-        this.tempMat.compose(this.tempPos, this.tempQuat, this.tempScale);
-        this.debrisInstMesh.setMatrixAt(i, this.tempMat);
-        this.tempColor.setHex(d.colorHex);
-        this.debrisInstMesh.setColorAt(i, this.tempColor);
+        writeUniformScaleEulerXYZMatrix(dMatArr, i * 16, d.x, d.y, d.z, d.rx, d.ry, 0, 1);
+        if (syncDebrisColors) {
+          this.tempColor.setHex(d.colorHex);
+          this.debrisInstMesh.setColorAt(i, this.tempColor);
+        }
       }
       this.debrisInstMesh.count = this.activeDebris.length;
       if (this.activeDebris.length > 0) {
         this.debrisInstMesh.instanceMatrix.needsUpdate = true;
-        if (this.debrisInstMesh.instanceColor) this.debrisInstMesh.instanceColor.needsUpdate = true;
+        if (syncDebrisColors && this.debrisInstMesh.instanceColor) {
+          this.debrisInstMesh.instanceColor.needsUpdate = true;
+        }
       }
+      this.debrisColorsDirty = false;
     }
 
     // 2. Update Mount Smoke Puff Instances
@@ -902,16 +991,12 @@ export class ParticleSystem {
         p.rx += 3 * deltaTime;
         p.ry += 3 * deltaTime;
       }
+      const pMatArr = this.puffInstMesh.instanceMatrix.array as Float32Array;
       for (let i = 0; i < this.activePuffs.length; i++) {
         const p = this.activePuffs[i];
         const progress = 1 - p.life / p.maxLife;
         const scale = p.initialScale * (1.0 + progress * 1.6);
-        this.tempPos.set(p.x, p.y, p.z);
-        this.tempEuler.set(p.rx, p.ry, 0);
-        this.tempQuat.setFromEuler(this.tempEuler);
-        this.tempScale.set(scale, scale, scale);
-        this.tempMat.compose(this.tempPos, this.tempQuat, this.tempScale);
-        this.puffInstMesh.setMatrixAt(i, this.tempMat);
+        writeUniformScaleEulerXYZMatrix(pMatArr, i * 16, p.x, p.y, p.z, p.rx, p.ry, 0, scale);
         this.puffOpacityAttr.setX(i, Math.max(0, (1 - progress) * 0.9));
       }
       this.puffInstMesh.count = this.activePuffs.length;
@@ -923,7 +1008,6 @@ export class ParticleSystem {
 
     // 3. Update Death Flash Instances
     if (this.activeFlashes.length > 0 || this.flashInstMesh.count > 0) {
-      this.tempQuat.identity();
       for (let i = this.activeFlashes.length - 1; i >= 0; i--) {
         const f = this.activeFlashes[i];
         f.life -= deltaTime;
@@ -941,6 +1025,7 @@ export class ParticleSystem {
         f.vy *= 0.95;
         f.y += f.vy * deltaTime;
       }
+      const fMatArr = this.flashInstMesh.instanceMatrix.array as Float32Array;
       for (let i = 0; i < this.activeFlashes.length; i++) {
         const f = this.activeFlashes[i];
         const progress = Math.max(0, 1 - f.life / f.maxLife);
@@ -948,10 +1033,23 @@ export class ParticleSystem {
         const p15 = progress * pSqrt;
         const p125 = progress * Math.sqrt(pSqrt);
         const scale = Math.max(0, (1 - p15) * f.initialScale);
-        this.tempPos.set(f.x, f.y, f.z);
-        this.tempScale.set(scale, scale, scale);
-        this.tempMat.compose(this.tempPos, this.tempQuat, this.tempScale);
-        this.flashInstMesh.setMatrixAt(i, this.tempMat);
+        const off = i * 16;
+        fMatArr[off] = scale;
+        fMatArr[off + 1] = 0;
+        fMatArr[off + 2] = 0;
+        fMatArr[off + 3] = 0;
+        fMatArr[off + 4] = 0;
+        fMatArr[off + 5] = scale;
+        fMatArr[off + 6] = 0;
+        fMatArr[off + 7] = 0;
+        fMatArr[off + 8] = 0;
+        fMatArr[off + 9] = 0;
+        fMatArr[off + 10] = scale;
+        fMatArr[off + 11] = 0;
+        fMatArr[off + 12] = f.x;
+        fMatArr[off + 13] = f.y;
+        fMatArr[off + 14] = f.z;
+        fMatArr[off + 15] = 1;
         this.flashOpacityAttr.setX(i, Math.max(0, 1.0 - p125));
       }
       this.flashInstMesh.count = this.activeFlashes.length;
@@ -968,6 +1066,7 @@ export class ParticleSystem {
       const opAttr = this.shardOpacityAttrs[s];
       if (list.length === 0 && inst.count === 0) continue;
 
+      let shardSwapped = false;
       for (let i = list.length - 1; i >= 0; i--) {
         const f = list[i];
         f.life -= deltaTime;
@@ -975,6 +1074,7 @@ export class ParticleSystem {
           const last = list.pop()!;
           if (i < list.length) {
             list[i] = last;
+            shardSwapped = true;
           }
           if (this.shardStructPool.length < 128) {
             this.shardStructPool.push(f);
@@ -992,7 +1092,10 @@ export class ParticleSystem {
         f.ry += f.avy * deltaTime;
         f.rz += f.avz * deltaTime;
       }
+      if (shardSwapped) this.shardColorsDirty[s] = true;
 
+      const sMatArr = inst.instanceMatrix.array as Float32Array;
+      const syncShardColors = this.shardColorsDirty[s];
       for (let i = 0; i < list.length; i++) {
         const f = list[i];
         const progress = Math.max(0, 1 - f.life / f.maxLife);
@@ -1000,26 +1103,25 @@ export class ParticleSystem {
         const p15 = progress * pSqrt;
         const p125 = progress * Math.sqrt(pSqrt);
         const scale = Math.max(0, (1 - p15) * f.initialScale);
-        this.tempPos.set(f.x, f.y, f.z);
-        this.tempEuler.set(f.rx, f.ry, f.rz);
-        this.tempQuat.setFromEuler(this.tempEuler);
-        this.tempScale.set(scale, scale, scale);
-        this.tempMat.compose(this.tempPos, this.tempQuat, this.tempScale);
-        inst.setMatrixAt(i, this.tempMat);
-        this.tempColor.setHex(f.colorHex);
-        inst.setColorAt(i, this.tempColor);
+        writeUniformScaleEulerXYZMatrix(sMatArr, i * 16, f.x, f.y, f.z, f.rx, f.ry, f.rz, scale);
+        if (syncShardColors) {
+          this.tempColor.setHex(f.colorHex);
+          inst.setColorAt(i, this.tempColor);
+        }
         opAttr.setX(i, Math.max(0, 1.0 - p125));
       }
       inst.count = list.length;
       if (list.length > 0) {
         inst.instanceMatrix.needsUpdate = true;
-        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+        if (syncShardColors && inst.instanceColor) inst.instanceColor.needsUpdate = true;
         opAttr.needsUpdate = true;
       }
+      this.shardColorsDirty[s] = false;
     }
 
     // 5. Update Post-Respawn Body-Color Aura Particles
     if (this.activeRespawnAura.length > 0 || this.respawnAuraInstMesh.count > 0) {
+      let auraSwapped = false;
       for (let i = this.activeRespawnAura.length - 1; i >= 0; i--) {
         const a = this.activeRespawnAura[i];
         a.life -= deltaTime;
@@ -1027,6 +1129,7 @@ export class ParticleSystem {
           const last = this.activeRespawnAura.pop()!;
           if (i < this.activeRespawnAura.length) {
             this.activeRespawnAura[i] = last;
+            auraSwapped = true;
           }
           if (this.respawnAuraStructPool.length < MAX_RESPAWN_AURA) {
             this.respawnAuraStructPool.push(a);
@@ -1041,26 +1144,30 @@ export class ParticleSystem {
         a.rx += 5 * deltaTime;
         a.ry += 6 * deltaTime;
       }
+      if (auraSwapped) this.respawnAuraColorsDirty = true;
+
+      const aMatArr = this.respawnAuraInstMesh.instanceMatrix.array as Float32Array;
+      const syncAuraColors = this.respawnAuraColorsDirty;
       for (let i = 0; i < this.activeRespawnAura.length; i++) {
         const a = this.activeRespawnAura[i];
         const progress = Math.max(0, 1 - a.life / a.maxLife);
         const scale = a.initialScale * (1 - progress * 0.65);
-        this.tempPos.set(a.x, a.y, a.z);
-        this.tempEuler.set(a.rx, a.ry, 0);
-        this.tempQuat.setFromEuler(this.tempEuler);
-        this.tempScale.set(scale, scale, scale);
-        this.tempMat.compose(this.tempPos, this.tempQuat, this.tempScale);
-        this.respawnAuraInstMesh.setMatrixAt(i, this.tempMat);
-        this.tempColor.setHex(a.colorHex);
-        this.respawnAuraInstMesh.setColorAt(i, this.tempColor);
+        writeUniformScaleEulerXYZMatrix(aMatArr, i * 16, a.x, a.y, a.z, a.rx, a.ry, 0, scale);
+        if (syncAuraColors) {
+          this.tempColor.setHex(a.colorHex);
+          this.respawnAuraInstMesh.setColorAt(i, this.tempColor);
+        }
         this.respawnAuraOpacityAttr.setX(i, Math.max(0, (1 - progress) * 0.92));
       }
       this.respawnAuraInstMesh.count = this.activeRespawnAura.length;
       if (this.activeRespawnAura.length > 0) {
         this.respawnAuraInstMesh.instanceMatrix.needsUpdate = true;
-        if (this.respawnAuraInstMesh.instanceColor) this.respawnAuraInstMesh.instanceColor.needsUpdate = true;
+        if (syncAuraColors && this.respawnAuraInstMesh.instanceColor) {
+          this.respawnAuraInstMesh.instanceColor.needsUpdate = true;
+        }
         this.respawnAuraOpacityAttr.needsUpdate = true;
       }
+      this.respawnAuraColorsDirty = false;
     }
   }
 

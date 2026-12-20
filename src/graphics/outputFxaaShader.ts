@@ -69,7 +69,24 @@ export const OutputFxaaShader = {
     }
 
     float SampleLuminance( sampler2D tex2D, vec2 uv ) {
-      return dot( Sample( tex2D, uv ).rgb, vec3( 0.3, 0.59, 0.11 ) );
+      vec3 rgb = texture2D( tex2D, uv ).rgb;
+      float l = max( 0.0, dot( rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) * toneMappingExposure );
+
+      #ifdef ACES_FILMIC_TONE_MAPPING
+        l = ( l * ( 2.51 * l + 0.03 ) ) / ( l * ( 2.43 * l + 0.59 ) + 0.14 );
+      #elif defined( REINHARD_TONE_MAPPING )
+        l = l / ( 1.0 + l );
+      #elif defined( LINEAR_TONE_MAPPING )
+        l = clamp( l, 0.0, 1.0 );
+      #elif defined( NEUTRAL_TONE_MAPPING ) || defined( AGX_TONE_MAPPING ) || defined( CINEON_TONE_MAPPING )
+        l = l / ( 1.0 + l );
+      #endif
+
+      l = clamp( l, 0.0, 1.0 );
+      #ifdef SRGB_TRANSFER
+        l = sqrt( l );
+      #endif
+      return l;
     }
 
     float SampleLuminance( sampler2D tex2D, vec2 texSize, vec2 uv, float uOffset, float vOffset ) {

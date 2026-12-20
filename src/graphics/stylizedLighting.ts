@@ -145,10 +145,23 @@ function isObjectExcluded(
   return false;
 }
 
+const textureBatchIds = new WeakMap<THREE.Texture, number>();
+let nextTextureBatchId = 1;
+
+function getTextureBatchId(tex: THREE.Texture | null | undefined): number {
+  if (!tex) return 0;
+  let id = textureBatchIds.get(tex);
+  if (id === undefined) {
+    id = nextTextureBatchId++;
+    textureBatchIds.set(tex, id);
+  }
+  return id;
+}
+
 /**
- * Consolidates solid untextured opaque meshes under `rootGroup` into shared
- * vertex-colored MeshStandardMaterials grouped by typology & quantized PBR finish
- * so `mergeStaticGroupMeshes` collapses them into minimal draw calls while keeping PBR highlights.
+ * Consolidates opaque non-emissive meshes under `rootGroup` into shared
+ * vertex-colored MeshStandardMaterials grouped by typology, texture maps & quantized PBR finish
+ * so `mergeStaticGroupMeshes` collapses them into minimal draw calls while keeping full PBR detail.
  */
 export function consolidateSolidMaterialsForBatching(
   rootGroup: THREE.Object3D,
@@ -165,8 +178,19 @@ export function consolidateSolidMaterialsForBatching(
 
     const mat = mesh.material as (THREE.MeshStandardMaterial & Record<string, unknown>) | undefined;
     if (!mat || Array.isArray(mat)) return;
+    if (mat.userData?.noBatch) return;
     if (mat.transparent || mat.vertexColors || mat.wireframe) return;
-    if (mat.map || mat.normalMap || mat.roughnessMap || mat.metalnessMap || mat.emissiveMap) return;
+    if (
+      mat.emissiveMap ||
+      mat.aoMap ||
+      mat.bumpMap ||
+      mat.displacementMap ||
+      mat.alphaMap ||
+      mat.lightMap ||
+      mat.envMap
+    ) {
+      return;
+    }
     if (mat.emissive && mat.emissive.r + mat.emissive.g + mat.emissive.b > 0.002) return;
     if (mat.side !== THREE.FrontSide) return;
     if (!(mat.color && (mat.color as THREE.Color).isColor)) return;
@@ -178,13 +202,24 @@ export function consolidateSolidMaterialsForBatching(
     const envInt = typeof mat.envMapIntensity === 'number' ? mat.envMapIntensity : def.envMapIntensity;
     const flatKey = mat.flatShading ? '1' : '0';
     const alphaKey = mat.alphaTest ? String(mat.alphaTest) : '0';
-    const roughKey = String(Math.round(rough * 10));
-    const metalKey = String(Math.round(metal * 10));
-    const bucketKey = `${typology}|${flatKey}|${alphaKey}|${roughKey}|${metalKey}`;
+    const roughKey = String(Math.round(rough * 20));
+    const metalKey = String(Math.round(metal * 20));
+    const envKey = String(Math.round(envInt * 20));
+    const mapId = getTextureBatchId(mat.map);
+    const normId = getTextureBatchId(mat.normalMap);
+    const roughMapId = getTextureBatchId(mat.roughnessMap);
+    const metalMapId = getTextureBatchId(mat.metalnessMap);
+    const normScale = mat.normalScale as THREE.Vector2 | undefined;
+    const normScaleKey =
+      normId !== 0 && normScale
+        ? `${Math.round(normScale.x * 100)},${Math.round(normScale.y * 100)}`
+        : '0';
+
+    const bucketKey = `${typology}|${flatKey}|${alphaKey}|${roughKey}|${metalKey}|${envKey}|${mapId}|${normId}|${roughMapId}|${metalMapId}|${normScaleKey}`;
 
     let vertexMat = bucketMats.get(bucketKey);
     if (!vertexMat) {
-      vertexMat = createStylizedMaterial(typology, {
+      const matParams: StylizedMaterialParams = {
         color: 0xffffff,
         vertexColors: true,
         flatShading: Boolean(mat.flatShading),
@@ -192,7 +227,16 @@ export function consolidateSolidMaterialsForBatching(
         roughness: rough,
         metalness: metal,
         envMapIntensity: envInt,
-      });
+      };
+      if (mat.map) matParams.map = mat.map;
+      if (mat.normalMap) {
+        matParams.normalMap = mat.normalMap;
+        if (normScale) matParams.normalScale = normScale.clone();
+      }
+      if (mat.roughnessMap) matParams.roughnessMap = mat.roughnessMap;
+      if (mat.metalnessMap) matParams.metalnessMap = mat.metalnessMap;
+
+      vertexMat = createStylizedMaterial(typology, matParams);
       bucketMats.set(bucketKey, vertexMat);
     }
 

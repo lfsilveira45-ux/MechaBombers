@@ -22,13 +22,51 @@ export class WebGLGpuProfiler {
   private gl: WebGL2RenderingContext | null = null;
   private ext: ExtDisjointTimerQueryWebGL2 | null = null;
   private supported = false;
+  private enabled = false;
   private activeQuery: WebGLQuery | null = null;
   private pendingQueries: WebGLQuery[] = [];
+  private queryPool: WebGLQuery[] = [];
   private smoothedGpuMs: number | null = null;
   private status: GpuTimingStatus = 'unsupported';
 
   constructor(gl: WebGLRenderingContext | WebGL2RenderingContext | null) {
     this.attachContext(gl);
+  }
+
+  public setEnabled(enabled: boolean): void {
+    if (this.enabled === enabled) return;
+    this.enabled = enabled;
+    if (!enabled) {
+      this.releaseActiveAndPendingQueries();
+      this.smoothedGpuMs = null;
+    }
+  }
+
+  private releaseActiveAndPendingQueries(): void {
+    const gl = this.gl;
+    if (gl) {
+      if (this.activeQuery) {
+        try {
+          if (this.ext) gl.endQuery(this.ext.TIME_ELAPSED_EXT);
+        } catch {
+          // Ignore if context already lost
+        }
+        this.recycleOrDeleteQuery(gl, this.activeQuery);
+      }
+      for (let i = 0; i < this.pendingQueries.length; i++) {
+        this.recycleOrDeleteQuery(gl, this.pendingQueries[i]);
+      }
+    }
+    this.activeQuery = null;
+    this.pendingQueries.length = 0;
+  }
+
+  private recycleOrDeleteQuery(gl: WebGL2RenderingContext, q: WebGLQuery): void {
+    if (this.queryPool.length < MAX_PENDING_QUERIES * 2) {
+      this.queryPool.push(q);
+    } else {
+      gl.deleteQuery(q);
+    }
   }
 
   public attachContext(gl: WebGLRenderingContext | WebGL2RenderingContext | null): void {
@@ -60,7 +98,7 @@ export class WebGLGpuProfiler {
     const disjoint = Boolean(gl.getParameter(ext.GPU_DISJOINT_EXT));
     if (disjoint) {
       for (let i = 0; i < this.pendingQueries.length; i++) {
-        gl.deleteQuery(this.pendingQueries[i]);
+        this.recycleOrDeleteQuery(gl, this.pendingQueries[i]);
       }
       this.pendingQueries.length = 0;
       this.status = 'disjoint';
@@ -74,7 +112,7 @@ export class WebGLGpuProfiler {
 
       this.pendingQueries.shift();
       const elapsedNs = Number(gl.getQueryParameter(oldest, gl.QUERY_RESULT) || 0);
-      gl.deleteQuery(oldest);
+      this.recycleOrDeleteQuery(gl, oldest);
 
       if (elapsedNs >= 0 && Number.isFinite(elapsedNs)) {
         const ms = elapsedNs / 1_000_000;
@@ -86,7 +124,7 @@ export class WebGLGpuProfiler {
   }
 
   public beginFrame(): void {
-    if (!this.supported || !this.gl || !this.ext) return;
+    if (!this.enabled || !this.supported || !this.gl || !this.ext) return;
     this.pollCompletedQueries();
 
     // Prevent unbounded queue growth if driver stalls query availability
@@ -95,7 +133,7 @@ export class WebGLGpuProfiler {
     }
 
     try {
-      const q = this.gl.createQuery();
+      const q = this.queryPool.pop() || this.gl.createQuery();
       if (!q) return;
       this.gl.beginQuery(this.ext.TIME_ELAPSED_EXT, q);
       this.activeQuery = q;
@@ -107,7 +145,7 @@ export class WebGLGpuProfiler {
   }
 
   public endFrame(): void {
-    if (!this.supported || !this.gl || !this.ext || !this.activeQuery) return;
+    if (!this.enabled || !this.supported || !this.gl || !this.ext || !this.activeQuery) return;
     try {
       this.gl.endQuery(this.ext.TIME_ELAPSED_EXT);
       this.pendingQueries.push(this.activeQuery);
@@ -143,8 +181,12 @@ export class WebGLGpuProfiler {
       for (let i = 0; i < this.pendingQueries.length; i++) {
         gl.deleteQuery(this.pendingQueries[i]);
       }
+      for (let i = 0; i < this.queryPool.length; i++) {
+        gl.deleteQuery(this.queryPool[i]);
+      }
     }
     this.activeQuery = null;
     this.pendingQueries.length = 0;
+    this.queryPool.length = 0;
   }
 }

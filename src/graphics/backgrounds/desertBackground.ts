@@ -160,7 +160,9 @@ export function createRuinsBackground(
       ctx.fillRect(rng() * w, rng() * h, 2.5, 2);
     }
   }, 'ruins_courtyard_paving_v1');
-  courtyardPavingTex.repeat.set(9, 8);
+  const courtRepX = options?.isStoryOpenWorld ? 18 : 9;
+  const courtRepY = options?.isStoryOpenWorld ? 13 : 8;
+  courtyardPavingTex.repeat.set(courtRepX, courtRepY);
 
   const courtyardPavingNorm = createNormalMapTexture(256, 256, (ctx, w, h) => {
     ctx.fillStyle = '#bababa';
@@ -182,7 +184,7 @@ export function createRuinsBackground(
       }
     }
   }, 1.8, 'ruins_courtyard_paving_norm_v1');
-  courtyardPavingNorm.repeat.set(9, 8);
+  courtyardPavingNorm.repeat.set(courtRepX, courtRepY);
 
   // 1.3 Chiseled Warm Egyptian Sandstone Ashlar Blocks Texture
   const sandstoneBlockTex = createTexture(512, 512, (ctx, w, h) => {
@@ -1013,7 +1015,8 @@ export function createRuinsBackground(
   const courtFloorGeom = new THREE.BoxGeometry(courtW, 0.36, courtD);
   geometries.push(courtFloorGeom);
   const courtFloor = new THREE.Mesh(courtFloorGeom, courtyardMat);
-  courtFloor.position.set(centerX, -0.175, centerZ - 1.5);
+  courtFloor.position.set(centerX, options?.isStoryOpenWorld ? -0.185 : -0.175, centerZ - 1.5);
+  courtFloor.receiveShadow = shadowsEnabled;
   ruinsModelGroup.add(courtFloor);
 
   // Outer stepped stone border curbing around the courtyard platform

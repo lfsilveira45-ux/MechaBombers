@@ -51,7 +51,7 @@ export function mapMatchPlayersToHud(players: PlayerStats[]): HudPlayerEntry[] {
 
 const faceCache = new Map<string, string>();
 
-function renderHudPortraitUrl(charId: string, accentColor: string, alive: boolean): string {
+export function renderHudPortraitUrl(charId: string, accentColor: string, alive: boolean): string {
   const key = `${charId}_${accentColor}_${alive ? 1 : 0}`;
   const cached = faceCache.get(key);
   if (cached) return cached;

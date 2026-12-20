@@ -55,12 +55,13 @@ export function setEntityShadows(group: THREE.Object3D, enableShadows: boolean):
 export function resolveShadowMapSize(
   isSoftwareGl: boolean,
   graphicsPreset?: GraphicsQualityPreset,
-  isMobile = false
+  isMobile = false,
+  isLowEndDevice = false
 ): number {
-  if (isSoftwareGl || graphicsPreset === 'performance') return 768;
-  if (graphicsPreset === 'balanced') return 1024;
-  if (graphicsPreset === 'ultra') return isMobile ? 1024 : 1536;
-  return 1024;
+  if (isSoftwareGl || graphicsPreset === 'performance') return isLowEndDevice ? 512 : 768;
+  if (graphicsPreset === 'balanced') return isLowEndDevice ? 768 : 1024;
+  if (graphicsPreset === 'ultra') return isMobile || isLowEndDevice ? 1024 : 1536;
+  return isLowEndDevice ? 768 : 1024;
 }
 
 export function applyThemeShadowSettings(
@@ -70,7 +71,8 @@ export function applyThemeShadowSettings(
   graphicsPreset?: GraphicsQualityPreset,
   isSoftwareGl = false,
   shadowsEnabled = true,
-  isMobile = false
+  isMobile = false,
+  isLowEndDevice = false
 ): void {
   const useShadows = shadowsEnabled && isArenaShadowTheme(theme);
   const useDynamicShadowUpdates =
@@ -84,7 +86,12 @@ export function applyThemeShadowSettings(
   dirLight.castShadow = useShadows;
 
   if (useShadows) {
-    const shadowSize = resolveShadowMapSize(isSoftwareGl, graphicsPreset, isMobile);
+    const shadowSize = resolveShadowMapSize(
+      isSoftwareGl,
+      graphicsPreset,
+      isMobile,
+      isLowEndDevice
+    );
     if (dirLight.shadow.mapSize.width !== shadowSize) {
       dirLight.shadow.mapSize.set(shadowSize, shadowSize);
       dirLight.shadow.map?.dispose();
@@ -134,7 +141,8 @@ export function configureThemeLighting(
   rows: number,
   graphicsPreset?: GraphicsQualityPreset,
   shadowsEnabled = true,
-  isMobile = false
+  isMobile = false,
+  isLowEndDevice = false
 ): void {
   const {
     scene,
@@ -171,58 +179,90 @@ export function configureThemeLighting(
   rimLight.color.setHex(tLight.rim);
 
   if (theme === 'cyberpunk') {
-    renderer.toneMappingExposure = 1.18;
-    dirLight.intensity = 0;
-    dirLight.castShadow = false;
-    dirLight.visible = false;
-    renderer.shadowMap.enabled = false;
-    renderer.shadowMap.autoUpdate = false;
-    ambientLight.intensity = 0;
-    ambientLight.visible = false;
-    hemiLight.color.setHex(0x38bdf8);
-    hemiLight.groundColor.setHex(0x4c0519);
-    hemiLight.intensity = 0.22;
-    hemiLight.visible = true;
-    rimLight.intensity = 0;
-    rimLight.visible = false;
-    scene.environment = envMapTexture;
-    scene.environmentIntensity = 0.24;
+    const isStoryOpenWorld = cols > 50;
+    if (isStoryOpenWorld) {
+      renderer.toneMappingExposure = 1.24;
+      dirLight.color.setHex(0x818cf8);
+      dirLight.intensity = 0.84;
+      dirLight.castShadow = false;
+      dirLight.visible = true;
+      renderer.shadowMap.enabled = false;
+      renderer.shadowMap.autoUpdate = false;
+      ambientLight.color.setHex(0x161233);
+      ambientLight.intensity = 0.34;
+      ambientLight.visible = true;
+      hemiLight.color.setHex(0x38bdf8);
+      hemiLight.groundColor.setHex(0x3b0764);
+      hemiLight.intensity = 0.56;
+      hemiLight.visible = true;
+      rimLight.color.setHex(0x22d3ee);
+      rimLight.intensity = 0.62;
+      rimLight.visible = true;
+      scene.environment = envMapTexture;
+      scene.environmentIntensity = 0.46;
+      arenaSpotLight.intensity = 0;
+      arenaSpotLight.visible = false;
+      arenaFillSpotLight.intensity = 0;
+      arenaFillSpotLight.visible = false;
+    } else {
+      renderer.toneMappingExposure = 1.18;
+      dirLight.intensity = 0;
+      dirLight.castShadow = false;
+      dirLight.visible = false;
+      renderer.shadowMap.enabled = false;
+      renderer.shadowMap.autoUpdate = false;
+      ambientLight.intensity = 0;
+      ambientLight.visible = false;
+      hemiLight.color.setHex(0x38bdf8);
+      hemiLight.groundColor.setHex(0x4c0519);
+      hemiLight.intensity = 0.22;
+      hemiLight.visible = true;
+      rimLight.intensity = 0;
+      rimLight.visible = false;
+      scene.environment = envMapTexture;
+      scene.environmentIntensity = 0.24;
 
-    const cX = (cols - 1) / 2;
-    const cZ = (rows - 1) / 2;
-    const halfSpanX = cols * 0.5 + 0.35;
-    const halfSpanZ = rows * 0.5 + 0.35;
-    const halfDiag = Math.hypot(halfSpanX, halfSpanZ);
-    const spotHeight = 25.0;
+      const cX = (cols - 1) / 2;
+      const cZ = (rows - 1) / 2;
+      const halfSpanX = cols * 0.5 + 0.35;
+      const halfSpanZ = rows * 0.5 + 0.35;
+      const halfDiag = Math.hypot(halfSpanX, halfSpanZ);
+      const spotHeight = 25.0;
 
-    arenaSpotLight.position.set(cX, spotHeight, cZ + 0.8);
-    arenaSpotLight.target.position.set(cX, 0.0, cZ);
-    arenaSpotLight.target.updateMatrixWorld();
-    arenaSpotLight.angle = Math.min(0.54, Math.atan((halfDiag * 0.96) / spotHeight));
-    arenaSpotLight.penumbra = 0.22;
-    arenaSpotLight.decay = 0.35;
-    arenaSpotLight.distance = spotHeight + halfDiag + 4.5;
-    arenaSpotLight.intensity = 15.5;
-    arenaSpotLight.visible = true;
+      arenaSpotLight.position.set(cX, spotHeight, cZ + 0.8);
+      arenaSpotLight.target.position.set(cX, 0.0, cZ);
+      arenaSpotLight.target.updateMatrixWorld();
+      arenaSpotLight.angle = Math.min(0.54, Math.atan((halfDiag * 0.96) / spotHeight));
+      arenaSpotLight.penumbra = 0.22;
+      arenaSpotLight.decay = 0.35;
+      arenaSpotLight.distance = spotHeight + halfDiag + 4.5;
+      arenaSpotLight.intensity = 15.5;
+      arenaSpotLight.visible = true;
 
-    const fillHeight = 14.0;
-    const fillZ = rows + 2.2;
-    const fillRayLen = Math.hypot(fillHeight - 0.3, fillZ - (cZ + 1.0));
-    arenaFillSpotLight.position.set(cX, fillHeight, fillZ);
-    arenaFillSpotLight.target.position.set(cX, 0.3, cZ + 1.0);
-    arenaFillSpotLight.target.updateMatrixWorld();
-    arenaFillSpotLight.angle = Math.min(0.62, Math.atan((halfSpanX + 0.8) / fillRayLen));
-    arenaFillSpotLight.penumbra = 0.38;
-    arenaFillSpotLight.decay = 0.35;
-    arenaFillSpotLight.distance = Math.hypot(fillHeight, rows + 3.0) + 1.5;
-    arenaFillSpotLight.intensity = 6.5;
-    arenaFillSpotLight.visible = true;
+      const fillHeight = 14.0;
+      const fillZ = rows + 2.2;
+      const fillRayLen = Math.hypot(fillHeight - 0.3, fillZ - (cZ + 1.0));
+      arenaFillSpotLight.position.set(cX, fillHeight, fillZ);
+      arenaFillSpotLight.target.position.set(cX, 0.3, cZ + 1.0);
+      arenaFillSpotLight.target.updateMatrixWorld();
+      arenaFillSpotLight.angle = Math.min(0.62, Math.atan((halfSpanX + 0.8) / fillRayLen));
+      arenaFillSpotLight.penumbra = 0.38;
+      arenaFillSpotLight.decay = 0.35;
+      arenaFillSpotLight.distance = Math.hypot(fillHeight, rows + 3.0) + 1.5;
+      arenaFillSpotLight.intensity = 6.5;
+      arenaFillSpotLight.visible = true;
+    }
   } else {
     dirLight.intensity = tLight.sunInt || 1.55;
     dirLight.visible = true;
     if (isShadowTheme) {
       if (useShadows) {
-        const shadowSize = resolveShadowMapSize(isSoftwareGl, graphicsPreset, isMobile);
+        const shadowSize = resolveShadowMapSize(
+          isSoftwareGl,
+          graphicsPreset,
+          isMobile,
+          isLowEndDevice
+        );
         if (dirLight.shadow.mapSize.width !== shadowSize) {
           dirLight.shadow.mapSize.set(shadowSize, shadowSize);
           dirLight.shadow.map?.dispose();
@@ -296,12 +336,27 @@ export function configureThemeLighting(
         rimLight.intensity = 1.18;
         scene.environmentIntensity = 0.44;
       } else if (isCandy) {
-        renderer.toneMappingExposure = 0.94;
-        ambientLight.color.setHex(0x591c42);
-        ambientLight.intensity = 0.22;
-        hemiLight.intensity = 0.56;
-        rimLight.intensity = 0.58;
-        scene.environmentIntensity = 0.38;
+        if (cols > 50) {
+          // Story Mode Mundo Doce: Crisp bright sunlit daytime sky with zero artificial lights
+          scene.background = new THREE.Color(0xbae6fd);
+          renderer.toneMappingExposure = 1.08;
+          dirLight.color.setHex(0xfffbeb);
+          dirLight.intensity = 1.72;
+          ambientLight.color.setHex(0xffeef6);
+          ambientLight.intensity = 0.4;
+          hemiLight.color.setHex(0xffffff);
+          hemiLight.groundColor.setHex(0xf9a8d4);
+          hemiLight.intensity = 0.88;
+          rimLight.intensity = 0.62;
+          scene.environmentIntensity = 0.44;
+        } else {
+          renderer.toneMappingExposure = 0.94;
+          ambientLight.color.setHex(0x591c42);
+          ambientLight.intensity = 0.22;
+          hemiLight.intensity = 0.56;
+          rimLight.intensity = 0.58;
+          scene.environmentIntensity = 0.38;
+        }
       } else if (isTestRoom) {
         renderer.toneMappingExposure = 1.0;
         ambientLight.color.setHex(0xffffff);

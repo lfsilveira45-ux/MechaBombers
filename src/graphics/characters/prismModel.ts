@@ -43,20 +43,20 @@ function markDetail(obj: THREE.Object3D, name?: string): THREE.Object3D {
 }
 
 interface PrismPBRMaterials {
-  purplePrimary: THREE.MeshPhysicalMaterial;
-  purpleSecondary: THREE.MeshPhysicalMaterial;
-  purpleDark: THREE.MeshPhysicalMaterial;
+  purplePrimary: THREE.MeshStandardMaterial;
+  purpleSecondary: THREE.MeshStandardMaterial;
+  purpleDark: THREE.MeshStandardMaterial;
   goldPolished: THREE.MeshStandardMaterial;
   cyanGlow: THREE.MeshStandardMaterial;
-  cyanCrystalOuter: THREE.MeshPhysicalMaterial;
+  cyanCrystalOuter: THREE.MeshStandardMaterial;
   cyanCrystalCore: THREE.MeshStandardMaterial;
-  pinkCrystalOuter: THREE.MeshPhysicalMaterial;
+  pinkCrystalOuter: THREE.MeshStandardMaterial;
   pinkCrystalCore: THREE.MeshStandardMaterial;
   graphite: THREE.MeshStandardMaterial;
   cavityDark: THREE.MeshStandardMaterial;
   steelTrim: THREE.MeshStandardMaterial;
-  visorScreen: THREE.MeshStandardMaterial;
-  visorGlass: THREE.MeshPhysicalMaterial;
+  visorScreen: THREE.MeshLambertMaterial;
+  visorGlass: THREE.MeshBasicMaterial;
 }
 
 function createPrismMaterials(): PrismPBRMaterials {
@@ -67,36 +67,30 @@ function createPrismMaterials(): PrismPBRMaterials {
   const crystalNormal = getCharCrystalNormalTex();
   const visorTex = getRobotVisorTexture('prism', 'idle');
 
-  const purplePrimary = new THREE.MeshPhysicalMaterial({
+  const purplePrimary = new THREE.MeshStandardMaterial({
     color: 0x861cd9,
     roughness: 0.28,
     roughnessMap: armorRough,
     metalness: 0.44,
-    clearcoat: 0.56,
-    clearcoatRoughness: 0.14,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.36, 0.36),
     envMapIntensity: 1.05,
   });
 
-  const purpleSecondary = new THREE.MeshPhysicalMaterial({
+  const purpleSecondary = new THREE.MeshStandardMaterial({
     color: 0x6b15b8,
     roughness: 0.34,
     roughnessMap: armorRough,
     metalness: 0.48,
-    clearcoat: 0.44,
-    clearcoatRoughness: 0.18,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.34, 0.34),
     envMapIntensity: 0.94,
   });
 
-  const purpleDark = new THREE.MeshPhysicalMaterial({
+  const purpleDark = new THREE.MeshStandardMaterial({
     color: 0x451274,
     roughness: 0.42,
     metalness: 0.38,
-    clearcoat: 0.28,
-    clearcoatRoughness: 0.22,
     envMapIntensity: 0.78,
   });
 
@@ -119,14 +113,12 @@ function createPrismMaterials(): PrismPBRMaterials {
     toneMapped: false,
   });
 
-  const cyanCrystalOuter = new THREE.MeshPhysicalMaterial({
+  const cyanCrystalOuter = new THREE.MeshStandardMaterial({
     color: 0x00d0ff,
     emissive: 0x0076cc,
     emissiveIntensity: 0.38,
     roughness: 0.04,
     metalness: 0.10,
-    clearcoat: 0.95,
-    clearcoatRoughness: 0.03,
     normalMap: crystalNormal,
     normalScale: new THREE.Vector2(0.65, 0.65),
     flatShading: true,
@@ -145,14 +137,12 @@ function createPrismMaterials(): PrismPBRMaterials {
     toneMapped: false,
   });
 
-  const pinkCrystalOuter = new THREE.MeshPhysicalMaterial({
+  const pinkCrystalOuter = new THREE.MeshStandardMaterial({
     color: 0xca24ff,
     emissive: 0x920ec4,
     emissiveIntensity: 0.38,
     roughness: 0.04,
     metalness: 0.10,
-    clearcoat: 0.95,
-    clearcoatRoughness: 0.03,
     normalMap: crystalNormal,
     normalScale: new THREE.Vector2(0.65, 0.65),
     flatShading: true,
@@ -225,7 +215,7 @@ function buildCrystalWithCore(
   outerGeom: THREE.BufferGeometry,
   outerMat: THREE.Material,
   coreMat: THREE.Material,
-  ex: Set<THREE.Object3D>,
+  _ex: Set<THREE.Object3D>,
   namePrefix: string,
   coreScaleXZ = 0.44,
   coreScaleY = 0.58,
@@ -236,21 +226,18 @@ function buildCrystalWithCore(
   const grp = new THREE.Group();
   const outer = new THREE.Mesh(outerGeom, outerMat);
   markDetail(outer, `${namePrefix}_outer`);
-  ex.add(outer);
   grp.add(outer);
 
   const core = new THREE.Mesh(outerGeom, coreMat);
   core.scale.set(coreScaleXZ, coreScaleY, coreScaleXZ);
   core.position.y = 0.008;
   markDetail(core, `${namePrefix}_core`);
-  ex.add(core);
   grp.add(core);
 
   if (haloRadius > 0) {
     const halo = createCharacterLedOrbHalo(haloColor, haloRadius, 0.26, `${namePrefix}_halo`);
     halo.position.y = haloY;
     grp.add(halo);
-    ex.add(halo);
   }
 
   return grp;
@@ -260,7 +247,7 @@ function buildDiamondWithCore(
   geom: THREE.BufferGeometry,
   outerMat: THREE.Material,
   coreMat: THREE.Material,
-  ex: Set<THREE.Object3D>,
+  _ex: Set<THREE.Object3D>,
   namePrefix: string,
   haloColor = 0xe838ff,
   haloRadius = 0.068
@@ -268,20 +255,17 @@ function buildDiamondWithCore(
   const grp = new THREE.Group();
   const outer = new THREE.Mesh(geom, outerMat);
   markDetail(outer, `${namePrefix}_outer`);
-  ex.add(outer);
   grp.add(outer);
 
   const core = new THREE.Mesh(geom, coreMat);
   core.scale.set(0.46, 0.46, 0.54);
   markDetail(core, `${namePrefix}_core`);
-  ex.add(core);
   grp.add(core);
 
   if (haloRadius > 0) {
     const halo = createCharacterLedOrbHalo(haloColor, haloRadius, 0.30, `${namePrefix}_halo`);
     halo.position.z = 0.016;
     grp.add(halo);
-    ex.add(halo);
   }
 
   return grp;
@@ -981,7 +965,6 @@ function buildTorso(mats: PrismPBRMaterials): LimbAssembly {
         ribHalo.position.set(s * 0.106, -0.036, 0.130);
         ribHalo.rotation.set(0.08, s * 0.36, -s * 0.22);
         torso.add(ribHalo);
-        ex.add(ribHalo);
       }
     }
   }
@@ -1079,7 +1062,6 @@ function buildTorso(mats: PrismPBRMaterials): LimbAssembly {
   backCyanDiamond.rotation.y = Math.PI;
   backCyanDiamond.position.set(0, 0.064, -0.136);
   markDetail(backCyanDiamond, 'back_cyan_core');
-  ex.add(backCyanDiamond);
   torso.add(backCyanDiamond);
 
   for (const s of [-1, 1]) {
@@ -1377,7 +1359,6 @@ function buildArm(mats: PrismPBRMaterials, side: 'left' | 'right'): LimbAssembly
   forearmVentHalo.rotation.y = sign * (Math.PI / 2) - sign * 0.34;
   forearmVentHalo.position.set(sign * 0.080, 0.006, 0.028);
   forearm.add(forearmVentHalo);
-  ex.add(forearmVentHalo);
 
   // Outer forearm mechanical crystal socket + upward-pointing faceted pink-violet prism crystal
   const forearmCrystalGrp = new THREE.Group();
@@ -1635,7 +1616,6 @@ function buildLeg(mats: PrismPBRMaterials, side: 'left' | 'right'): LimbAssembly
   ankleHalo.rotation.y = sign * (Math.PI / 2);
   ankleHalo.position.x = sign * 0.021;
   ankleGlowPod.add(ankleHalo);
-  ex.add(ankleHalo);
 
   leg.add(ankleGlowPod);
 
@@ -1712,7 +1692,6 @@ function buildLeg(mats: PrismPBRMaterials, side: 'left' | 'right'): LimbAssembly
   const toeHalo = createCharacterLedDiscHalo(0x00e5ff, 0.080, 0.34, `toe_cyan_halo_${side}`);
   toeHalo.position.set(0, -0.298, 0.141);
   leg.add(toeHalo);
-  ex.add(toeHalo);
 
   // Dark graphite lugged sole: center y = -0.326, height = 0.028 => bottom exactly -0.340!
   const soleBase = new THREE.Mesh(new THREE.BoxGeometry(0.184, 0.028, 0.214), mats.graphite);

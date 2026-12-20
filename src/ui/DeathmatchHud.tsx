@@ -5,15 +5,14 @@
  * kill feed with Friendly Fire / Self-Kill tracking, and shared touch controls.
  */
 
-import React, { MutableRefObject, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { MutableRefObject, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { GameState } from '../game/logic';
-import { Direction, InputDevice } from '../game/types';
+import { InputDevice } from '../game/types';
 import { HUDLayoutConfig, SafeViewportRect } from '../game/hudLayout';
-import { inputManager } from '../game/inputManager';
 import { CameraMode, SceneManager } from '../graphics/sceneManager';
 import { CHARACTERS } from '../game/constants';
-import { sound } from '../audio/soundEngine';
-import { onlineSession } from '../game/online/onlineSession';
+import { uiAudio } from '../audio/gameAudioBridge';
+import { useMatchHudControls } from '../hooks/useMatchHudControls';
 import { DefenseCoinTossOverlay } from './DefenseCoinTossOverlay';
 import {
   CameraActionWidget,
@@ -75,36 +74,21 @@ export const DeathmatchHud: React.FC<DeathmatchHudProps> = React.memo(({
   const dm = state.deathmatch;
   const [showControlsMenu, setShowControlsMenu] = useState(false);
   const [showGamepadMapping, setShowGamepadMapping] = useState(false);
-  const [cameraToast, setCameraToast] = useState<CameraMode | null>(null);
-  const prevCameraModeRef = useRef<CameraMode>(cameraMode);
 
-  useEffect(() => {
-    if (prevCameraModeRef.current === cameraMode) return;
-    prevCameraModeRef.current = cameraMode;
-    setCameraToast(cameraMode);
-    const timer = window.setTimeout(() => setCameraToast(null), 1700);
-    return () => window.clearTimeout(timer);
-  }, [cameraMode]);
-
-  const isOnline = onlineSession.isOnlineMatch();
-  const activeHumanPlayer =
-    state.players.find((p) => !p.isAi && (!isOnline || onlineSession.isLocalPlayer(p.id))) ||
-    state.players[0] ||
-    null;
-
-  const handleAnalogChange = useCallback(
-    (dir: Direction, normX: number, normY: number, magnitude: number) => {
-      inputManager.setTouchAnalog(dir, normX, normY, magnitude);
-    },
-    []
-  );
-  const handleBombDown = useCallback(() => inputManager.setTouchBomb(true), []);
-  const handleBombUp = useCallback(() => inputManager.setTouchBomb(false), []);
-  const handleGloveDown = useCallback(() => inputManager.setTouchGlove(true), []);
-  const handleGloveUp = useCallback(() => inputManager.setTouchGlove(false), []);
-  const handlePunchDown = useCallback(() => inputManager.triggerTouchPunch(), []);
-  const handleSpecialDown = useCallback(() => inputManager.triggerTouchSpecial(), []);
-  const handleMountAbilityDown = useCallback(() => inputManager.triggerTouchMountAbility(), []);
+  const {
+    cameraToast,
+    activeHumanPlayer,
+    hasLocalHuman,
+    canTriggerCoinToss: canTriggerCoin,
+    handleAnalogChange,
+    handleBombDown,
+    handleBombUp,
+    handleGloveDown,
+    handleGloveUp,
+    handlePunchDown,
+    handleSpecialDown,
+    handleMountAbilityDown,
+  } = useMatchHudControls(state, cameraMode);
 
   const blueTowerHudRef = useRef<HTMLDivElement | null>(null);
   const redTowerHudRef = useRef<HTMLDivElement | null>(null);
@@ -140,11 +124,32 @@ export const DeathmatchHud: React.FC<DeathmatchHudProps> = React.memo(({
     return () => cancelAnimationFrame(rafId);
   }, [hasDefense, sceneManagerRef, blueTowerX, blueTowerY, redTowerX, redTowerY]);
 
+  const bluePlayers = useMemo(
+    () => state.players.filter((pl) => pl.team === 'blue'),
+    [state.players]
+  );
+  const redPlayers = useMemo(
+    () => state.players.filter((pl) => pl.team === 'red'),
+    [state.players]
+  );
+
+  const activeKillFeed = useMemo(() => {
+    if (!dm) return [];
+    const out = [];
+    for (let i = 0; i < dm.killFeed.length && out.length < 5; i++) {
+      const evt = dm.killFeed[i];
+      const age = dm.elapsedSec - evt.timestamp;
+      if (age >= 0 && age < 3.0) {
+        out.push(evt);
+      }
+    }
+    return out;
+  }, [dm?.killFeed, dm?.elapsedSec]);
+
   if (!dm) return null;
 
   const isDefense = dm.modeVariant === 'defense' && Boolean(dm.defense);
   const defense = dm.defense;
-  const canTriggerCoin = !isOnline || onlineSession.isHost();
 
   const formatTime = (sec: number) => {
     const safeSec = Math.max(0, Math.ceil(sec));
@@ -154,8 +159,6 @@ export const DeathmatchHud: React.FC<DeathmatchHudProps> = React.memo(({
   };
 
   const isLowTime = !isDefense && state.timeRemaining <= 15;
-  const bluePlayers = state.players.filter((p) => p.team === 'blue');
-  const redPlayers = state.players.filter((p) => p.team === 'red');
 
   const p = activeHumanPlayer;
   const bombAvailable = p ? p.isAlive && p.stunTimer <= 0 && !p.heldBomb && p.activeBombs < p.maxBombs : true;
@@ -166,13 +169,6 @@ export const DeathmatchHud: React.FC<DeathmatchHudProps> = React.memo(({
   const specialCooldownMax = p ? p.specialMaxCooldown || 12 : 12;
   const mountCooldownRemaining = p ? p.mountCooldown || 0 : 0;
   const mountCooldownMax = p ? p.mountMaxCooldown || 30 : 30;
-
-  const activeKillFeed = dm.killFeed
-    .filter((evt) => {
-      const age = dm.elapsedSec - evt.timestamp;
-      return age >= 0 && age < 3.0;
-    })
-    .slice(0, 5);
 
   const getPlayerShortName = (id: number | null) => {
     if (id === null) return isPt ? 'Cenário' : 'Hazard';
@@ -683,7 +679,7 @@ export const DeathmatchHud: React.FC<DeathmatchHudProps> = React.memo(({
       )}
 
       {/* Touch Controls Overlay */}
-      {showGamepad && !isPaused && state.players.some((pl) => !pl.isAi) && (
+      {showGamepad && !isPaused && hasLocalHuman && (
         <>
           <div
             className="absolute z-20"
@@ -812,7 +808,7 @@ export const DeathmatchHud: React.FC<DeathmatchHudProps> = React.memo(({
               </button>
               <button
                 onClick={() => {
-                  sound.playMenuSelect();
+                  uiAudio.playSelect();
                   onPauseToggle(false);
                   onOpenSettings?.();
                 }}

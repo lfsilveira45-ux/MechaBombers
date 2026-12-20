@@ -10,13 +10,16 @@ import {
   createRubberBombMesh,
   createNovaMissileBombMesh,
   createFlameMesh,
+  getSharedFlameFadeMaterial,
   createPowerUpMesh,
   createLavaHazardMesh,
+  getSharedLavaStepMaterials,
   createShockHazardMesh,
   createLaserHazardMesh,
   createConnectedLaserTrailMesh,
   getSharedLaserBeamMaterial,
   createMeteorMesh,
+  getSharedMeteorOuterReticleMats,
   createVolcanoLavaShotMesh,
   createPakupakuMissileMesh,
   createSolleonRoarMesh,
@@ -28,7 +31,6 @@ import {
   updateDefenseTowerVisuals,
 } from '../models';
 import { DefenseTowerDestructionManager } from '../models/defenseTowerDestruction';
-import { sound } from '../../audio/soundEngine';
 import { isDynamicEntityShadowTheme, setEntityShadows } from './lightingManager';
 import { disposeObjectSafely } from '../outlineUtils';
 
@@ -61,7 +63,6 @@ const SPECIAL_FLAME_THEMES: readonly string[] = [
 interface FlamePartEntry {
   mesh: THREE.Mesh;
   opaqueMat?: THREE.Material;
-  transMat?: THREE.Material;
   baseOpacity: number;
   isCore: boolean;
   isSpark: boolean;
@@ -108,6 +109,9 @@ export class EntitySyncSystem {
   private bombMeshes = new Map<string, THREE.Group>();
   private flameMeshes = new Map<number, THREE.Group>();
   private itemMeshes = new Map<number, THREE.Group>();
+  private blockedItemKeys = new Set<number>();
+  private itemRevealReadyAt = new Map<number, number>();
+  private itemRevealPopStart = new Map<number, number>();
   private lavaHazardMeshes = new Map<string, THREE.Group>();
   private shockHazardMeshes = new Map<string, THREE.Group>();
   private laserHazardMeshes = new Map<string, THREE.Group>();
@@ -166,8 +170,37 @@ export class EntitySyncSystem {
   private readonly _instScale = new THREE.Vector3();
   private readonly _instMat4 = new THREE.Matrix4();
 
+  private lastItemCamX = NaN;
+  private lastItemCamY = NaN;
+  private lastItemCamZ = NaN;
+  private itemCameraMoved = true;
+
+  private readonly flameTypeKeyCache = new Map<string, string[]>();
+
   constructor(groups: EntitySyncGroups) {
     this.groups = groups;
+  }
+
+  private getFlameTypeKey(
+    stateCode: number,
+    dirCode: number,
+    flameState: string,
+    direction: string,
+    colorTheme?: string
+  ): string {
+    const themeKey = colorTheme || 'default';
+    let table = this.flameTypeKeyCache.get(themeKey);
+    if (!table) {
+      table = new Array<string>(12);
+      this.flameTypeKeyCache.set(themeKey, table);
+    }
+    const idx = (stateCode << 2) | dirCode;
+    let key = table[idx];
+    if (!key) {
+      key = `${flameState}_${direction}_${themeKey}`;
+      table[idx] = key;
+    }
+    return key;
   }
 
   private getPooledMesh(
@@ -212,45 +245,17 @@ export class EntitySyncSystem {
     if (fMesh.userData.parts) {
       return fMesh.userData.parts as FlamePartEntry[];
     }
-    const matTwinMap = new Map<THREE.Material, THREE.Material>();
-    let auraMatClone: THREE.Material | undefined;
-    let floorGlowMatClone: THREE.Material | undefined;
     const parts: FlamePartEntry[] = [];
     fMesh.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
         const m = child as THREE.Mesh;
         const isAura = m.name === 'flameAura';
         const isFloorGlow = m.name === 'floorGlow';
-        const baseMat = m.material as THREE.Material | undefined;
-        let opaqueMat: THREE.Material | undefined;
-        let transMat: THREE.Material | undefined;
+        const opaqueMat = m.material as THREE.Material | undefined;
         const baseOpacity = isAura ? 0.42 : isFloorGlow ? 0.55 : 1.0;
-        if (baseMat) {
-          opaqueMat = baseMat;
-          if (isAura) {
-            if (!auraMatClone) {
-              auraMatClone = baseMat.clone();
-            }
-            transMat = auraMatClone;
-          } else if (isFloorGlow) {
-            if (!floorGlowMatClone) {
-              floorGlowMatClone = baseMat.clone();
-            }
-            transMat = floorGlowMatClone;
-          } else {
-            transMat = matTwinMap.get(baseMat);
-            if (!transMat) {
-              transMat = baseMat.clone();
-              transMat.transparent = true;
-              transMat.depthWrite = false;
-              matTwinMap.set(baseMat, transMat);
-            }
-          }
-        }
         parts.push({
           mesh: m,
           opaqueMat,
-          transMat,
           baseOpacity,
           isCore: m.name === 'flameCore',
           isSpark: m.name === 'sparkNucleus',
@@ -268,19 +273,20 @@ export class EntitySyncSystem {
   private ensureLavaParts(mesh: THREE.Group) {
     if (mesh.userData.lavaParts) return mesh.userData.lavaParts;
     const fluidBed = mesh.getObjectByName('lavaFluidBed') as THREE.Mesh | undefined;
-    const opaqueBedMat = fluidBed?.material as THREE.MeshStandardMaterial | undefined;
-    let transBedMat: THREE.MeshStandardMaterial | undefined;
-    if (opaqueBedMat) {
-      transBedMat = opaqueBedMat.clone();
-      transBedMat.transparent = true;
+    const blisterGroup = mesh.getObjectByName('blisterGroup');
+    const blisterMeshes: THREE.Mesh[] = [];
+    if (blisterGroup) {
+      for (let i = 0; i < blisterGroup.children.length; i++) {
+        const c = blisterGroup.children[i] as THREE.Mesh;
+        if (c.isMesh) blisterMeshes.push(c);
+      }
     }
     const parts = {
       fluidBed,
-      opaqueBedMat,
-      transBedMat,
       heatRing: mesh.getObjectByName('lavaHeatRing') as THREE.Mesh | undefined,
       lavaCore: mesh.getObjectByName('lavaCore') as THREE.Mesh | undefined,
-      blisterGroup: mesh.getObjectByName('blisterGroup'),
+      blisterGroup,
+      blisterMeshes,
     };
     mesh.userData.lavaParts = parts;
     return parts;
@@ -341,8 +347,12 @@ export class EntitySyncSystem {
           const parts = this.ensureFlameParts(f);
           if (!transWarmedFlameParts && fType === 'center') {
             for (let pi = 0; pi < parts.length; pi++) {
-              if (parts[pi].transMat) {
-                parts[pi].mesh.material = parts[pi].transMat!;
+              if (parts[pi].opaqueMat) {
+                parts[pi].mesh.material = getSharedFlameFadeMaterial(
+                  parts[pi].opaqueMat!,
+                  parts[pi].baseOpacity,
+                  0.5
+                );
               }
             }
             transWarmedFlameParts = parts;
@@ -374,9 +384,12 @@ export class EntitySyncSystem {
     if (this.lavaHazardPool.length === 0) {
       const lava = createLavaHazardMesh();
       const lParts = this.ensureLavaParts(lava);
-      if (lParts.fluidBed && lParts.transBedMat && lParts.opaqueBedMat) {
-        lParts.fluidBed.material = lParts.transBedMat;
-        transWarmedLavaParts = { fluidBed: lParts.fluidBed, opaqueBedMat: lParts.opaqueBedMat };
+      if (lParts.fluidBed) {
+        lParts.fluidBed.material = getSharedLavaStepMaterials(0.9).bedMat;
+        transWarmedLavaParts = {
+          fluidBed: lParts.fluidBed,
+          opaqueBedMat: getSharedLavaStepMaterials(0).bedMat,
+        };
       }
       lava.position.set(arenaMidX, -50, arenaMidZ);
       this.groups.lavaHazardsGroup.add(lava);
@@ -500,6 +513,9 @@ export class EntitySyncSystem {
       this.releaseToPool(this.itemPools, key, mesh);
     }
     this.itemMeshes.clear();
+    this.blockedItemKeys.clear();
+    this.itemRevealReadyAt.clear();
+    this.itemRevealPopStart.clear();
 
     for (const [, mesh] of this.lavaHazardMeshes) {
       mesh.visible = false;
@@ -806,7 +822,8 @@ export class EntitySyncSystem {
     y: number,
     itemType: PowerUpType,
     time: number,
-    cameraPos?: THREE.Vector3
+    cameraPos?: THREE.Vector3,
+    revealScaleMul = 1.0
   ): void {
     this.reusableActiveItems.add(key);
 
@@ -831,21 +848,23 @@ export class EntitySyncSystem {
 
     const hoverBob = 0.045 + Math.sin(time * 2.8 + x * 0.7 + y * 0.7) * 0.040;
     const hoverX = Math.sin(time * 1.8 + x * 0.5 + y * 0.5) * 0.022;
-    itemMesh.scale.setScalar(1.14);
+    itemMesh.scale.setScalar(1.14 * revealScaleMul);
     // Keep floor ring flat & grounded at Y = 0 while floating & tilting visualPivot toward camera
     itemMesh.position.set(x, 0, y);
     itemMesh.rotation.set(0, 0, 0);
 
     const visualPivot = itemMesh.userData.visualPivot as THREE.Object3D | null;
-    let camPitch = 0.96;
-    let camYaw = 0;
-    if (cameraPos) {
-      const dx = cameraPos.x - (x + hoverX);
-      const dy = cameraPos.y - (0.32 + hoverBob) * 1.14;
+    let camPitch = (itemMesh.userData.camPitch as number | undefined) ?? 0.96;
+    let camYaw = (itemMesh.userData.camYaw as number | undefined) ?? 0;
+    if (cameraPos && (this.itemCameraMoved || itemMesh.userData.camYaw === undefined)) {
+      const dx = cameraPos.x - x;
+      const dy = cameraPos.y - 0.365 * 1.14;
       const dz = cameraPos.z - y;
       const horizDist = Math.hypot(dx, dz) || 0.001;
       camPitch = Math.atan2(dy, horizDist);
       camYaw = Math.atan2(dx, dz);
+      itemMesh.userData.camPitch = camPitch;
+      itemMesh.userData.camYaw = camYaw;
     }
 
     if (visualPivot) {
@@ -877,16 +896,82 @@ export class EntitySyncSystem {
 
   private syncItems(state: GameState, time: number, cameraPos?: THREE.Vector3): void {
     this.reusableActiveItems.clear();
+    if (cameraPos) {
+      const moved =
+        Math.abs(cameraPos.x - this.lastItemCamX) > 1e-3 ||
+        Math.abs(cameraPos.y - this.lastItemCamY) > 1e-3 ||
+        Math.abs(cameraPos.z - this.lastItemCamZ) > 1e-3;
+      this.itemCameraMoved = moved;
+      if (moved) {
+        this.lastItemCamX = cameraPos.x;
+        this.lastItemCamY = cameraPos.y;
+        this.lastItemCamZ = cameraPos.z;
+      }
+    } else {
+      this.itemCameraMoved = false;
+    }
+    const processCellItem = (
+      key: number,
+      x: number,
+      y: number,
+      cell: { type: string; item: PowerUpType | null } | undefined
+    ): void => {
+      if (!cell?.item) {
+        this.blockedItemKeys.delete(key);
+        this.itemRevealReadyAt.delete(key);
+        this.itemRevealPopStart.delete(key);
+        return;
+      }
+      // Strictly hide items trapped inside intact soft/hard blocks across ALL modes
+      if (cell.type === 'soft_block' || cell.type === 'hard_block') {
+        this.blockedItemKeys.add(key);
+        this.itemRevealReadyAt.delete(key);
+        this.itemRevealPopStart.delete(key);
+        return;
+      }
+
+      // If this item was just uncovered by block destruction, wait briefly so debris scatters first
+      if (this.blockedItemKeys.has(key)) {
+        this.blockedItemKeys.delete(key);
+        this.itemRevealReadyAt.set(key, time + 0.26);
+        return;
+      }
+
+      const readyAt = this.itemRevealReadyAt.get(key);
+      if (readyAt !== undefined) {
+        if (time < readyAt) {
+          return;
+        }
+        this.itemRevealReadyAt.delete(key);
+        this.itemRevealPopStart.set(key, time);
+      }
+
+      // Elastic pop-in bounce as the newly uncovered item emerges from the debris
+      let revealScaleMul = 1.0;
+      const popStart = this.itemRevealPopStart.get(key);
+      if (popStart !== undefined) {
+        const p = Math.min(1, Math.max(0, (time - popStart) / 0.28));
+        if (p >= 1) {
+          this.itemRevealPopStart.delete(key);
+          revealScaleMul = 1.0;
+        } else {
+          // Overshoot spring curve: 0.15 -> ~1.22 -> 1.0
+          const c = 1.9;
+          const u = p - 1;
+          revealScaleMul = Math.max(0.12, 1 + (c + 1) * u * u * u + c * u * u);
+        }
+      }
+
+      this.syncItemInstance(key, x, y, cell.item, time, cameraPos, revealScaleMul);
+    };
+
     if (state.itemRegistryInitialized && state.activeItemKeys) {
       const keys = state.activeItemKeys;
       for (let i = 0; i < keys.length; i++) {
         const key = keys[i];
-        const x = key & 63;
-        const y = key >> 6;
-        const cell = state.grid[y]?.[x];
-        if (cell?.item) {
-          this.syncItemInstance(key, x, y, cell.item, time, cameraPos);
-        }
+        const x = key & 255;
+        const y = key >> 8;
+        processCellItem(key, x, y, state.grid[y]?.[x]);
       }
     } else {
       const gRows = state.grid.length;
@@ -894,10 +979,7 @@ export class EntitySyncSystem {
       for (let y = 0; y < gRows; y++) {
         const row = state.grid[y];
         for (let x = 0; x < gCols; x++) {
-          const cell = row[x];
-          if (cell?.item) {
-            this.syncItemInstance((y << 6) | (x & 63), x, y, cell.item, time, cameraPos);
-          }
+          processCellItem((y << 8) | (x & 255), x, y, row[x]);
         }
       }
     }
@@ -1146,10 +1228,16 @@ export class EntitySyncSystem {
       const key =
         flame.renderKey !== undefined
           ? -flame.renderKey
-          : ((flame.y & 63) << 10) | ((flame.x & 63) << 4) | (stateCode << 2) | dirCode;
+          : ((flame.y & 255) << 12) | ((flame.x & 255) << 4) | (stateCode << 2) | dirCode;
       this.reusableActiveFlames.add(key);
 
-      const flameTypeKey = `${flameState}_${flame.direction}_${flame.colorTheme || 'default'}`;
+      const flameTypeKey = this.getFlameTypeKey(
+        stateCode,
+        dirCode,
+        flameState,
+        flame.direction,
+        flame.colorTheme
+      );
       let fMesh = this.flameMeshes.get(key);
       if (fMesh && fMesh.userData.flameTypeKey !== flameTypeKey) {
         const prevTypeKey = (fMesh.userData.flameTypeKey as string) || 'center_up_default';
@@ -1204,13 +1292,12 @@ export class EntitySyncSystem {
           const isFading = opacity < 0.995;
           for (let pIdx = 0; pIdx < parts.length; pIdx++) {
             const p = parts[pIdx];
-            if (p.opaqueMat && p.transMat) {
-              const desiredMat = isFading ? p.transMat : p.opaqueMat;
+            if (p.opaqueMat) {
+              const desiredMat = isFading
+                ? getSharedFlameFadeMaterial(p.opaqueMat, p.baseOpacity, opacity)
+                : p.opaqueMat;
               if (p.mesh.material !== desiredMat) {
                 p.mesh.material = desiredMat;
-              }
-              if (isFading) {
-                p.transMat.opacity = opacity * p.baseOpacity;
               }
             }
             if (p.isCore) {
@@ -1282,59 +1369,49 @@ export class EntitySyncSystem {
       mesh.scale.set(lifecycleScale, lifecycleScale, lifecycleScale);
 
       const lParts = mesh.userData.lavaParts;
+      const stepMats = getSharedLavaStepMaterials(progress);
       const fluidBed = lParts.fluidBed as THREE.Mesh | undefined;
-      if (fluidBed && lParts.opaqueBedMat && lParts.transBedMat) {
-        const needTrans = globalOpacity < 0.995;
-        const mat = (needTrans ? lParts.transBedMat : lParts.opaqueBedMat) as THREE.MeshStandardMaterial;
-        if (fluidBed.material !== mat) {
-          fluidBed.material = mat;
-        }
-        mat.opacity = globalOpacity;
-
-        if (progress < 0.45) {
-          mat.color.setHex(0xffffff);
-          mat.emissive.setHex(0xff6218);
-          mat.emissiveIntensity = 1.95 * (1.0 - progress * 0.45);
-        } else if (progress < 0.8) {
-          const coolT = (progress - 0.45) / 0.35;
-          const r = 1.0 - coolT * (1.0 - 0.38);
-          const g = 1.0 - coolT * (1.0 - 0.24);
-          const b = 1.0 - coolT * (1.0 - 0.18);
-          mat.color.setRGB(r, g, b);
-          mat.emissive.setRGB(1.0 - coolT * 0.85, 0.35 * (1.0 - coolT), 0.08 * (1.0 - coolT));
-          mat.emissiveIntensity = Math.max(0.05, 1.45 * (1.0 - coolT));
-        } else {
-          mat.color.setHex(0x2e1c14);
-          mat.emissive.setHex(0x000000);
-          mat.emissiveIntensity = 0;
-        }
+      if (fluidBed && fluidBed.material !== stepMats.bedMat) {
+        fluidBed.material = stepMats.bedMat;
       }
 
       const heatRing = lParts.heatRing as THREE.Mesh | undefined;
-      if (heatRing && heatRing.material) {
-        const mat = heatRing.material as THREE.Material;
-        mat.opacity = progress < 0.45 ? (1.0 - progress / 0.45) * 0.45 * globalOpacity : 0;
+      if (heatRing) {
+        if (stepMats.heatMat) {
+          heatRing.visible = true;
+          if (heatRing.material !== stepMats.heatMat) heatRing.material = stepMats.heatMat;
+        } else {
+          heatRing.visible = false;
+        }
       }
 
       const lavaCore = lParts.lavaCore as THREE.Mesh | undefined;
-      if (lavaCore && lavaCore.material) {
-        const mat = lavaCore.material as THREE.Material;
-        mat.opacity = progress < 0.45 ? (1.0 - progress / 0.45) * 0.34 * globalOpacity : 0;
+      if (lavaCore) {
+        if (stepMats.coreMat) {
+          lavaCore.visible = true;
+          if (lavaCore.material !== stepMats.coreMat) lavaCore.material = stepMats.coreMat;
+        } else {
+          lavaCore.visible = false;
+        }
       }
 
       const blisterGroup = lParts.blisterGroup as THREE.Group | undefined;
       if (blisterGroup) {
-        const bChildren = blisterGroup.children;
+        const blisterMeshes = lParts.blisterMeshes as THREE.Mesh[];
         const bHeightScale =
           progress < 0.45
             ? 0.42
             : progress < 0.8
             ? 0.42 - ((progress - 0.45) / 0.35) * 0.28
             : 0.14;
-        for (let idx = 0; idx < bChildren.length; idx++) {
-          const bChild = bChildren[idx];
+        const bVisible = progress < 0.8 || globalOpacity > 0.05;
+        for (let idx = 0; idx < blisterMeshes.length; idx++) {
+          const bChild = blisterMeshes[idx];
           bChild.scale.set(1.0, bHeightScale, 1.0);
-          bChild.visible = progress < 0.8 || globalOpacity > 0.05;
+          bChild.visible = bVisible;
+          if (bChild.material !== stepMats.bedMat) {
+            bChild.material = stepMats.bedMat;
+          }
         }
       }
     }
@@ -1551,6 +1628,7 @@ export class EntitySyncSystem {
         const orbMeta = tParts.orbMeta as Float32Array | undefined;
         if (orbInst && orbMeta) {
           const orbCount = Math.min(orbInst.count, orbMeta.length >> 2);
+          const arr = orbInst.instanceMatrix.array as Float32Array;
           for (let oi = 0; oi < orbCount; oi++) {
             const idx = oi << 2;
             const baseT = orbMeta[idx];
@@ -1562,11 +1640,23 @@ export class EntitySyncSystem {
             const lx = Math.cos(ang + time * 3.4) * rad;
             const ly = 0.56 + Math.sin(ang + time * 4.1) * (rad * 0.85) + Math.sin(time * 7 + oi) * 0.05;
             const orbScale = (0.65 + (oi % 3) * 0.25) * (0.85 + 0.2 * Math.sin(time * 12 + oi));
-            this._instPos.set(lx, ly, lz);
-            this._instQuat.identity();
-            this._instScale.setScalar(orbScale);
-            this._instMat4.compose(this._instPos, this._instQuat, this._instScale);
-            orbInst.setMatrixAt(oi, this._instMat4);
+            const off = oi * 16;
+            arr[off] = orbScale;
+            arr[off + 1] = 0;
+            arr[off + 2] = 0;
+            arr[off + 3] = 0;
+            arr[off + 4] = 0;
+            arr[off + 5] = orbScale;
+            arr[off + 6] = 0;
+            arr[off + 7] = 0;
+            arr[off + 8] = 0;
+            arr[off + 9] = 0;
+            arr[off + 10] = orbScale;
+            arr[off + 11] = 0;
+            arr[off + 12] = lx;
+            arr[off + 13] = ly;
+            arr[off + 14] = lz;
+            arr[off + 15] = 1;
           }
           orbInst.instanceMatrix.needsUpdate = true;
         }
@@ -1643,11 +1733,15 @@ export class EntitySyncSystem {
         reticle.scale.setScalar(retScale);
         reticle.rotation.y = -time * 5.2;
 
-        const outerMat = reticle.userData.outerMat as THREE.MeshBasicMaterial | undefined;
+        const outerMeshes = reticle.userData.outerMeshes as THREE.Mesh[] | undefined;
         const innerMat = reticle.userData.innerMat as THREE.MeshBasicMaterial | undefined;
-        if (outerMat) {
-          outerMat.opacity = flashOn ? 0.96 : 0.16;
-          outerMat.color.setHex(flashOn ? 0xff1e1e : 0x991b1b);
+        if (outerMeshes && reticle.userData.lastFlashOn !== flashOn) {
+          reticle.userData.lastFlashOn = flashOn;
+          const mats = getSharedMeteorOuterReticleMats();
+          const targetOuterMat = flashOn ? mats.on : mats.off;
+          for (let om = 0; om < outerMeshes.length; om++) {
+            outerMeshes[om].material = targetOuterMat;
+          }
         }
         if (innerMat) {
           innerMat.opacity = flashOn ? 0.56 + progress * 0.24 : 0.08;
@@ -2098,7 +2192,6 @@ export class EntitySyncSystem {
 
       if (isDestroyedTarget && destElapsed >= 1.1 && !this.triggeredTowerExplosions.has(team)) {
         this.triggeredTowerExplosions.add(team);
-        sound.playTowerCrystalExplosion();
         this.towerDestruction.spawnExplosion(parentGroup, tower.x, tower.y, team, cols, rows);
       }
     }

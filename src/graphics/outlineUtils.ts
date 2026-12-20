@@ -157,6 +157,14 @@ export function mergeStaticGroupMeshes(
     return false;
   };
 
+  const DYNAMIC_EMISSIVE_BATCH_NAMES = new Set([
+    'solleonSolarEnergy',
+    'borealisEnergy',
+    'umbraEnergy',
+    'drillEnergy',
+    'bazookaCannonEnergy',
+  ]);
+
   interface BatchItem {
     mesh: THREE.Mesh;
     relMatrix: THREE.Matrix4;
@@ -165,7 +173,13 @@ export function mergeStaticGroupMeshes(
     wz: number;
   }
 
-  const buckets = new Map<THREE.Material, BatchItem[]>();
+  interface MaterialBucket {
+    mat: THREE.Material;
+    dynamicTag: string;
+    items: BatchItem[];
+  }
+
+  const buckets = new Map<THREE.Material, Map<string, MaterialBucket>>();
 
   rootGroup.traverse((child) => {
     if (child === rootGroup) return;
@@ -180,12 +194,18 @@ export function mergeStaticGroupMeshes(
 
     const relMatrix = new THREE.Matrix4().multiplyMatrices(invRoot, child.matrixWorld);
     const te = relMatrix.elements;
-    let bucket = buckets.get(child.material);
-    if (!bucket) {
-      bucket = [];
-      buckets.set(child.material, bucket);
+    const dynamicTag = DYNAMIC_EMISSIVE_BATCH_NAMES.has(child.name) ? child.name : '';
+    let tagMap = buckets.get(child.material);
+    if (!tagMap) {
+      tagMap = new Map<string, MaterialBucket>();
+      buckets.set(child.material, tagMap);
     }
-    bucket.push({
+    let bucket = tagMap.get(dynamicTag);
+    if (!bucket) {
+      bucket = { mat: child.material, dynamicTag, items: [] };
+      tagMap.set(dynamicTag, bucket);
+    }
+    bucket.items.push({
       mesh: child,
       relMatrix,
       isOutline: !!child.userData.isOutline,
@@ -196,7 +216,7 @@ export function mergeStaticGroupMeshes(
 
   const mergedMeshes: THREE.Mesh[] = [];
 
-  const mergeBucketChunk = (mat: THREE.Material, items: BatchItem[]) => {
+  const mergeBucketChunk = (mat: THREE.Material, items: BatchItem[], dynamicTag: string) => {
     if (items.length === 0) return;
     if (items.length === 1) {
       // Leave single item intact in its parent with bounds ready for culling
@@ -308,6 +328,8 @@ export function mergeStaticGroupMeshes(
     if (isOutlineBatch) {
       batchedMesh.userData.isOutline = true;
       batchedMesh.name = 'batched_outline_mesh';
+    } else if (dynamicTag) {
+      batchedMesh.name = dynamicTag;
     } else {
       batchedMesh.name = 'batched_static_mesh';
     }
@@ -323,39 +345,41 @@ export function mergeStaticGroupMeshes(
     }
   };
 
-  for (const [mat, items] of buckets.entries()) {
-    if (items.length <= 1) continue;
+  for (const tagMap of buckets.values()) {
+    for (const { mat, dynamicTag, items } of tagMap.values()) {
+      if (items.length <= 1) continue;
 
-    if (items.length > 8) {
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minZ = Infinity;
-      let maxZ = -Infinity;
-      for (let i = 0; i < items.length; i++) {
-        const it = items[i];
-        if (it.wx < minX) minX = it.wx;
-        if (it.wx > maxX) maxX = it.wx;
-        if (it.wz < minZ) minZ = it.wz;
-        if (it.wz > maxZ) maxZ = it.wz;
-      }
-
-      if (maxX - minX > 18 || maxZ - minZ > 18) {
-        const midX = (minX + maxX) * 0.5;
-        const midZ = (minZ + maxZ) * 0.5;
-        const quads: [BatchItem[], BatchItem[], BatchItem[], BatchItem[]] = [[], [], [], []];
+      if (items.length > 8) {
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minZ = Infinity;
+        let maxZ = -Infinity;
         for (let i = 0; i < items.length; i++) {
           const it = items[i];
-          const qIdx = (it.wx > midX ? 1 : 0) + (it.wz > midZ ? 2 : 0);
-          quads[qIdx].push(it);
+          if (it.wx < minX) minX = it.wx;
+          if (it.wx > maxX) maxX = it.wx;
+          if (it.wz < minZ) minZ = it.wz;
+          if (it.wz > maxZ) maxZ = it.wz;
         }
-        for (let q = 0; q < 4; q++) {
-          mergeBucketChunk(mat, quads[q]);
-        }
-        continue;
-      }
-    }
 
-    mergeBucketChunk(mat, items);
+        if (maxX - minX > 18 || maxZ - minZ > 18) {
+          const midX = (minX + maxX) * 0.5;
+          const midZ = (minZ + maxZ) * 0.5;
+          const quads: [BatchItem[], BatchItem[], BatchItem[], BatchItem[]] = [[], [], [], []];
+          for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            const qIdx = (it.wx > midX ? 1 : 0) + (it.wz > midZ ? 2 : 0);
+            quads[qIdx].push(it);
+          }
+          for (let q = 0; q < 4; q++) {
+            mergeBucketChunk(mat, quads[q], dynamicTag);
+          }
+          continue;
+        }
+      }
+
+      mergeBucketChunk(mat, items, dynamicTag);
+    }
   }
 
   for (let i = 0; i < mergedMeshes.length; i++) {

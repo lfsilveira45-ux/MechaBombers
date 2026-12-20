@@ -12,7 +12,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { GameState } from '../game/logic';
 import { PlayerStats as Player } from '../game/types';
 import { ARENAS, CHARACTERS } from '../game/constants';
-import { sound } from '../audio/soundEngine';
+import { uiAudio } from '../audio/gameAudioBridge';
+import { gameAudioEvents } from '../game/events/gameAudioEvents';
 import {
   Award,
   ChevronDown,
@@ -559,7 +560,7 @@ export const DeathmatchVictoryScreen: React.FC<DeathmatchVictoryScreenProps> = (
         if (!hasPlayedTrophyChime) {
           hasPlayedTrophyChime = true;
           if (pCount > 0) {
-            sound.playItemPickup();
+            gameAudioEvents.playItemPickup();
           }
         }
       }
@@ -836,7 +837,7 @@ export const DeathmatchVictoryScreen: React.FC<DeathmatchVictoryScreenProps> = (
           <button
             type="button"
             onClick={() => {
-              sound.playMenuSelect();
+              uiAudio.playSelect();
               setShowStats((prev) => !prev);
             }}
             className="px-2.5 py-1.5 rounded-lg border border-[#3B82F6]/55 bg-[#071128]/88 hover:bg-[#0D1E45] text-[10px] sm:text-[11px] font-ui font-black uppercase text-slate-100 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-[0_4px_12px_rgba(2,6,23,0.65)]"
@@ -861,7 +862,7 @@ export const DeathmatchVictoryScreen: React.FC<DeathmatchVictoryScreenProps> = (
           type="button"
           data-autofocus="true"
           onClick={() => {
-            sound.playMenuSelect();
+            uiAudio.playSelect();
             onRematch();
           }}
           className="px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg mb-btn-gold font-ui font-black text-[10px] sm:text-xs uppercase flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
@@ -873,7 +874,7 @@ export const DeathmatchVictoryScreen: React.FC<DeathmatchVictoryScreenProps> = (
         <button
           type="button"
           onClick={() => {
-            sound.playMenuSelect();
+            uiAudio.playSelect();
             onConfigure();
           }}
           className="px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-lg mb-btn-blue font-ui font-black text-[10px] sm:text-xs uppercase flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
@@ -885,7 +886,7 @@ export const DeathmatchVictoryScreen: React.FC<DeathmatchVictoryScreenProps> = (
         <button
           type="button"
           onClick={() => {
-            sound.playMenuCancel();
+            uiAudio.playCancel();
             onReturnToTitle();
           }}
           className="px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-lg mb-btn-ice font-ui font-black text-[10px] sm:text-xs uppercase flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"

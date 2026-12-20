@@ -814,34 +814,6 @@ export class SfxSynthesizer {
           osc2.stop(t + 0.33);
           return;
         }
-        if (id.startsWith('ambient_')) {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = wave || 'sine';
-          osc.frequency.setValueAtTime(220 * pitch, t);
-          gain.gain.setValueAtTime(0.15 * gainMult, t);
-          gain.gain.exponentialRampToValueAtTime(0.01, t + 0.8);
-          osc.connect(gain);
-          gain.connect(sfxGain);
-          osc.start(t);
-          osc.stop(t + 0.82);
-          return;
-        }
-        if (id.startsWith('scenario_')) {
-          const isV2 = id.endsWith('_v2');
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = wave || (isV2 ? 'triangle' : 'sine');
-          osc.frequency.setValueAtTime((isV2 ? 310 : 245) * pitch, t);
-          osc.frequency.exponentialRampToValueAtTime((isV2 ? 145 : 110) * pitch, t + 0.38);
-          gain.gain.setValueAtTime(0.22 * gainMult, t);
-          gain.gain.exponentialRampToValueAtTime(0.01, t + 0.38);
-          osc.connect(gain);
-          gain.connect(sfxGain);
-          osc.start(t);
-          osc.stop(t + 0.4);
-          return;
-        }
       }
     }
   }

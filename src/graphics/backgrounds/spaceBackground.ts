@@ -725,6 +725,22 @@ export function createCosmosSpaceBackground(
   heroStarPoints.updateMatrix();
   group.add(heroStarPoints);
 
+  if (options?.isStoryInterior) {
+    return {
+      group,
+      preRender: (renderer: THREE.WebGLRenderer) => {
+        ensureNebulaCubeBaked(renderer);
+      },
+      update: (_deltaTime: number, time: number) => {
+        cosmosUniforms.uTime.value = time;
+      },
+      dispose: () => {
+        geometries.forEach((g) => g.dispose());
+        materials.forEach((m) => m.dispose());
+      },
+    };
+  }
+
   // ============================================================================
   // 3. PRESERVED BATTLECRUISER SHIP HULL (DARK NAVY ZIGZAG ARMOR + CLEAN ENDCAPS)
   // ============================================================================
@@ -1147,8 +1163,9 @@ export function createCosmosSpaceBackground(
     const topY = st.cy + Math.cos(phiEdge) * st.r;
     const halfZ = Math.sin(phiEdge) * st.r;
     const u = (x - xTail) / totalHullLen;
+    const uRep = options?.isStoryOpenWorld ? Math.max(4.2, cols / 4.5) : 4.2;
     deckPos.push(x, topY, -halfZ, x, topY, halfZ);
-    deckUv.push(u * 4.2, 0, u * 4.2, 1);
+    deckUv.push(u * uRep, 0, u * uRep, 1);
   }
   for (let si = 0; si < xStations.length - 1; si++) {
     const n0 = si * 2;
@@ -1166,6 +1183,7 @@ export function createCosmosSpaceBackground(
 
   const flatDeckMesh = new THREE.Mesh(deckGeom, flightDeckMat);
   flatDeckMesh.name = 'cosmos_cruiser_flight_deck';
+  flatDeckMesh.receiveShadow = shadowsEnabled;
   shipGroup.add(flatDeckMesh);
 
   // Helper builds a watertight planar-UV armored bulkhead cap matching exact hull cross-section at xEnd

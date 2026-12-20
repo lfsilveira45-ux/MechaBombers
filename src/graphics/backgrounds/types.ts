@@ -9,6 +9,8 @@ export interface BackgroundBuildOptions {
   shadowsEnabled?: boolean;
   isMobile?: boolean;
   isDeathmatch?: boolean;
+  isStoryOpenWorld?: boolean;
+  isStoryInterior?: boolean;
 }
 
 export interface ArenaBackgroundController {

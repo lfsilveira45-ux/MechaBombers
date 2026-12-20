@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CharacterId } from '../../game/types';
 import {
   getVolcanoBombTextures,
@@ -15,6 +16,10 @@ import {
   consolidateSolidMaterialsForBatching,
   cleanupMergedVertexClones,
 } from '../stylizedLighting';
+import {
+  createLatheProfile,
+  createLoftedTubeGeometry,
+} from './sculptUtils';
 
 // Shared Bomb Geometries & Materials
 const bombCollarFlangeGeom = markShared(new THREE.TorusGeometry(0.12, 0.022, 6, 16));
@@ -56,6 +61,21 @@ function finalizeBombTemplate(group: THREE.Group): THREE.Group {
     createdGeoms[i].userData.isSharedCache = true;
   }
   group.traverse((obj) => {
+    if (obj !== group && !DYNAMIC_BOMB_PART_NAMES.has(obj.name)) {
+      let underDynamic = false;
+      let p = obj.parent;
+      while (p && p !== group) {
+        if (DYNAMIC_BOMB_PART_NAMES.has(p.name)) {
+          underDynamic = true;
+          break;
+        }
+        p = p.parent;
+      }
+      if (!underDynamic) {
+        obj.matrixAutoUpdate = false;
+        obj.updateMatrix();
+      }
+    }
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh) {
       if (mesh.geometry) mesh.geometry.userData.isSharedCache = true;
@@ -604,8 +624,122 @@ export function createShockBombMesh(): THREE.Group {
   return shockBombTemplate.clone();
 }
 
-// Shared Rubber Bomb Geometries & Materials
-const rubberRibGeom = markShared(new THREE.TorusGeometry(0.38, 0.024, 6, 20));
+// Shared Rubber Bomb Sculpted Geometries & Materials
+const rubberShellGeom = markShared((() => {
+  // Molded bouncy gel sphere with sculpted equatorial groove & polar compression curves
+  const pts: Array<[number, number]> = [];
+  const steps = 22;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const phi = (t - 0.5) * Math.PI; // -PI/2 .. +PI/2
+    const sinP = Math.sin(phi);
+    const cosP = Math.cos(phi);
+    // Subtle ribbed bounce contours along latitude
+    const rib = Math.cos(phi * 6) * 0.012 * cosP;
+    const eqGroove = -Math.exp(-Math.pow(phi / 0.14, 2)) * 0.028;
+    const r = Math.max(0, 0.385 * cosP + rib + eqGroove);
+    const y = 0.375 * sinP;
+    pts.push([r, y]);
+  }
+  return createLatheProfile(pts, 28);
+})());
+
+const rubberCoreSpiralGeom = markShared((() => {
+  // Coiled spring crystal core suspended inside the translucent gel casing
+  const pts: THREE.Vector3[] = [];
+  const turns = 2.5;
+  const segs = 32;
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const ang = t * Math.PI * 2 * turns;
+    const r = 0.13 * Math.sin(t * Math.PI * 0.8 + 0.3);
+    const y = (t - 0.5) * 0.32;
+    pts.push(new THREE.Vector3(Math.cos(ang) * r, y, Math.sin(ang) * r));
+  }
+  return createLoftedTubeGeometry(pts, (t) => 0.026 * (0.65 + 0.35 * Math.sin(t * Math.PI)), 28, 10, {
+    capStart: true,
+    capEnd: true,
+    domeStart: 0.02,
+    domeEnd: 0.02,
+  });
+})());
+
+const rubberBumperCombinedGeom = markShared((() => {
+  const belt = createLatheProfile(
+    [
+      [0.355, -0.045],
+      [0.388, -0.038],
+      [0.402, -0.015],
+      [0.402, 0.015],
+      [0.388, 0.038],
+      [0.355, 0.045],
+      [0.355, -0.045],
+    ],
+    24
+  );
+  const padTemplate = createLatheProfile(
+    [
+      [0, -0.02],
+      [0.068, -0.018],
+      [0.078, 0.0],
+      [0.062, 0.022],
+      [0.028, 0.032],
+      [0, 0.034],
+    ],
+    12
+  );
+  const parts: THREE.BufferGeometry[] = [belt];
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const quat = new THREE.Quaternion();
+  const mat4 = new THREE.Matrix4();
+  const scaleVec = new THREE.Vector3(1, 1, 1);
+  for (let i = 0; i < 4; i++) {
+    const ang = (i * Math.PI) / 2 + Math.PI / 4;
+    const dir = new THREE.Vector3(Math.cos(ang), 0, Math.sin(ang));
+    quat.setFromUnitVectors(upVec, dir);
+    mat4.compose(dir.clone().multiplyScalar(0.37), quat, scaleVec);
+    const p = padTemplate.clone();
+    p.applyMatrix4(mat4);
+    parts.push(p);
+  }
+  padTemplate.dispose();
+  const merged = BufferGeometryUtils.mergeGeometries(parts, false) || belt;
+  for (const p of parts) {
+    if (p !== merged) p.dispose();
+  }
+  merged.computeVertexNormals();
+  return merged;
+})());
+
+const rubberCollarLatheGeom = markShared(
+  createLatheProfile(
+    [
+      [0, -0.04],
+      [0.145, -0.04],
+      [0.155, -0.01],
+      [0.118, 0.01],
+      [0.125, 0.045],
+      [0.142, 0.055],
+      [0.142, 0.082],
+      [0.095, 0.095],
+      [0.045, 0.095],
+      [0, 0.08],
+    ],
+    22
+  )
+);
+
+const rubberFuseGeom = markShared((() => {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.78, 0),
+    new THREE.Vector3(0.02, 0.85, 0.01),
+    new THREE.Vector3(0.075, 0.90, 0.035),
+    new THREE.Vector3(0.11, 0.88, -0.01),
+    new THREE.Vector3(0.155, 0.92, 0.02),
+  ]);
+  return new THREE.TubeGeometry(curve, 18, 0.021, 8, false);
+})());
+
 let cachedRubberBombMats: {
   jelly: THREE.MeshStandardMaterial;
   core: THREE.MeshStandardMaterial;
@@ -622,19 +756,19 @@ function getRubberBombMats() {
         color: 0x10b981,
         emissive: 0x059669,
         emissiveIntensity: 0.42,
-        roughness: 0.08,
+        roughness: 0.12,
         metalness: 0.12,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.88,
       }),
       core: createStylizedMaterial('crystal', {
         color: 0x6ee7b7,
         emissive: 0x10b981,
-        emissiveIntensity: 0.65,
-        roughness: 0.15,
+        emissiveIntensity: 0.72,
+        roughness: 0.18,
       }),
-      brass: createStylizedMaterial('chrome_gold', { color: 0xfacc15, metalness: 0.92, roughness: 0.15 }),
-      cord: createStylizedMaterial('matte', { color: 0xd97706, roughness: 0.8 }),
+      brass: createStylizedMaterial('chrome_gold', { color: 0xfacc15, metalness: 0.88, roughness: 0.18 }),
+      cord: createStylizedMaterial('matte', { color: 0xd97706, roughness: 0.78 }),
       spark: new THREE.MeshBasicMaterial({ color: 0xfef08a }),
       sparkInner: new THREE.MeshBasicMaterial({ color: 0x6ee7b7 }),
     };
@@ -652,58 +786,32 @@ export function createRubberBombMesh(): THREE.Group {
   group.name = 'rubber_bomb';
   const mats = getRubberBombMats();
 
-  const sphere = new THREE.Mesh(medSphereGeom, mats.jelly);
-  sphere.scale.set(0.38, 0.38, 0.38);
+  const sphere = new THREE.Mesh(rubberShellGeom, mats.jelly);
   sphere.position.y = 0.38;
   sphere.castShadow = false;
   sphere.name = 'bombSphere';
   group.add(sphere);
 
-  const innerCore = new THREE.Mesh(lowSphereGeom, mats.core);
-  innerCore.scale.set(0.24, 0.24, 0.24);
+  const innerCore = new THREE.Mesh(rubberCoreSpiralGeom, mats.core);
   innerCore.name = 'jellyCore';
   sphere.add(innerCore);
 
-  const rubberRib = new THREE.Mesh(rubberRibGeom, mats.brass);
-  rubberRib.rotation.x = Math.PI / 2;
+  const rubberRib = new THREE.Mesh(rubberBumperCombinedGeom, mats.brass);
   sphere.add(rubberRib);
 
-  const collar = new THREE.Mesh(lowCylinderGeom, mats.brass);
-  collar.scale.set(0.12, 0.09, 0.12);
-  collar.position.y = 0.74;
+  const collar = new THREE.Mesh(rubberCollarLatheGeom, mats.brass);
+  collar.position.y = 0.715;
   group.add(collar);
-
-  const collarFlange = new THREE.Mesh(bombCollarFlangeGeom, mats.brass);
-  collarFlange.rotation.x = Math.PI / 2;
-  collarFlange.position.y = 0.76;
-  group.add(collarFlange);
 
   const cordCurveGroup = new THREE.Group();
   cordCurveGroup.name = 'fuseCurve';
-
-  const cord1 = new THREE.Mesh(lowCylinderGeom, mats.cord);
-  cord1.scale.set(0.026, 0.09, 0.026);
-  cord1.position.set(0.02, 0.81, 0);
-  cord1.rotation.z = 0.35;
-  cordCurveGroup.add(cord1);
-
-  const cord2 = new THREE.Mesh(lowCylinderGeom, mats.cord);
-  cord2.scale.set(0.024, 0.10, 0.024);
-  cord2.position.set(0.06, 0.88, 0.02);
-  cord2.rotation.z = 0.85;
-  cordCurveGroup.add(cord2);
-
-  const cord3 = new THREE.Mesh(lowCylinderGeom, mats.cord);
-  cord3.scale.set(0.022, 0.08, 0.022);
-  cord3.position.set(0.12, 0.90, 0.03);
-  cord3.rotation.z = 1.35;
-  cordCurveGroup.add(cord3);
-
+  const fuseMesh = new THREE.Mesh(rubberFuseGeom, mats.cord);
+  cordCurveGroup.add(fuseMesh);
   group.add(cordCurveGroup);
 
   const sparkGroup = new THREE.Group();
   sparkGroup.name = 'spark';
-  sparkGroup.position.set(0.16, 0.90, 0.03);
+  sparkGroup.position.set(0.155, 0.92, 0.02);
   const sparkOuter = new THREE.Mesh(bombSparkOuterGeom, mats.spark);
   sparkOuter.name = 'sparkOuter';
   sparkGroup.add(sparkOuter);

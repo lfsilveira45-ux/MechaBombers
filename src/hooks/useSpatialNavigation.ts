@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useRef } from 'react';
-import { sound } from '../audio/soundEngine';
+import { uiAudio } from '../audio/gameAudioBridge';
 import { inputManager } from '../game/inputManager';
 
 export function useSpatialNavigation(enabled: boolean = true) {
@@ -48,7 +48,7 @@ export function useSpatialNavigation(enabled: boolean = true) {
         const auto = focusables.find((el) => el.hasAttribute('data-autofocus')) || focusables[0];
         if (auto) {
           auto.focus();
-          sound.playMenuHover();
+          uiAudio.playHover();
         }
         return;
       }
@@ -101,7 +101,7 @@ export function useSpatialNavigation(enabled: boolean = true) {
       if (bestCandidate) {
         bestCandidate.focus();
         bestCandidate.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
-        sound.playMenuHover();
+        uiAudio.playHover();
       }
     };
 
@@ -137,12 +137,12 @@ export function useSpatialNavigation(enabled: boolean = true) {
       } else if (e.key === 'Enter' || e.key === ' ') {
         const active = document.activeElement as HTMLElement | null;
         if (active && active.tagName !== 'BODY') {
-          sound.playMenuSelect();
+          uiAudio.playSelect();
         }
       } else if (e.key === 'Escape') {
         const backBtn = document.querySelector<HTMLElement>('[data-back-button="true"], button[aria-label="Close"]');
         if (backBtn) {
-          sound.playMenuCancel();
+          uiAudio.playCancel();
           backBtn.click();
         }
       }
@@ -213,13 +213,13 @@ export function useSpatialNavigation(enabled: boolean = true) {
             const active = document.activeElement as HTMLElement | null;
             // On Character Select, only click if focus is actually on a button (like Advance/Back), otherwise CharacterSelect owns character picking
             if (active && active.tagName !== 'BODY' && !(isMultiCharSelect && active.dataset.charCard === 'true')) {
-              sound.playMenuSelect();
+              uiAudio.playSelect();
               active.click();
             } else if (!isMultiCharSelect) {
               const focusables = getFocusableElements();
               if (focusables.length > 0) {
                 focusables[0].focus();
-                sound.playMenuSelect();
+                uiAudio.playSelect();
                 focusables[0].click();
               }
             }
@@ -233,7 +233,7 @@ export function useSpatialNavigation(enabled: boolean = true) {
           if (bDown && !prevB) {
             const backBtn = document.querySelector<HTMLElement>('[data-back-button="true"], button[aria-label="Close"]');
             if (backBtn) {
-              sound.playMenuCancel();
+              uiAudio.playCancel();
               backBtn.click();
             }
           }

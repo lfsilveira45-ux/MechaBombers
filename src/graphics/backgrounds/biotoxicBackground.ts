@@ -308,7 +308,8 @@ export function createBiotoxicBackground(
       ctx.fillRect(rng() * w, rng() * h, 3, 3);
     }
   }, 'biotoxic_outer_deck_v2');
-  deckFloorTex.repeat.set(8, 8);
+  const deckRep = options?.isStoryOpenWorld ? 16 : 8;
+  deckFloorTex.repeat.set(deckRep, deckRep);
 
   const deckFloorNorm = getLabNormTex(256, 256, (ctx, w, h) => {
     ctx.fillStyle = '#888888';
@@ -323,7 +324,7 @@ export function createBiotoxicBackground(
       }
     }
   }, 2.2, 'biotoxic_outer_deck_norm_v2');
-  deckFloorNorm.repeat.set(8, 8);
+  deckFloorNorm.repeat.set(deckRep, deckRep);
 
   const corridorGrateTex = getLabTex(256, 256, (ctx, w, h) => {
     ctx.fillStyle = '#07120c';

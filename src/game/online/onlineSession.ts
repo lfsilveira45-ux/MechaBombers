@@ -1,8 +1,9 @@
-import { sound } from '../../audio/soundEngine';
+import { gameAudioEvents } from '../events/gameAudioEvents';
 import {
   ArenaTheme,
   CharacterId,
   InputDevice,
+  PlayerStats,
   PowerUpType,
   CellType,
 } from '../types';
@@ -133,6 +134,8 @@ class OnlineSessionManager {
 
   // Smooth remote player position interpolation for Guest clients
   private guestTargetCoords = new Map<number, { x: number; y: number }>();
+  private guestPlayerById = new Map<number, PlayerStats>();
+  private gridEncodeBuf: string[] = [];
   private prevGuestBombIds = new Set<string>();
   private prevGuestFlameCount = 0;
   private prevGuestRoundState: string = 'starting';
@@ -522,20 +525,24 @@ class OnlineSessionManager {
 
     const rows = state.grid.length;
     const cols = state.grid[0]?.length || 0;
-    let gridTypes = '';
+    const totalCells = rows * cols;
+    const buf = this.gridEncodeBuf;
+    buf.length = totalCells;
+    let cellIdx = 0;
     for (let y = 0; y < rows; y++) {
       const row = state.grid[y];
       for (let x = 0; x < cols; x++) {
-        gridTypes += encodeCellType(row[x].type);
+        buf[cellIdx++] = encodeCellType(row[x].type);
       }
     }
+    const gridTypes = buf.join('');
 
     const items: Array<[number, number, PowerUpType]> = [];
     if (state.activeItemKeys) {
       for (let i = 0; i < state.activeItemKeys.length; i++) {
         const cellKey: number = state.activeItemKeys[i];
-        const x = cellKey & 63;
-        const y = cellKey >> 6;
+        const x = cellKey & 255;
+        const y = cellKey >> 8;
         const item = state.grid[y]?.[x]?.item;
         if (item) items.push([x, y, item]);
       }
@@ -799,19 +806,19 @@ class OnlineSessionManager {
     state.suddenDeathBannerTimer = snap.suddenDeathBannerTimer || 0;
 
     if (prevRoundState === 'starting' && snap.roundState === 'active') {
-      sound.playWhistleStart();
-      sound.startMusic('battle', state.deathmatch?.arenaId || state.settings.theme);
+      gameAudioEvents.playWhistleStart();
+      gameAudioEvents.startMusic('battle', state.deathmatch?.arenaId || state.settings.theme);
     } else if (
       prevRoundState === 'active' &&
       (snap.roundState === 'round_over' || snap.roundState === 'match_over')
     ) {
-      sound.stopMusic();
+      gameAudioEvents.stopMusic();
       const isDefenseDestruction = Boolean(snap.deathmatch?.defense?.destroyedTowerTeam);
       if (!isDefenseDestruction) {
         if (snap.winnerPlayerId !== null || state.deathmatch?.winnerTeam) {
-          sound.playVictoryFanfare();
+          gameAudioEvents.playVictoryFanfare();
         } else {
-          sound.playPlayerDie();
+          gameAudioEvents.playPlayerDie();
         }
       }
     }
@@ -844,16 +851,22 @@ class OnlineSessionManager {
     }
     rebuildItemRegistry(state);
 
-    // Reconcile players + smooth target coords
+    // Reconcile players + smooth target coords via preallocated lookup Map
     if (Array.isArray(snap.players)) {
+      const byId = this.guestPlayerById;
+      byId.clear();
+      for (let i = 0; i < state.players.length; i++) {
+        byId.set(state.players[i].id, state.players[i]);
+      }
+
       for (let i = 0; i < snap.players.length; i++) {
         const sp = snap.players[i];
-        const target = state.players.find((p) => p.id === sp.id);
+        const target = byId.get(sp.id);
         if (!target) continue;
 
         const wasAlive = target.isAlive;
         if (wasAlive && !sp.isAlive) {
-          sound.playPlayerDie();
+          gameAudioEvents.playPlayerDie();
         }
         if (!wasAlive && sp.isAlive) {
           // Teleport cleanly on respawn
@@ -865,8 +878,8 @@ class OnlineSessionManager {
         const prevY = target.y;
         Object.assign(target, sp);
 
-        const dist = Math.hypot(sp.x - prevX, sp.y - prevY);
-        if (dist > 0.01 && dist < 2.2 && sp.isAlive && target.isAlive) {
+        const distSq = (sp.x - prevX) * (sp.x - prevX) + (sp.y - prevY) * (sp.y - prevY);
+        if (distSq > 0.0001 && distSq < 4.84 && sp.isAlive && target.isAlive) {
           // Keep current visual position slightly damped toward authoritative coordinate
           target.x = prevX;
           target.y = prevY;
@@ -889,7 +902,7 @@ class OnlineSessionManager {
         }
       }
       if (newBombSpawned && this.prevGuestBombIds.size >= 0) {
-        sound.playBombDrop();
+        gameAudioEvents.playBombDrop();
       }
       this.prevGuestBombIds = nextIds;
       state.bombs = snap.bombs;
@@ -897,7 +910,7 @@ class OnlineSessionManager {
 
     if (Array.isArray(snap.flames)) {
       if (snap.flames.length > this.prevGuestFlameCount) {
-        sound.playExplosion();
+        gameAudioEvents.playExplosion();
       }
       this.prevGuestFlameCount = snap.flames.length;
       state.flames = snap.flames;
@@ -930,10 +943,10 @@ class OnlineSessionManager {
         const destroyedNow = Boolean(snap.deathmatch.defense.destroyedTowerTeam);
         const announcedNow = Boolean(snap.deathmatch.defense.winnerAnnounced);
         if (destroyedNow && !this.prevGuestDefenseDestroyed) {
-          sound.playTowerCrystalOverload();
+          gameAudioEvents.playTowerCrystalOverload();
         }
         if (announcedNow && !this.prevGuestDefenseWinnerAnnounced) {
-          sound.playVictoryFanfare();
+          gameAudioEvents.playVictoryFanfare();
         }
         this.prevGuestDefenseDestroyed = destroyedNow;
         this.prevGuestDefenseWinnerAnnounced = announcedNow;
@@ -944,11 +957,21 @@ class OnlineSessionManager {
         const triggers = snap.deathmatch.audioTriggers || [];
         const last = triggers[triggers.length - 1];
         if (last?.kind === 'egg_warning') {
-          sound.playMountPickup();
+          gameAudioEvents.playMountPickup();
         } else if (last?.kind === 'item_warning') {
-          sound.playMenuSelect();
+          gameAudioEvents.playMenuSelect();
         }
       }
+    }
+  }
+
+  public stepGuestDefenseDestruction(state: GameState, dt: number): void {
+    const defense = state.deathmatch?.defense;
+    if (!defense?.destroyedTowerTeam) return;
+    const prevElapsed = defense.destructionElapsed;
+    defense.destructionElapsed += dt;
+    if (prevElapsed < 1.1 && defense.destructionElapsed >= 1.1) {
+      gameAudioEvents.playTowerCrystalExplosion();
     }
   }
 

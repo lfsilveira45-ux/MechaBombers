@@ -49,14 +49,14 @@ export interface FuseEnergyMaterials {
 }
 
 interface FusePBRMaterials extends FuseEnergyMaterials {
-  graphitePrimary: THREE.MeshPhysicalMaterial;
-  graphiteHighlight: THREE.MeshPhysicalMaterial;
+  graphitePrimary: THREE.MeshStandardMaterial;
+  graphiteHighlight: THREE.MeshStandardMaterial;
   graphiteDark: THREE.MeshStandardMaterial;
   cavityDark: THREE.MeshStandardMaterial;
   silverMetallic: THREE.MeshStandardMaterial;
   lightningHubDecal: THREE.MeshStandardMaterial;
-  visorScreen: THREE.MeshStandardMaterial;
-  visorGlass: THREE.MeshPhysicalMaterial;
+  visorScreen: THREE.MeshLambertMaterial;
+  visorGlass: THREE.MeshBasicMaterial;
 }
 
 function createFuseMaterials(): FusePBRMaterials {
@@ -67,25 +67,21 @@ function createFuseMaterials(): FusePBRMaterials {
   const hubTex = getFuseLightningHubTexture();
   const visorTex = getRobotVisorTexture('fuse', 'idle');
 
-  const graphitePrimary = new THREE.MeshPhysicalMaterial({
+  const graphitePrimary = new THREE.MeshStandardMaterial({
     color: 0x262938,
     roughness: 0.34,
     roughnessMap: carbonRough,
     metalness: 0.56,
-    clearcoat: 0.36,
-    clearcoatRoughness: 0.18,
     normalMap: carbonNormal,
     normalScale: new THREE.Vector2(0.42, 0.42),
     envMapIntensity: 1.02,
   });
 
-  const graphiteHighlight = new THREE.MeshPhysicalMaterial({
+  const graphiteHighlight = new THREE.MeshStandardMaterial({
     color: 0x33374c,
     roughness: 0.30,
     roughnessMap: armorRough,
     metalness: 0.58,
-    clearcoat: 0.42,
-    clearcoatRoughness: 0.16,
     normalMap: armorNormal,
     normalScale: new THREE.Vector2(0.32, 0.32),
     envMapIntensity: 1.08,
@@ -559,7 +555,6 @@ function buildHead(mats: FusePBRMaterials): LimbAssembly {
     const cheekHalo = createCharacterLedDiscHalo(0xffaa00, 0.052, 0.32, `chin_amber_halo_${s > 0 ? 'R' : 'L'}`);
     cheekHalo.position.set(0, 0, 0.015);
     cheekLightBay.add(cheekHalo);
-    ex.add(cheekHalo);
 
     head.add(cheekLightBay);
   }
@@ -635,14 +630,12 @@ function buildHead(mats: FusePBRMaterials): LimbAssembly {
     earBolt.rotation.y = s * (Math.PI / 2);
     earBolt.position.x = s * 0.040;
     markDetail(earBolt, `ear_lightning_bolt_${s > 0 ? 'R' : 'L'}`);
-    ex.add(earBolt);
     earPod.add(earBolt);
 
     const earHalo = createCharacterLedDiscHalo(0xffaa00, 0.112, 0.34, `ear_led_halo_${s > 0 ? 'R' : 'L'}`);
     earHalo.rotation.y = s * (Math.PI / 2);
     earHalo.position.x = s * 0.050;
     earPod.add(earHalo);
-    ex.add(earHalo);
 
     // Small circular silver bolt rivets around ear housing perimeter
     for (let bi = 0; bi < 4; bi++) {
@@ -784,7 +777,6 @@ function buildTorso(mats: FusePBRMaterials): LimbAssembly {
     upperGlowHalo.position.set(s * 0.115, 0.092, 0.132);
     upperGlowHalo.rotation.set(-0.22, s * 0.28, -s * 0.34);
     torso.add(upperGlowHalo);
-    ex.add(upperGlowHalo);
 
     // Lower angled yellow luminous rib bar below pectoral plate
     const lowerGlowFrame = new THREE.Mesh(
@@ -809,7 +801,6 @@ function buildTorso(mats: FusePBRMaterials): LimbAssembly {
     lowerGlowHalo.position.set(s * 0.109, -0.036, 0.133);
     lowerGlowHalo.rotation.set(0.08, s * 0.34, -s * 0.20);
     torso.add(lowerGlowHalo);
-    ex.add(lowerGlowHalo);
 
     // Silver armor bolts
     const bolt = new THREE.Mesh(
@@ -874,13 +865,11 @@ function buildTorso(mats: FusePBRMaterials): LimbAssembly {
   );
   chestBolt.position.z = 0.030;
   markDetail(chestBolt, 'chest_lightning_bolt');
-  ex.add(chestBolt);
   coreGrp.add(chestBolt);
 
   const chestCoreHalo = createCharacterLedOrbHalo(0xffaa00, 0.155, 0.42, 'chest_core_halo');
   chestCoreHalo.position.z = 0.036;
   coreGrp.add(chestCoreHalo);
-  ex.add(chestCoreHalo);
 
   torso.add(coreGrp);
 
@@ -1005,7 +994,6 @@ function buildTorso(mats: FusePBRMaterials): LimbAssembly {
     const coilBodyHalo = createCharacterLedOrbHalo(0xffaa00, 0.145, 0.24, `coil_body_halo_${s > 0 ? 'R' : 'L'}`);
     coilBodyHalo.position.y = 0.04;
     coilArm.add(coilBodyHalo);
-    ex.add(coilBodyHalo);
 
     // Top electrode dome + glowing terminal tip (origin point of electrical arcs)
     const electrodeCap = new THREE.Mesh(
@@ -1026,7 +1014,6 @@ function buildTorso(mats: FusePBRMaterials): LimbAssembly {
     const tipHalo = createCharacterLedOrbHalo(0xffd040, 0.095, 0.34, `coil_tip_halo_${s > 0 ? 'R' : 'L'}`);
     tipHalo.position.y = 0.180;
     coilArm.add(tipHalo);
-    ex.add(tipHalo);
 
     // Bottom silver conduit fitting port
     const bottomPort = new THREE.Mesh(
@@ -1191,7 +1178,6 @@ function buildTorso(mats: FusePBRMaterials): LimbAssembly {
   const waistHalo = createCharacterLedDiscHalo(0xffaa00, 0.052, 0.30, 'waist_amber_halo');
   waistHalo.position.set(0, -0.088, 0.139);
   torso.add(waistHalo);
-  ex.add(waistHalo);
 
   // Brushed Silver Center Pelvis / Codpiece Shield (signature contrast from reference!)
   const pelvisSilver = new THREE.Mesh(
@@ -1457,7 +1443,6 @@ function buildArm(mats: FusePBRMaterials, side: 'left' | 'right'): LimbAssembly 
   const forearmRingHalo = createCharacterLedOrbHalo(0xffaa00, 0.122, 0.26, `forearm_ring_halo_${side}`);
   forearmRingHalo.position.set(0, -0.018, 0);
   forearm.add(forearmRingHalo);
-  ex.add(forearmRingHalo);
 
   // Heavy metallic electric-yellow wrist cuff collar
   const wristYellowCuff = new THREE.Mesh(
@@ -1721,7 +1706,6 @@ function buildLeg(mats: FusePBRMaterials, side: 'left' | 'right'): LimbAssembly 
   shinHalo.position.set(0, -0.186, 0.086);
   shinHalo.rotation.x = -0.08;
   leg.add(shinHalo);
-  ex.add(shinHalo);
 
   // Subtle vertical luminous amber strips on upper inner/outer shin seam
   const innerShinGlow = new THREE.Mesh(
@@ -1841,7 +1825,6 @@ function buildLeg(mats: FusePBRMaterials, side: 'left' | 'right'): LimbAssembly 
   const toeHalo = createCharacterLedDiscHalo(0xffaa00, 0.084, 0.36, `toe_amber_halo_${side}`);
   toeHalo.position.set(0, -0.298, 0.148);
   leg.add(toeHalo);
-  ex.add(toeHalo);
 
   // Lugged dark graphite sole: center y = -0.326, height = 0.028 => bottom exactly -0.340!
   const soleBase = new THREE.Mesh(

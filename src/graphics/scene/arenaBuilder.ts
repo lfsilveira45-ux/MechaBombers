@@ -16,6 +16,12 @@ import { ArenaBackgroundController } from '../arenaBackgrounds';
 import { OccluderBox } from '../occlusionCuller';
 import { isArenaShadowTheme } from './lightingManager';
 import { mergeStaticGroupMeshes } from '../outlineUtils';
+import {
+  buildStoryDestructibleSet,
+  type StoryDestructibleSet,
+} from '../story/storyDestructibleModels';
+import { buildStoryWorldDecor } from '../story/storyWorldDecor';
+import { isSecretVaultPerimeterTile } from '../../game/story/storyWorldGenerator';
 
 export interface ActiveConveyorTexture {
   dir: string;
@@ -29,6 +35,7 @@ export interface BuiltArenaAssets {
   hardPillarsOutlineMesh: THREE.InstancedMesh | null;
   softBlocksMesh: THREE.InstancedMesh | null;
   softBlocksOutlineMesh: THREE.InstancedMesh | null;
+  storyDestructibles: StoryDestructibleSet | null;
 }
 
 let cachedIceMedallionCanvas: HTMLCanvasElement | null = null;
@@ -70,6 +77,7 @@ export function buildArenaMeshes(params: {
   const isGraveyard = theme === 'haunted_graveyard';
   const isToxic = theme === 'toxic_sewer';
   const isCandy = theme === 'candy_park';
+  const isCyber = theme === 'cyberpunk';
   const isTestRoom = theme === 'test_room';
   const isShadowTheme = shadowsEnabled && isArenaShadowTheme(theme);
 
@@ -78,69 +86,171 @@ export function buildArenaMeshes(params: {
   let softBlocksMesh: THREE.InstancedMesh | null = null;
   let softBlocksOutlineMesh: THREE.InstancedMesh | null = null;
 
-    // 1. Unified High-Performance Ground Plane with Theme-Specific PBR Maps
-    const groundGeom = new THREE.PlaneGeometry(cols, rows);
-    const floorMaps = getArenaFloorMaps(theme);
-    const isCyber = theme === 'cyberpunk';
-    const floorRepX = isMeadow || isLava || isFactory || isDesert || isCyber || isCandy ? cols / 2 : cols;
-    const floorRepY = isMeadow || isLava || isFactory || isDesert || isCyber || isCandy ? rows / 2 : rows;
+    const isStoryInterior = Boolean(state.story?.isShipInterior);
+    const isOpenStoryWorld = Boolean(state.story && !state.story.isShipInterior);
 
-    const floorMap = cloneTextureWithRepeat(floorMaps.map, floorRepX, floorRepY);
-    const floorNormal = cloneTextureWithRepeat(floorMaps.normalMap, floorRepX, floorRepY);
-    const floorRoughness = cloneTextureWithRepeat(floorMaps.roughnessMap, floorRepX, floorRepY);
-    const floorEmissive = floorMaps.emissiveMap
-      ? cloneTextureWithRepeat(floorMaps.emissiveMap, floorRepX, floorRepY)
-      : null;
+    // 1. Unified High-Performance Ground Plane (Arena / Deathmatch / Classic only — Story worlds render their own authentic scenario/ship floor!)
+    if (!isOpenStoryWorld && !isStoryInterior) {
+      const groundGeom = new THREE.PlaneGeometry(cols, rows);
+      const floorMaps = getArenaFloorMaps(theme);
+      const floorRepX = isMeadow || isLava || isFactory || isDesert || isCyber || isCandy ? cols / 2 : cols;
+      const floorRepY = isMeadow || isLava || isFactory || isDesert || isCyber || isCandy ? rows / 2 : rows;
 
-    const floorNormalStrength =
-      isMeadow ? 0.42 : theme === 'candy_park' ? 0.42 : isLava || isFactory || isCyber || isToxic ? 0.72 : isDesert || isIce ? 0.68 : isGraveyard ? 0.62 : 0.58;
-    const groundMat = new THREE.MeshStandardMaterial({
-      map: floorMap,
-      normalMap: floorNormal,
-      normalScale: new THREE.Vector2(floorNormalStrength, floorNormalStrength),
-      roughnessMap: floorRoughness,
-      roughness:
-        isIce
-          ? 0.28
-          : isCyber
-          ? 0.34
-          : isCandy
-          ? 0.34
-          : isToxic
-          ? 0.36
-          : isLava
-          ? 0.46
-          : isFactory
-          ? 0.42
-          : isTestRoom
-          ? 0.56
-          : isDesert
-          ? 0.58
-          : isGraveyard
-          ? 0.66
-          : isMeadow
-          ? 0.72
-          : 0.62,
-      metalness: isToxic ? 0.54 : isFactory ? 0.50 : isCyber ? 0.46 : theme === 'space_station' ? 0.28 : isLava ? 0.36 : isIce ? 0.08 : isDesert ? 0.08 : isTestRoom ? 0.03 : 0.06,
-      envMapIntensity: isMeadow ? 0.18 : isTestRoom ? 0.28 : isCandy ? 0.42 : isLava ? 0.44 : isFactory ? 0.48 : isToxic ? 0.52 : isCyber ? 0.56 : isIce ? 0.48 : isDesert ? 0.32 : isGraveyard ? 0.28 : 1.0,
-      emissiveMap: floorEmissive,
-      emissive: isLava ? 0xff5a0a : isIce ? 0xeaf4ff : isToxic ? 0x22c55e : isTestRoom ? 0xffffff : 0x000000,
-      emissiveIntensity: isLava ? 0.78 : isToxic ? 0.72 : isIce ? 0.22 : isTestRoom ? 0.14 : 0,
-    });
-    arenaDisposables.push(floorMap, floorNormal, floorRoughness);
-    if (floorEmissive) arenaDisposables.push(floorEmissive);
-    arenaDisposables.push(groundGeom, groundMat);
+      const floorMap = cloneTextureWithRepeat(floorMaps.map, floorRepX, floorRepY);
+      const floorNormal = cloneTextureWithRepeat(floorMaps.normalMap, floorRepX, floorRepY);
+      const floorRoughness = cloneTextureWithRepeat(floorMaps.roughnessMap, floorRepX, floorRepY);
+      const floorEmissive = floorMaps.emissiveMap
+        ? cloneTextureWithRepeat(floorMaps.emissiveMap, floorRepX, floorRepY)
+        : null;
 
-    const groundPlane = new THREE.Mesh(groundGeom, groundMat);
-    groundPlane.rotation.x = -Math.PI / 2;
-    groundPlane.position.set((cols - 1) / 2, 0, (rows - 1) / 2);
-    groundPlane.receiveShadow = isShadowTheme;
-    groundPlane.renderOrder = 2; // Draw floor AFTER solid pillars/blocks so Hardware Early-Z skips occluded floor tiles
-    groundPlane.matrixAutoUpdate = false;
-    groundPlane.updateMatrix();
-    arenaGroup.add(groundPlane);
+      const floorNormalStrength =
+        isMeadow ? 0.42 : theme === 'candy_park' ? 0.42 : isLava || isFactory || isCyber || isToxic ? 0.72 : isDesert || isIce ? 0.68 : isGraveyard ? 0.62 : 0.58;
+      const groundMat = new THREE.MeshStandardMaterial({
+        map: floorMap,
+        normalMap: floorNormal,
+        normalScale: new THREE.Vector2(floorNormalStrength, floorNormalStrength),
+        roughnessMap: floorRoughness,
+        roughness:
+          isIce
+            ? 0.28
+            : isCyber
+            ? 0.34
+            : isCandy
+            ? 0.34
+            : isToxic
+            ? 0.36
+            : isLava
+            ? 0.46
+            : isFactory
+            ? 0.42
+            : isTestRoom
+            ? 0.56
+            : isDesert
+            ? 0.58
+            : isGraveyard
+            ? 0.66
+            : isMeadow
+            ? 0.72
+            : 0.62,
+        metalness: isToxic ? 0.54 : isFactory ? 0.50 : isCyber ? 0.46 : theme === 'space_station' ? 0.28 : isLava ? 0.36 : isIce ? 0.08 : isDesert ? 0.08 : isTestRoom ? 0.03 : 0.06,
+        envMapIntensity: isMeadow ? 0.18 : isTestRoom ? 0.28 : isCandy ? 0.42 : isLava ? 0.44 : isFactory ? 0.48 : isToxic ? 0.52 : isCyber ? 0.56 : isIce ? 0.48 : isDesert ? 0.32 : isGraveyard ? 0.28 : 1.0,
+        emissiveMap: floorEmissive,
+        emissive: isLava ? 0xff5a0a : isIce ? 0xeaf4ff : isToxic ? 0x22c55e : isTestRoom ? 0xffffff : 0x000000,
+        emissiveIntensity: isLava ? 0.78 : isToxic ? 0.72 : isIce ? 0.22 : isTestRoom ? 0.14 : 0,
+      });
+      arenaDisposables.push(floorMap, floorNormal, floorRoughness);
+      if (floorEmissive) arenaDisposables.push(floorEmissive);
+      arenaDisposables.push(groundGeom, groundMat);
 
-    if (isIce) {
+      const groundPlane = new THREE.Mesh(groundGeom, groundMat);
+      groundPlane.rotation.x = -Math.PI / 2;
+      groundPlane.position.set((cols - 1) / 2, 0, (rows - 1) / 2);
+      groundPlane.receiveShadow = isShadowTheme;
+      groundPlane.renderOrder = 2; // Draw floor AFTER solid pillars/blocks so Hardware Early-Z skips occluded floor tiles
+      groundPlane.matrixAutoUpdate = false;
+      groundPlane.updateMatrix();
+      arenaGroup.add(groundPlane);
+    } else if (isOpenStoryWorld) {
+      // Flush canvas-style ground boundary guide lines (player walks on true scenario terrain directly)
+      const borderMat = new THREE.MeshBasicMaterial({
+        color: theme === 'lava' ? 0xf97316 : theme === 'candy_park' ? 0xf472b6 : theme === 'toxic_sewer' ? 0x4ade80 : 0x38bdf8,
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false,
+      });
+      const hStripGeo = new THREE.PlaneGeometry(cols + 0.12, 0.08);
+      const vStripGeo = new THREE.PlaneGeometry(0.08, rows + 0.12);
+      const strips: Array<[THREE.PlaneGeometry, number, number]> = [
+        [hStripGeo, (cols - 1) / 2, -0.52],
+        [hStripGeo, (cols - 1) / 2, rows - 0.48],
+        [vStripGeo, -0.52, (rows - 1) / 2],
+        [vStripGeo, cols - 0.48, (rows - 1) / 2],
+      ];
+      for (let si = 0; si < strips.length; si++) {
+        const [geo, sx, sz] = strips[si];
+        const m = new THREE.Mesh(geo, borderMat);
+        m.rotation.x = -Math.PI / 2;
+        m.position.set(sx, 0.015, sz);
+        m.renderOrder = 2;
+        m.matrixAutoUpdate = false;
+        m.updateMatrix();
+        arenaGroup.add(m);
+      }
+      arenaDisposables.push(borderMat, hStripGeo, vStripGeo);
+
+      // Enclosed Battle Arena floor rendered STRICTLY inside arenaBounds (outer open world keeps authentic planetary terrain!)
+      const arenaBounds = state.story?.arenaBounds;
+      if (arenaBounds) {
+        const aW = arenaBounds.maxX - arenaBounds.minX + 1;
+        const aD = arenaBounds.maxY - arenaBounds.minY + 1;
+        const aCX = (arenaBounds.minX + arenaBounds.maxX) / 2;
+        const aCZ = (arenaBounds.minY + arenaBounds.maxY) / 2;
+
+        const arenaFloorGeom = new THREE.PlaneGeometry(aW, aD);
+        const floorMaps = getArenaFloorMaps(theme);
+        const repScale = isMeadow || isLava || isFactory || isDesert || isCyber || isCandy ? 0.5 : 1;
+        const floorRepX = aW * repScale;
+        const floorRepY = aD * repScale;
+
+        const floorMap = cloneTextureWithRepeat(floorMaps.map, floorRepX, floorRepY);
+        const floorNormal = cloneTextureWithRepeat(floorMaps.normalMap, floorRepX, floorRepY);
+        const floorRoughness = cloneTextureWithRepeat(floorMaps.roughnessMap, floorRepX, floorRepY);
+        const floorEmissive = floorMaps.emissiveMap
+          ? cloneTextureWithRepeat(floorMaps.emissiveMap, floorRepX, floorRepY)
+          : null;
+
+        const floorNormalStrength =
+          isMeadow ? 0.42 : isCandy ? 0.42 : isLava || isFactory || isCyber || isToxic ? 0.72 : isDesert || isIce ? 0.68 : isGraveyard ? 0.62 : 0.58;
+        const arenaFloorMat = new THREE.MeshStandardMaterial({
+          map: floorMap,
+          normalMap: floorNormal,
+          normalScale: new THREE.Vector2(floorNormalStrength, floorNormalStrength),
+          roughnessMap: floorRoughness,
+          roughness: isIce ? 0.28 : isCyber || isCandy ? 0.34 : isToxic ? 0.36 : isLava ? 0.46 : isFactory ? 0.42 : isDesert ? 0.58 : isGraveyard ? 0.66 : isMeadow ? 0.72 : 0.62,
+          metalness: isToxic ? 0.54 : isFactory ? 0.5 : isCyber ? 0.46 : theme === 'space_station' ? 0.28 : isLava ? 0.36 : isIce || isDesert ? 0.08 : 0.06,
+          envMapIntensity: isMeadow ? 0.18 : isCandy ? 0.42 : isLava ? 0.44 : isFactory ? 0.48 : isToxic ? 0.52 : isCyber ? 0.56 : isIce ? 0.48 : isDesert ? 0.32 : isGraveyard ? 0.28 : 1.0,
+          emissiveMap: floorEmissive,
+          emissive: isLava ? 0xff5a0a : isIce ? 0xeaf4ff : isToxic ? 0x22c55e : 0x000000,
+          emissiveIntensity: isLava ? 0.78 : isToxic ? 0.72 : isIce ? 0.22 : 0,
+        });
+        arenaDisposables.push(floorMap, floorNormal, floorRoughness, arenaFloorGeom, arenaFloorMat);
+        if (floorEmissive) arenaDisposables.push(floorEmissive);
+
+        const arenaFloorPlane = new THREE.Mesh(arenaFloorGeom, arenaFloorMat);
+        arenaFloorPlane.rotation.x = -Math.PI / 2;
+        arenaFloorPlane.position.set(aCX, 0.008, aCZ);
+        arenaFloorPlane.receiveShadow = isShadowTheme;
+        arenaFloorPlane.renderOrder = 2;
+        arenaFloorPlane.matrixAutoUpdate = false;
+        arenaFloorPlane.updateMatrix();
+        arenaGroup.add(arenaFloorPlane);
+
+        // Subtle glowing approach guide lane ONLY on tech/industrial/cyber avenues
+        if (isCyber || isFactory || theme === 'space_station') {
+          const laneStart = Math.max(10.5, state.story?.ship.rampX ? state.story.ship.rampX + 1.5 : 10.5);
+          const laneLen = Math.max(1, arenaBounds.gateX - 1.0 - laneStart);
+          const guideMat = new THREE.MeshBasicMaterial({
+            color: theme === 'factory' ? 0xfbbf24 : 0x38bdf8,
+            transparent: true,
+            opacity: 0.22,
+            depthWrite: false,
+          });
+          const guideGeo = new THREE.PlaneGeometry(laneLen, 0.22);
+          for (const gy of [arenaBounds.gateMinY - 0.1, arenaBounds.gateMaxY + 0.1]) {
+            const lane = new THREE.Mesh(guideGeo, guideMat);
+            lane.rotation.x = -Math.PI / 2;
+            lane.position.set(laneStart + laneLen / 2, 0.012, gy);
+            lane.renderOrder = 2;
+            lane.matrixAutoUpdate = false;
+            lane.updateMatrix();
+            arenaGroup.add(lane);
+          }
+          arenaDisposables.push(guideGeo, guideMat);
+        }
+      }
+    }
+
+    if (isIce && !isOpenStoryWorld && !isStoryInterior) {
       // Subtle luminous central etched snowflake medallion on the white ice floor (canvas cached at module level)
       let flakeCanvas = cachedIceMedallionCanvas;
       if (!flakeCanvas) {
@@ -268,7 +378,8 @@ export function buildArenaMeshes(params: {
       }
     }
 
-    // 2. Decorative Stadium Perimeter Wall Surround & Corner Stadium Pylons (PBR Masonry Trim)
+    // 2. Decorative Stadium Perimeter Wall Surround & Corner Stadium Pylons (Classic/DM/Defense only — open canvas for Story worlds)
+    if (!isOpenStoryWorld && !isStoryInterior) {
     const curbMaps = getStadiumCurbMaps(theme);
     const stadiumBorderMat = new THREE.MeshStandardMaterial({
       map: curbMaps.map,
@@ -902,6 +1013,7 @@ export function buildArenaMeshes(params: {
       arenaDisposables.push(...mergedPerimeterGeoms);
     }
     arenaGroup.add(perimeterGroup);
+    } // End stadium perimeter group (omitted in Story open world & Bomber-One interior)
 
     // 3. High-Speed InstancedMesh for All Hard Pillars and Soft Blocks
     // Reduces draw calls from 2,500 down to 2, ensuring solid 60FPS!
@@ -911,8 +1023,10 @@ export function buildArenaMeshes(params: {
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
         const cell = state.grid[y][x];
-        if (cell.type === 'hard_block') {
-          hardBlockPositions.push({ x, y });
+        if (cell.type === 'hard_block' && !isStoryInterior) {
+          if (!isSecretVaultPerimeterTile(state.story, x, y)) {
+            hardBlockPositions.push({ x, y });
+          }
         } else if (cell.type === 'soft_block') {
           softBlockPositions.push({ x, y });
         }
@@ -971,12 +1085,38 @@ export function buildArenaMeshes(params: {
       hardPillarsOutlineMesh = null;
     }
 
-    // 1 single InstancedMesh with 3D ribbed/reinforced container geometry for all destructible soft brick blocks
-    const softMat = getSharedSoftBlockMaterial(theme);
-    const softGeom = getHighDefSoftBlockGeometry(true);
-    const softOutlineGeom = getHighDefSoftBlockOutlineGeometry(true);
+    // Custom multi-part 3D destructibles for Story Mode open-world sectors; classic ribbed crates elsewhere.
+    let storyDestructibles: StoryDestructibleSet | null = null;
+    if (isOpenStoryWorld) {
+      if (softBlockPositions.length > 0) {
+        storyDestructibles = buildStoryDestructibleSet(theme, softBlockPositions, 0, 0);
+        arenaGroup.add(storyDestructibles.group);
+        for (let i = 0; i < softBlockPositions.length; i++) {
+          const p = softBlockPositions[i];
+          const key = p.y * 256 + p.x;
+          softBlockIndexMap.set(key, i);
+          softBlockKeys.push(key);
+        }
+      }
+      softBlocksMesh = null;
+      softBlocksOutlineMesh = null;
 
-    if (softBlockPositions.length > 0) {
+      // Biome-authentic corridors, wards, structures & park decorations
+      const storyDecor = buildStoryWorldDecor({
+        theme,
+        state,
+        cols,
+        rows,
+        shadowsEnabled: isShadowTheme,
+      });
+      arenaGroup.add(storyDecor.group);
+      arenaDisposables.push(...storyDecor.disposables);
+    } else if (softBlockPositions.length > 0) {
+      // 1 single InstancedMesh with 3D ribbed/reinforced container geometry for classic/DM/Defense modes
+      const softMat = getSharedSoftBlockMaterial(theme);
+      const softGeom = getHighDefSoftBlockGeometry(true);
+      const softOutlineGeom = getHighDefSoftBlockOutlineGeometry(true);
+
       if (!isIce && !isGraveyard && !isCandy) {
         softBlocksOutlineMesh = new THREE.InstancedMesh(softOutlineGeom, outlineMat, softBlockPositions.length);
         softBlocksOutlineMesh.castShadow = false;
@@ -993,7 +1133,7 @@ export function buildArenaMeshes(params: {
 
       for (let i = 0; i < softBlockPositions.length; i++) {
         const p = softBlockPositions[i];
-        const key = p.y * 64 + p.x;
+        const key = p.y * 256 + p.x;
         dummy.position.set(p.x, 0.48, p.y);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
@@ -1032,12 +1172,14 @@ export function buildArenaMeshes(params: {
       maxY: -0.02,
       maxZ: rows - 0.55,
     });
-    staticArenaOccluders.push(
-      { minX: -1.3, minY: 0.02, minZ: -1.3, maxX: cols + 0.3, maxY: 0.68, maxZ: -0.7 },
-      { minX: -1.3, minY: 0.02, minZ: rows - 0.3, maxX: cols + 0.3, maxY: 0.68, maxZ: rows + 0.3 },
-      { minX: -1.3, minY: 0.02, minZ: -1.3, maxX: -0.7, maxY: 0.68, maxZ: rows + 0.3 },
-      { minX: cols - 0.3, minY: 0.02, minZ: -1.3, maxX: cols + 0.3, maxY: 0.68, maxZ: rows + 0.3 }
-    );
+    if (!isOpenStoryWorld && !isStoryInterior) {
+      staticArenaOccluders.push(
+        { minX: -1.3, minY: 0.02, minZ: -1.3, maxX: cols + 0.3, maxY: 0.68, maxZ: -0.7 },
+        { minX: -1.3, minY: 0.02, minZ: rows - 0.3, maxX: cols + 0.3, maxY: 0.68, maxZ: rows + 0.3 },
+        { minX: -1.3, minY: 0.02, minZ: -1.3, maxX: -0.7, maxY: 0.68, maxZ: rows + 0.3 },
+        { minX: cols - 0.3, minY: 0.02, minZ: -1.3, maxX: cols + 0.3, maxY: 0.68, maxZ: rows + 0.3 }
+      );
+    }
     for (let i = 0; i < hardBlockPositions.length; i++) {
       const p = hardBlockPositions[i];
       staticArenaOccluders.push({
@@ -1065,6 +1207,7 @@ export function buildArenaMeshes(params: {
     hardPillarsOutlineMesh,
     softBlocksMesh,
     softBlocksOutlineMesh,
+    storyDestructibles,
   };
 }
 

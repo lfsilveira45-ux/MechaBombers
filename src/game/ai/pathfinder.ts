@@ -18,8 +18,8 @@ export type ClaimPenaltyFn = (claimKey: number, penaltyAmount: number) => number
 export class BotPathfinder {
   private bfsVisited = new Int32Array(MAX_GRID_CELLS);
   private bfsVisitStamp = 1;
-  private bfsQueueIdx = new Int16Array(MAX_GRID_CELLS);
-  private bfsParentPos = new Int16Array(MAX_GRID_CELLS);
+  private bfsQueueIdx = new Int32Array(MAX_GRID_CELLS);
+  private bfsParentPos = new Int32Array(MAX_GRID_CELLS);
   private bfsDepth = new Uint8Array(MAX_GRID_CELLS);
 
   public reset() {
@@ -43,7 +43,7 @@ export class BotPathfinder {
     let pos = goalQueuePos;
     for (let i = len - 1; i >= 0; i--) {
       const idx = this.bfsQueueIdx[pos];
-      path[i] = { x: idx & 63, y: idx >> 6 };
+      path[i] = { x: idx & 255, y: idx >> 8 };
       pos = this.bfsParentPos[pos];
     }
     return path;
@@ -80,7 +80,7 @@ export class BotPathfinder {
         return false;
       }
 
-      elapsed += Math.hypot(step.x - prevX, step.y - prevY) * timePerStep;
+      elapsed += (i === 0 ? Math.hypot(step.x - prevX, step.y - prevY) : 1.0) * timePerStep;
       prevX = step.x;
       prevY = step.y;
 
@@ -125,7 +125,7 @@ export class BotPathfinder {
     const startIdx = startY * GRID_STRIDE + startX;
     const timePerStep = 1.0 / Math.max(1.0, getEffectiveBotSpeed(bot));
     const alignDist =
-      startX === Math.round(bot.x) && startY === Math.round(bot.y)
+      startX === Math.round(bot.x) && startY === Math.round(bot.y) && (bot.x !== startX || bot.y !== startY)
         ? Math.hypot(bot.x - startX, bot.y - startY)
         : 0;
     const initialTimeOffset = alignDist * timePerStep;
@@ -152,8 +152,8 @@ export class BotPathfinder {
     while (qHead < qTail) {
       const curIdx = this.bfsQueueIdx[qHead];
       const curDepth = this.bfsDepth[qHead];
-      const cx = curIdx & 63;
-      const cy = curIdx >> 6;
+      const cx = curIdx & 255;
+      const cy = curIdx >> 8;
 
       if (curDepth > 0 && dangerGrid[curIdx] >= SAFE_TIME) {
         return {
@@ -208,21 +208,26 @@ export class BotPathfinder {
     isEvading: boolean,
     lastMoveDir: Direction = bot.direction
   ): Direction {
-    while (queue.length > 0) {
-      const target = queue[0];
+    const qLen = queue.length;
+    let head = 0;
+    let resultDir: Direction = 'none';
+
+    while (head < qLen) {
+      const target = queue[head];
       const dx = target.x - bot.x;
       const dy = target.y - bot.y;
       const distSq = dx * dx + dy * dy;
-      const arrivalThreshold = isEvading && queue.length === 1 ? 0.10 : 0.18;
+      const remaining = qLen - head;
+      const arrivalThreshold = isEvading && remaining === 1 ? 0.10 : 0.18;
 
       if (distSq < arrivalThreshold * arrivalThreshold) {
-        queue.shift();
+        head++;
         continue;
       }
 
       // Skip already-occupied intermediate waypoint if already progressing cleanly toward the next node
-      if (queue.length > 1) {
-        const next = queue[1];
+      if (remaining > 1) {
+        const next = queue[head + 1];
         const rx = Math.round(bot.x);
         const ry = Math.round(bot.y);
         if (target.x === rx && target.y === ry && distSq < 0.28 * 0.28) {
@@ -230,7 +235,7 @@ export class BotPathfinder {
           const stepDy = next.y - target.y;
           const alignErr = stepDx !== 0 ? Math.abs(dy) : Math.abs(dx);
           if (alignErr < 0.24) {
-            queue.shift();
+            head++;
             continue;
           }
         }
@@ -248,14 +253,21 @@ export class BotPathfinder {
         const hWalkable = hazardMap.isWalkableTile(state, hStepX, ry, bot, isEvading, cols, rows);
         const vWalkable = hazardMap.isWalkableTile(state, rx, vStepY, bot, isEvading, cols, rows);
 
-        if (hWalkable && !vWalkable) return hDir;
-        if (vWalkable && !hWalkable) return vDir;
+        if (hWalkable && !vWalkable) {
+          resultDir = hDir;
+          break;
+        }
+        if (vWalkable && !hWalkable) {
+          resultDir = vDir;
+          break;
+        }
 
         if (hWalkable && vWalkable) {
           const hDanger = dangerGrid[ry * GRID_STRIDE + hStepX];
           const vDanger = dangerGrid[vStepY * GRID_STRIDE + rx];
           if (hDanger !== vDanger) {
-            return hDanger > vDanger ? hDir : vDir;
+            resultDir = hDanger > vDanger ? hDir : vDir;
+            break;
           }
         }
       }
@@ -264,20 +276,27 @@ export class BotPathfinder {
       const absX = Math.abs(dx);
       const absY = Math.abs(dy);
       if (lastMoveDir === hDir && absX > 0.12 && absY < absX + 0.18) {
-        return hDir;
+        resultDir = hDir;
+        break;
       }
       if (lastMoveDir === vDir && absY > 0.12 && absX < absY + 0.18) {
-        return vDir;
+        resultDir = vDir;
+        break;
       }
 
-      if (absX > absY) {
-        return hDir;
-      } else {
-        return vDir;
-      }
+      resultDir = absX > absY ? hDir : vDir;
+      break;
     }
 
-    return 'none';
+    if (head > 0) {
+      const rem = qLen - head;
+      for (let i = 0; i < rem; i++) {
+        queue[i] = queue[i + head];
+      }
+      queue.length = rem;
+    }
+
+    return resultDir;
   }
 
   public findLeastDangerousStep(
@@ -410,8 +429,8 @@ export class BotPathfinder {
     while (qHead < qTail && candidateCount < 8) {
       const curIdx = this.bfsQueueIdx[qHead];
       const curDepth = this.bfsDepth[qHead];
-      const cx = curIdx & 63;
-      const cy = curIdx >> 6;
+      const cx = curIdx & 255;
+      const cy = curIdx >> 8;
       const cell = state.grid[cy]?.[cx];
 
       if (
@@ -494,8 +513,8 @@ export class BotPathfinder {
     while (qHead < qTail && candidateCount < 8) {
       const curIdx = this.bfsQueueIdx[qHead];
       const curDepth = this.bfsDepth[qHead];
-      const cx = curIdx & 63;
-      const cy = curIdx >> 6;
+      const cx = curIdx & 255;
+      const cy = curIdx >> 8;
 
       if (dangerGrid[curIdx] >= SAFE_TIME) {
         for (let i = 0; i < 4; i++) {
@@ -585,8 +604,8 @@ export class BotPathfinder {
     while (qHead < qTail && candidateCount < 8) {
       const curIdx = this.bfsQueueIdx[qHead];
       const curDepth = this.bfsDepth[qHead];
-      const cx = curIdx & 63;
-      const cy = curIdx >> 6;
+      const cx = curIdx & 255;
+      const cy = curIdx >> 8;
 
       if (hazardMap.enemyTileGrid[curIdx] === 1 && dangerGrid[curIdx] >= SAFE_TIME) {
         const enemyKey = CLAIM_ENEMY | curIdx;

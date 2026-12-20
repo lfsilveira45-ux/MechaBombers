@@ -596,7 +596,7 @@ export function getRobotVisorTexture(charId: string, expression: VisorExpression
       }
     }
   });
-  tex.anisotropy = 8;
+  tex.anisotropy = 4;
   return tex;
 }
 

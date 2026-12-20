@@ -5,7 +5,7 @@ import {
   GraphicsQualityPreset,
   PostProcessingQuality,
 } from '../game/types';
-import { sound } from '../audio/soundEngine';
+import { uiAudio } from '../audio/gameAudioBridge';
 import type { SceneManager } from '../graphics/sceneManager';
 import { appResourceManager } from '../graphics/appResourceManager';
 
@@ -155,6 +155,16 @@ function loadInitialSettings(): GameSettings {
     // Ignore storage errors in restricted contexts
   }
 
+  let savedStoryAutoFitArenaCamera = true;
+  try {
+    const saf = localStorage.getItem('mb_story_autofit_arena_cam');
+    if (saf === 'true' || saf === 'false') {
+      savedStoryAutoFitArenaCamera = saf === 'true';
+    }
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+
   return {
     roundDuration: 180,
     roundsToWin: 3,
@@ -179,6 +189,7 @@ function loadInitialSettings(): GameSettings {
     showPerformanceMonitor: savedPerfMonitor,
     uiTheme: savedUiTheme,
     bombsDestroyItems: savedBombsDestroyItems,
+    storyAutoFitArenaCamera: savedStoryAutoFitArenaCamera,
   };
 }
 
@@ -192,8 +203,8 @@ export function useGameSettings(sceneManagerRef: MutableRefObject<SceneManager |
 
   // Sync initial volumes, theme class, and graphics context on mount
   useEffect(() => {
-    sound.setMusicVolume(settings.musicVolume);
-    sound.setSfxVolume(settings.sfxVolume);
+    uiAudio.setMusicVolume(settings.musicVolume);
+    uiAudio.setSfxVolume(settings.sfxVolume);
     document.documentElement.classList.toggle('dark', settings.uiTheme === 'dark');
     appResourceManager.configureGraphicsContext({
       graphicsPreset: settings.graphicsPreset,
@@ -205,13 +216,13 @@ export function useGameSettings(sceneManagerRef: MutableRefObject<SceneManager |
       setSettings((prev) => {
         const updated = { ...prev, ...newSettings };
         if (newSettings.musicVolume !== undefined) {
-          sound.setMusicVolume(newSettings.musicVolume);
+          uiAudio.setMusicVolume(newSettings.musicVolume);
           try {
             localStorage.setItem('mb_music_volume', String(newSettings.musicVolume));
           } catch {}
         }
         if (newSettings.sfxVolume !== undefined) {
-          sound.setSfxVolume(newSettings.sfxVolume);
+          uiAudio.setSfxVolume(newSettings.sfxVolume);
           try {
             localStorage.setItem('mb_sfx_volume', String(newSettings.sfxVolume));
           } catch {}
@@ -272,6 +283,14 @@ export function useGameSettings(sceneManagerRef: MutableRefObject<SceneManager |
         if (newSettings.bombsDestroyItems !== undefined) {
           try {
             localStorage.setItem('mb_bombs_destroy_items', String(newSettings.bombsDestroyItems));
+          } catch {}
+        }
+        if (newSettings.storyAutoFitArenaCamera !== undefined) {
+          try {
+            localStorage.setItem(
+              'mb_story_autofit_arena_cam',
+              String(newSettings.storyAutoFitArenaCamera)
+            );
           } catch {}
         }
 

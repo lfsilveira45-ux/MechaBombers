@@ -26,8 +26,8 @@ const DYNAMIC_MOUNT_PART_NAMES = new Set([
   'frontLeftFoot', 'frontRightFoot', 'backLeftFoot', 'backRightFoot',
   'leftArm', 'rightArm', 'leftWing', 'rightWing', 'leftWingOuter', 'rightWingOuter',
   'tail', 'tailSeg1', 'tailSeg2', 'tailSeg3', 'head', 'jaw', 'snout', 'whiskerLeft', 'whiskerRight',
-  'eyeLeft', 'eyeRight', 'earLeft', 'earRight', 'internalCannon', 'bazookaCannonEnergy',
-  'drill', 'drillEnergy', 'mane', 'chestCore', 'solleonSolarEnergy', 'borealisEnergy', 'umbraEnergy',
+  'eyeLeft', 'eyeRight', 'earLeft', 'earRight', 'internalCannon',
+  'drill', 'mane',
   'cannon', 'cannonBarrel', 'leftTread', 'rightTread',
 ]);
 
