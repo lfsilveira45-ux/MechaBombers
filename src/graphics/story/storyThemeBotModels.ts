@@ -979,161 +979,240 @@ export function createStoryThemeBotMesh(
     }
 
     /* ═══════════════════════════════════════════════════════════════
-     * 5. FACTORY — Steampunk Riveted-Iron Boiler Automaton
+     * 5. FACTORY — Planeta Ômega Automated Combat Robots (4 Archetypes)
      * ═══════════════════════════════════════════════════════════════ */
     case 'gear_automaton': {
       rig.bodyBaseY = 0.46;
       body.position.y = rig.bodyBaseY;
 
-      const ironMat = registerFlash(makeSculptMat(pCol, 'riveted_iron', 0.44, 0.78, 0.032));
-      const brassMat = registerFlash(makeSculptMat(sCol, 'gold_carved', 0.28, 0.88, 0.02));
-      const furnaceMat = makeSculptMat(vCol, 'magma', 0.24, 0.1, 0.02, vCol, 2.0);
-      const hoseMat = makeSculptMat(0x27272a, 'riveted_iron', 0.75, 0.25, 0.02);
+      const alloyMat = registerFlash(makeSculptMat(pCol, 'imperial_alloy', 0.30, 0.78, 0.022));
+      const trimMat = registerFlash(makeSculptMat(sCol, 'riveted_iron', 0.36, 0.82, 0.02));
+      const coreGlowMat = makeSculptMat(vCol, null, 0.14, 0.12, 0.01, vCol, 2.2);
+      const steelSlateMat = registerFlash(makeSculptMat(0x273449, 'riveted_iron', 0.42, 0.76, 0.02));
 
-      // Lathe-turned pressurized steam boiler torso
-      body.add(
-        new THREE.Mesh(
-          makeLatheHullGeo(
-            [
-              [0.14, -0.25],
-              [0.27, -0.14],
-              [0.31, 0.04],
-              [0.28, 0.22],
-              [0.17, 0.30],
-            ],
-            18,
-            1.06,
-            0.94
-          ),
-          ironMat
-        )
-      );
-
-      // Brass boiler bands
-      for (const y of [-0.12, 0.18]) {
-        const band = new THREE.Mesh(new THREE.TorusGeometry(0.285, 0.022, 8, 24), brassMat);
-        band.rotation.x = Math.PI / 2;
-        band.position.y = y;
-        body.add(band);
-      }
-
-      // Barred glowing furnace hatch in belly
-      const grate = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.17, 0.06), furnaceMat);
-      grate.position.set(0, -0.02, 0.27);
-      body.add(grate);
-      for (const bx of [-0.075, 0, 0.075]) {
-        const bar = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.20, 0.08), darkMetal);
-        bar.position.set(bx, -0.02, 0.28);
-        body.add(bar);
-      }
-
-      // Chest brass pressure gauge dial with red needle
-      const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.016, 6, 16), brassMat);
-      bezel.position.set(0.16, 0.14, 0.26);
-      body.add(bezel);
-      const face = new THREE.Mesh(new THREE.CircleGeometry(0.06, 14), makeSculptMat(0xfefce8, null, 0.35, 0.05));
-      face.position.set(0.16, 0.14, 0.262);
-      body.add(face);
-      const needle = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.048, 0.01), makeSculptMat(0xdc2626, null, 0.3, 0.1));
-      needle.position.set(0.168, 0.15, 0.266);
-      needle.rotation.z = -0.55;
-      body.add(needle);
-
-      // Twin curved brass smokestacks + braided pressure hoses
-      for (const s of [-1, 1]) {
-        const stackPts = [
-          new THREE.Vector3(s * 0.18, 0.22, -0.14),
-          new THREE.Vector3(s * 0.22, 0.42, -0.19),
-          new THREE.Vector3(s * 0.23, 0.56, -0.22),
-        ];
-        body.add(new THREE.Mesh(makeTaperedTubeGeo(stackPts, 0.052, 0.042, 10, 10), darkMetal));
-        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.052, 0.04, 10), brassMat);
-        cap.position.set(s * 0.23, 0.57, -0.22);
-        body.add(cap);
-
-        const hose = new THREE.Mesh(
-          makeTaperedTubeGeo(
-            [
-              new THREE.Vector3(s * 0.26, 0.05, 0.08),
-              new THREE.Vector3(s * 0.34, -0.06, -0.04),
-              new THREE.Vector3(s * 0.22, -0.16, -0.14),
-            ],
-            0.022,
-            0.022,
-            10,
-            6,
-            0.12,
-            10
-          ),
-          hoseMat
+      if (archetype === 'tank') {
+        // MechaLoader — Heavy industrial yellow/red hydraulic loader mech with pinch claws
+        body.add(
+          new THREE.Mesh(
+            makeLatheHullGeo(
+              [
+                [0.16, -0.24],
+                [0.32, -0.10],
+                [0.36, 0.08],
+                [0.33, 0.25],
+                [0.20, 0.32],
+              ],
+              16,
+              1.18,
+              0.94
+            ),
+            alloyMat
+          )
         );
-        body.add(hose);
+
+        const frontPlate = new THREE.Mesh(makeBeveledArmorPlateGeo(0.42, 0.26, 0.05, 0.72), trimMat);
+        frontPlate.position.set(0, 0.04, 0.28);
+        body.add(frontPlate);
+        const core = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.05, 12), coreGlowMat);
+        core.rotation.x = Math.PI / 2;
+        core.position.set(0, 0.04, 0.31);
+        body.add(core);
+
+        // Dual dorsal power exhausts
+        for (const s of [-1, 1]) {
+          const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.068, 0.30, 10), steelSlateMat);
+          stack.position.set(s * 0.18, 0.34, -0.18);
+          stack.rotation.x = -0.18;
+          body.add(stack);
+          const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.06, 0.05, 10), trimMat);
+          cap.position.set(s * 0.18, 0.50, -0.21);
+          body.add(cap);
+        }
+
+        const head = new THREE.Group();
+        rig.headBaseY = 0.38;
+        head.position.set(0, 0.38, 0.04);
+        head.add(new THREE.Mesh(makeBeveledArmorPlateGeo(0.32, 0.20, 0.14, 0.75), alloyMat));
+        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.062, 0.06), coreGlowMat);
+        visor.position.set(0, 0.02, 0.13);
+        head.add(visor);
+        rig.head = head;
+        body.add(head);
+
+        for (const s of [-1, 1]) {
+          const arm = new THREE.Group();
+          arm.position.set(s * 0.40, 0.12, 0);
+          const pauldron = new THREE.Mesh(makeBeveledArmorPlateGeo(0.22, 0.20, 0.045, 0.68), trimMat);
+          pauldron.rotation.y = s * Math.PI * 0.44;
+          arm.add(pauldron);
+          const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.055, 0.26, 10), steelSlateMat);
+          boom.position.y = -0.15;
+          arm.add(boom);
+          const claw = makeArticulatedHand(darkMetal, trimMat, coreGlowMat, s as -1 | 1, 2, 1.08);
+          claw.position.y = -0.28;
+          arm.add(claw);
+          body.add(arm);
+          if (s === -1) rig.leftArm = arm;
+          else rig.rightArm = arm;
+        }
+      } else if (archetype === 'striker') {
+        // Dronex — Agile cobalt/cyan aerodynamic hovering-thruster assault drone
+        rig.bodyBaseY = 0.56;
+        body.position.y = rig.bodyBaseY;
+
+        body.add(
+          new THREE.Mesh(
+            makeLatheHullGeo(
+              [
+                [0.10, -0.24],
+                [0.24, -0.06],
+                [0.28, 0.12],
+                [0.22, 0.26],
+                [0.11, 0.30],
+              ],
+              16,
+              1.12,
+              0.88
+            ),
+            alloyMat
+          )
+        );
+        const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.022, 8, 18), coreGlowMat);
+        coreRing.position.set(0, 0.06, 0.24);
+        body.add(coreRing);
+
+        // Swept aerodynamic thruster wings
+        for (const s of [-1, 1]) {
+          const wing = new THREE.Group();
+          wing.position.set(s * 0.24, 0.14, -0.10);
+          const fin = new THREE.Mesh(makeCurvedBladeGeo(0.42, 0.12, s * 0.06, 0.024, false), trimMat);
+          fin.rotation.z = -s * 1.12;
+          wing.add(fin);
+          const trimLed = new THREE.Mesh(makeCurvedBladeGeo(0.30, 0.032, s * 0.04, 0.014, false), coreGlowMat);
+          trimLed.position.set(s * 0.04, 0.02, 0.02);
+          trimLed.rotation.z = -s * 1.12;
+          wing.add(trimLed);
+          body.add(wing);
+          if (s === -1) rig.leftWing = wing;
+          else rig.rightWing = wing;
+        }
+
+        const head = new THREE.Group();
+        rig.headBaseY = 0.35;
+        head.position.set(0, 0.35, 0.04);
+        head.add(new THREE.Mesh(makeOrganicSkullGeo(0.17, 0.15, 0.21, 0.55, 0.20), alloyMat));
+        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.052, 0.07), coreGlowMat);
+        visor.position.set(0, 0.02, 0.19);
+        head.add(visor);
+        rig.head = head;
+        body.add(head);
+
+        for (const s of [-1, 1]) {
+          const arm = new THREE.Group();
+          arm.position.set(s * 0.30, 0.10, 0.02);
+          arm.add(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.038, 0.22, 10), steelSlateMat).translateY(-0.11));
+          const emitter = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.042, 0.12, 10), coreGlowMat);
+          emitter.position.y = -0.24;
+          arm.add(emitter);
+          body.add(arm);
+          if (s === -1) rig.leftArm = arm;
+          else rig.rightArm = arm;
+        }
+      } else if (archetype === 'walker') {
+        // MechaGuard — Armored slate-steel & orange fortress unit with visor slit and buckler pauldrons
+        body.add(
+          new THREE.Mesh(
+            makeLatheHullGeo(
+              [
+                [0.15, -0.25],
+                [0.27, -0.10],
+                [0.30, 0.08],
+                [0.28, 0.24],
+                [0.16, 0.30],
+              ],
+              16,
+              1.08,
+              0.92
+            ),
+            steelSlateMat
+          )
+        );
+        const chestBuckler = new THREE.Mesh(makeBeveledArmorPlateGeo(0.36, 0.26, 0.055, 0.78), alloyMat);
+        chestBuckler.position.set(0, 0.05, 0.25);
+        body.add(chestBuckler);
+        const reactorBar = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.055, 0.04), coreGlowMat);
+        reactorBar.position.set(0, 0.06, 0.285);
+        body.add(reactorBar);
+
+        const rotor = new THREE.Group();
+        rotor.position.set(0, 0.12, -0.30);
+        rotor.add(new THREE.Mesh(makeSpokedGearGeo(0.24, 0.065, 8, 0.04), trimMat));
+        body.add(rotor);
+        rig.backProp = rotor;
+
+        const head = new THREE.Group();
+        rig.headBaseY = 0.36;
+        head.position.set(0, 0.36, 0.03);
+        head.add(new THREE.Mesh(makeBeveledArmorPlateGeo(0.28, 0.22, 0.13, 0.72), steelSlateMat));
+        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.048, 0.06), coreGlowMat);
+        visor.position.set(0, 0.02, 0.12);
+        head.add(visor);
+        rig.head = head;
+        body.add(head);
+
+        for (const s of [-1, 1]) {
+          const arm = new THREE.Group();
+          arm.position.set(s * 0.34, 0.11, 0);
+          const shield = new THREE.Mesh(makeBeveledArmorPlateGeo(0.18, 0.24, 0.045, 0.76), trimMat);
+          shield.rotation.y = s * Math.PI * 0.45;
+          arm.add(shield);
+          const gauntlet = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.24, 0.14), alloyMat);
+          gauntlet.position.y = -0.18;
+          arm.add(gauntlet);
+          body.add(arm);
+          if (s === -1) rig.leftArm = arm;
+          else rig.rightArm = arm;
+        }
+      } else {
+        // Robo-Bomba ('scout') — Fast crimson/amber bomb-chassis demolition bot
+        body.add(new THREE.Mesh(new THREE.SphereGeometry(0.27, 16, 14), alloyMat));
+        const band = new THREE.Mesh(new THREE.TorusGeometry(0.265, 0.028, 8, 22), trimMat);
+        band.rotation.x = Math.PI / 2;
+        body.add(band);
+
+        const fuseStack = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.085, 0.18, 10), steelSlateMat);
+        fuseStack.position.set(0, 0.26, -0.06);
+        body.add(fuseStack);
+        const beaconTip = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 8), coreGlowMat);
+        beaconTip.position.set(0, 0.37, -0.06);
+        body.add(beaconTip);
+
+        const head = new THREE.Group();
+        rig.headBaseY = 0.24;
+        head.position.set(0, 0.24, 0.10);
+        head.add(new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 12), steelSlateMat));
+        const optic = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), coreGlowMat);
+        optic.position.set(0, 0.02, 0.12);
+        head.add(optic);
+        rig.head = head;
+        body.add(head);
+
+        for (const s of [-1, 1]) {
+          const arm = new THREE.Group();
+          arm.position.set(s * 0.29, 0.04, 0.04);
+          arm.add(new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.036, 0.20, 8), trimMat).translateY(-0.10));
+          const clamp = makeArticulatedHand(darkMetal, trimMat, coreGlowMat, s as -1 | 1, 2, 0.84);
+          clamp.position.y = -0.22;
+          arm.add(clamp);
+          body.add(arm);
+          if (s === -1) rig.leftArm = arm;
+          else rig.rightArm = arm;
+        }
       }
 
-      // Rotating spoked beveled dorsal cogwheel
-      const cog = new THREE.Group();
-      cog.position.set(0, 0.14, -0.32);
-      const gearMesh = new THREE.Mesh(makeSpokedGearGeo(0.28, 0.075, 10, 0.045), brassMat);
-      gearMesh.position.z = -0.022;
-      cog.add(gearMesh);
-      cog.add(new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.09, 10), darkMetal).rotateX(Math.PI / 2));
-      body.add(cog);
-      rig.backProp = cog;
-
-      // Bolted brass cyclops dome head with glowing shutter lens
-      const head = new THREE.Group();
-      rig.headBaseY = 0.36;
-      head.position.set(0, 0.36, 0.03);
-      head.add(
-        new THREE.Mesh(
-          makeLatheHullGeo(
-            [
-              [0.18, -0.08],
-              [0.20, 0.04],
-              [0.17, 0.16],
-              [0.06, 0.22],
-            ],
-            14
-          ),
-          brassMat
-        )
-      );
-      const lensHousing = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.024, 8, 18), darkMetal);
-      lensHousing.position.set(0, 0.05, 0.19);
-      head.add(lensHousing);
-      const lens = new THREE.Mesh(new THREE.SphereGeometry(0.082, 12, 10), furnaceMat);
-      lens.scale.z = 0.55;
-      lens.position.set(0, 0.05, 0.18);
-      head.add(lens);
       for (const s of [-1, 1]) {
-        const earValve = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.06, 10), darkMetal);
-        earValve.rotation.z = Math.PI / 2;
-        earValve.position.set(s * 0.21, 0.05, 0);
-        head.add(earValve);
-      }
-      rig.head = head;
-      body.add(head);
-
-      // Hydraulic piston arms with wrench-clamp hands
-      for (const s of [-1, 1]) {
-        const arm = new THREE.Group();
-        arm.position.set(s * 0.35, 0.10, 0);
-        const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), ironMat);
-        arm.add(pauldron);
-        const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.24, 10), brassMat);
-        piston.position.y = -0.14;
-        arm.add(piston);
-        const clamp = makeArticulatedHand(darkMetal, brassMat, brassMat, s as -1 | 1, 2, 0.92);
-        clamp.position.y = -0.26;
-        arm.add(clamp);
-        body.add(arm);
-        if (s === -1) rig.leftArm = arm;
-        else rig.rightArm = arm;
-      }
-
-      for (const s of [-1, 1]) {
-        const leg = addPlateArmorLeg(darkMetal, ironMat, brassMat, darkMetal, 1.04);
-        leg.position.set(s * 0.15, 0.30, 0);
+        const leg = addPlateArmorLeg(darkMetal, steelSlateMat, trimMat, darkMetal, archetype === 'tank' ? 1.10 : 1.0);
+        leg.position.set(s * (archetype === 'tank' ? 0.17 : 0.14), 0.30, 0);
         root.add(leg);
         if (s === -1) rig.leftLeg = leg;
         else rig.rightLeg = leg;

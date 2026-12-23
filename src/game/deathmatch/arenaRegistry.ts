@@ -99,8 +99,8 @@ export const DEATHMATCH_ARENA_REGISTRY: Record<DeathmatchArenaId, DeathmatchAren
   ),
   lava: buildDeathmatchArenaDefinition(
     'lava',
-    'Forja vulcânica aberta sem pilares nem blocos — combate livre em terreno de magma',
-    'Open volcanic forge with zero pillars or blocks — free combat on magma stone'
+    'Planície infernal aberta sem pilares nem blocos — combate livre em terreno de magma',
+    'Open infernal plain with zero pillars or blocks — free combat on magma stone'
   ),
   factory: buildDeathmatchArenaDefinition(
     'factory',

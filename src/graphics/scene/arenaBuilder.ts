@@ -155,7 +155,7 @@ export function buildArenaMeshes(params: {
       const borderMat = new THREE.MeshBasicMaterial({
         color: theme === 'lava' ? 0xf97316 : theme === 'candy_park' ? 0xf472b6 : theme === 'toxic_sewer' ? 0x4ade80 : 0x38bdf8,
         transparent: true,
-        opacity: 0.45,
+        opacity: theme === 'lava' ? 0.14 : 0.45,
         depthWrite: false,
       });
       const hStripGeo = new THREE.PlaneGeometry(cols + 0.12, 0.08);
@@ -246,6 +246,36 @@ export function buildArenaMeshes(params: {
             arenaGroup.add(lane);
           }
           arenaDisposables.push(guideGeo, guideMat);
+        }
+
+        if (isFactory) {
+          const rimLedMat = new THREE.MeshBasicMaterial({
+            color: 0x38bdf8,
+            transparent: true,
+            opacity: 0.38,
+            depthWrite: false,
+          });
+          const hRimGeo = new THREE.PlaneGeometry(aW + 0.16, 0.16);
+          const vRimGeo = new THREE.PlaneGeometry(0.16, aD + 0.16);
+          for (const rz of [arenaBounds.minY - 0.42, arenaBounds.maxY + 0.42]) {
+            const strip = new THREE.Mesh(hRimGeo, rimLedMat);
+            strip.rotation.x = -Math.PI / 2;
+            strip.position.set(aCX, 0.015, rz);
+            strip.renderOrder = 2;
+            strip.matrixAutoUpdate = false;
+            strip.updateMatrix();
+            arenaGroup.add(strip);
+          }
+          for (const rx of [arenaBounds.minX - 0.42, arenaBounds.maxX + 0.42]) {
+            const strip = new THREE.Mesh(vRimGeo, rimLedMat);
+            strip.rotation.x = -Math.PI / 2;
+            strip.position.set(rx, 0.015, aCZ);
+            strip.renderOrder = 2;
+            strip.matrixAutoUpdate = false;
+            strip.updateMatrix();
+            arenaGroup.add(strip);
+          }
+          arenaDisposables.push(rimLedMat, hRimGeo, vRimGeo);
         }
       }
     }
@@ -523,15 +553,29 @@ export function buildArenaMeshes(params: {
       );
     }
 
-    // Shared geometries/materials for Volcanic Foundry corner cauldron pedestals
-    const lavaPlinthGeom = isLava ? new THREE.CylinderGeometry(0.56, 0.72, 0.34, 8) : null;
-    const lavaColumnGeom = isLava ? new THREE.CylinderGeometry(0.32, 0.44, 0.92, 8) : null;
-    const lavaBasinGeom = isLava ? new THREE.CylinderGeometry(0.64, 0.40, 0.44, 12) : null;
-    const lavaRimGeom = isLava ? new THREE.TorusGeometry(0.58, 0.08, 8, 18) : null;
+    // Shared geometries/materials for Volcanic corner pedestals (natural basalt crystal braziers in Story Mode; classic cauldron in Arena Mode)
+    const isStoryLava = isLava && isOpenStoryWorld;
+    const lavaPlinthGeom = isLava ? new THREE.CylinderGeometry(isStoryLava ? 0.62 : 0.56, isStoryLava ? 0.80 : 0.72, 0.34, isStoryLava ? 6 : 8) : null;
+    const lavaColumnGeom = isLava ? new THREE.CylinderGeometry(isStoryLava ? 0.36 : 0.32, isStoryLava ? 0.50 : 0.44, 0.92, isStoryLava ? 6 : 8) : null;
+    const lavaBasinGeom = isLava ? new THREE.CylinderGeometry(0.64, 0.40, 0.44, isStoryLava ? 7 : 12) : null;
+    const lavaRimGeom = isLava ? new THREE.TorusGeometry(0.58, 0.08, isStoryLava ? 6 : 8, isStoryLava ? 8 : 18) : null;
     if (lavaRimGeom) lavaRimGeom.rotateX(Math.PI / 2);
-    const lavaBowlGeom = isLava ? new THREE.SphereGeometry(0.50, 16, 12) : null;
-    const lavaStoneMat = isLava ? new THREE.MeshStandardMaterial({ color: 0x3b3539, roughness: 0.68, metalness: 0.32 }) : null;
-    const lavaBronzeMat = isLava ? new THREE.MeshStandardMaterial({ color: 0x6b5342, roughness: 0.34, metalness: 0.64 }) : null;
+    const lavaBowlGeom = isLava ? new THREE.SphereGeometry(0.50, isStoryLava ? 8 : 16, isStoryLava ? 6 : 12) : null;
+    const lavaCrystalGeom = isStoryLava ? new THREE.ConeGeometry(0.18, 0.68, 5) : null;
+    const lavaStoneMat = isLava
+      ? new THREE.MeshStandardMaterial({
+          color: isStoryLava ? 0x24191b : 0x3b3539,
+          roughness: isStoryLava ? 0.88 : 0.68,
+          metalness: isStoryLava ? 0.12 : 0.32,
+        })
+      : null;
+    const lavaBronzeMat = isLava
+      ? new THREE.MeshStandardMaterial({
+          color: isStoryLava ? 0x170f11 : 0x6b5342,
+          roughness: isStoryLava ? 0.74 : 0.34,
+          metalness: isStoryLava ? 0.18 : 0.64,
+        })
+      : null;
     const lavaCauldronGlowMat = isLava
       ? new THREE.MeshStandardMaterial({
           color: 0xffe46b,
@@ -551,6 +595,7 @@ export function buildArenaMeshes(params: {
         lavaBronzeMat!,
         lavaCauldronGlowMat!
       );
+      if (lavaCrystalGeom) arenaDisposables.push(lavaCrystalGeom);
     }
 
     // Shared geometries/materials for Mechanized Factory low-profile corner caps
@@ -831,6 +876,15 @@ export function buildArenaMeshes(params: {
         lBowl.scale.set(1, 0.40, 1);
 
         pylon.add(lPlinth, lCol, lBasin, lRim, lBowl);
+        if (isStoryLava && lavaCrystalGeom) {
+          for (let ci = 0; ci < 3; ci++) {
+            const ang = (ci / 3) * Math.PI * 2 + 0.4;
+            const cShard = new THREE.Mesh(lavaCrystalGeom, lavaCauldronGlowMat!);
+            cShard.position.set(Math.cos(ang) * 0.16, 1.82 - ci * 0.05, Math.sin(ang) * 0.16);
+            cShard.rotation.set(Math.sin(ang) * 0.24, ang, -Math.cos(ang) * 0.24);
+            pylon.add(cShard);
+          }
+        }
       } else if (isFactory) {
         const fPlinth = new THREE.Mesh(factoryCornerPlinthGeom!, factoryCapArmorMat!);
         fPlinth.position.y = 0.36;

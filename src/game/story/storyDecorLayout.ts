@@ -12,6 +12,8 @@ import type { GameState } from '../engine/types';
 import { createSectorPuzzleBlueprint } from './storyPuzzles';
 import {
   buildStoryWorldLayout,
+  isLavaWalkableTile,
+  isToxicCanalTile,
   type OrganizedPlotRect,
   type StoryWorldInfrastructureLayout,
 } from './storyWorldLayout';
@@ -126,11 +128,13 @@ export class StoryDecorPlacerCore {
         markRect(this.groundBlocked, h.x - 2, h.y - 2, h.x + 2, h.y + 2);
       }
 
-      // 4. Main West->East exploration highway & North->South boulevard
-      markRect(hardBlocked, 15, 48, 135, 56);
-      markRect(hardBlocked, 80, 15, 88, 89);
-      markRect(this.groundBlocked, 16, 49, 134, 55);
-      markRect(this.groundBlocked, 81, 16, 87, 88);
+      // 4. Fallback main West->East & North->South boulevard only when no bespoke biome layout is supplied
+      if (!layout) {
+        markRect(hardBlocked, 15, 48, 135, 56);
+        markRect(hardBlocked, 80, 15, 88, 89);
+        markRect(this.groundBlocked, 16, 49, 134, 55);
+        markRect(this.groundBlocked, 81, 16, 87, 88);
+      }
 
       // 5. Battle Arena interior + surrounding walkway ring
       const ab = story.arenaBounds ?? {
@@ -262,6 +266,22 @@ export class StoryDecorPlacerCore {
     if (radius > 0) {
       this.occupied.push({ x, z, r: radius });
     }
+  }
+
+  public tryPlaceExact(params: {
+    x: number;
+    z: number;
+    minClearance: number;
+    selfRadius: number;
+    scale: number;
+    rotY?: number;
+    tintIndex?: number;
+    isGroundDecal?: boolean;
+  }): DecorPlacement | null {
+    const { x, z, minClearance, selfRadius, scale, rotY = 0, tintIndex = 0, isGroundDecal = false } = params;
+    if (!this.isClear(x, z, minClearance, selfRadius, isGroundDecal)) return null;
+    this.occupy(x, z, selfRadius);
+    return { x, z, rotY, scale, tintIndex, yOffset: 0 };
   }
 
   public scatter(params: {
@@ -502,26 +522,28 @@ export function computeStoryDecorPlan(
 
   switch (theme) {
     case 'meadow': {
-      // Prehistoric Wilderness: Cohesive forest groves (`forest_grove`) + outer treeline; ZERO buildings/fences/lights!
+      // Prehistoric Wilderness: Dense multi-species forest groves (`forest_grove`) + outer perimeter treeline (`forest_border`)
       const groveTrees = placer.scatterInRects({
         rects: layout.organizedPlots,
         kind: 'forest_grove',
-        count: 46,
-        minClearance: 2,
-        selfRadius: 2.5,
-        scaleMin: 0.92,
-        scaleMax: 1.48,
-        paletteLen: 4,
+        count: 162,
+        minClearance: 1,
+        selfRadius: 1.64,
+        scaleMin: 0.84,
+        scaleMax: 1.52,
+        paletteLen: 6,
       });
-      const rimTrees = placer.scatter({
-        count: 14,
-        minClearance: 3,
-        selfRadius: 2.8,
-        scaleMin: 0.9,
-        scaleMax: 1.38,
-        paletteLen: 4,
+      const borderTrees = placer.scatterInRects({
+        rects: layout.organizedPlots,
+        kind: 'forest_border',
+        count: 72,
+        minClearance: 1,
+        selfRadius: 1.78,
+        scaleMin: 0.88,
+        scaleMax: 1.54,
+        paletteLen: 6,
       });
-      const trees = [...groveTrees, ...rimTrees];
+      const trees = [...groveTrees, ...borderTrees];
       record('trees', trees, 0.72);
 
       const cycads = [
@@ -529,44 +551,120 @@ export function computeStoryDecorPlan(
           anchors: trees,
           perAnchorMin: 1,
           perAnchorMax: 2,
-          radiusMin: 2.1,
-          radiusMax: 3.7,
-          minClearance: 2,
-          selfRadius: 1.15,
-          scaleMin: 0.76,
-          scaleMax: 1.24,
-          paletteLen: 3,
-          maxTotal: 42,
+          radiusMin: 1.8,
+          radiusMax: 3.4,
+          minClearance: 1,
+          selfRadius: 1.08,
+          scaleMin: 0.74,
+          scaleMax: 1.28,
+          paletteLen: 4,
+          maxTotal: 68,
         }),
         ...placer.scatterInRects({
           rects: layout.organizedPlots,
           kind: 'forest_grove',
-          count: 14,
-          minClearance: 2,
-          selfRadius: 1.25,
+          count: 26,
+          minClearance: 1,
+          selfRadius: 1.15,
           scaleMin: 0.78,
-          scaleMax: 1.2,
-          paletteLen: 3,
+          scaleMax: 1.24,
+          paletteLen: 4,
         }),
       ];
       record('cycads', cycads, 0.56);
 
-      // Giant ribcage arches & dino skulls are rendered by `layout.landmarks`!
-      // Keep fossils slot for mossy stratified fossil rock outcrops tucked near forest groves
+      // Multi-lobed leafy prehistoric bushes softening grove edges & natural clearings (non-solid visual volume near trees)
+      record(
+        'bushes',
+        [
+          ...placer.scatterAroundAnchors({
+            anchors: trees,
+            perAnchorMin: 1,
+            perAnchorMax: 2,
+            radiusMin: 1.25,
+            radiusMax: 2.8,
+            minClearance: 1,
+            selfRadius: 0.85,
+            scaleMin: 0.78,
+            scaleMax: 1.38,
+            isGroundDecal: true,
+            paletteLen: 4,
+            maxTotal: 88,
+          }),
+          ...placer.scatterInRects({
+            rects: layout.organizedPlots,
+            kind: 'forest_grove',
+            count: 34,
+            minClearance: 1,
+            selfRadius: 0.9,
+            scaleMin: 0.72,
+            scaleMax: 1.28,
+            isGroundDecal: true,
+            paletteLen: 4,
+          }),
+        ],
+        0
+      );
+
+      // Mossy stratified fossil rock outcrops tucked along forest groves & border clearings
       record(
         'fossils',
-        placer.scatterInRects({
-          rects: layout.organizedPlots,
-          kind: 'forest_grove',
-          count: 12,
-          minClearance: 2,
-          selfRadius: 2.0,
-          scaleMin: 0.85,
-          scaleMax: 1.25,
-          paletteLen: 3,
-        }),
+        [
+          ...placer.scatterInRects({
+            rects: layout.organizedPlots,
+            kind: 'forest_grove',
+            count: 16,
+            minClearance: 2,
+            selfRadius: 1.9,
+            scaleMin: 0.84,
+            scaleMax: 1.28,
+            paletteLen: 3,
+          }),
+          ...placer.scatterInRects({
+            rects: layout.organizedPlots,
+            kind: 'forest_border',
+            count: 8,
+            minClearance: 1,
+            selfRadius: 1.9,
+            scaleMin: 0.86,
+            scaleMax: 1.26,
+            paletteLen: 3,
+          }),
+        ],
         0.88
       );
+
+      // Fractured mossy boulders clustered around trees & meadow flanks (preserving wide trail clearance)
+      record(
+        'boulders',
+        [
+          ...placer.scatterAroundAnchors({
+            anchors: trees,
+            perAnchorMin: 0,
+            perAnchorMax: 1,
+            radiusMin: 1.5,
+            radiusMax: 3.1,
+            minClearance: 1,
+            selfRadius: 1.45,
+            scaleMin: 0.65,
+            scaleMax: 1.22,
+            paletteLen: 3,
+            maxTotal: 32,
+          }),
+          ...placer.scatterInRects({
+            rects: layout.organizedPlots,
+            kind: 'forest_border',
+            count: 14,
+            minClearance: 1,
+            selfRadius: 1.45,
+            scaleMin: 0.72,
+            scaleMax: 1.32,
+            paletteLen: 3,
+          }),
+        ],
+        0.58
+      );
+
       record(
         'ferns',
         [
@@ -574,38 +672,81 @@ export function computeStoryDecorPlan(
             anchors: trees,
             perAnchorMin: 1,
             perAnchorMax: 3,
-            radiusMin: 1.1,
+            radiusMin: 1.0,
             radiusMax: 2.8,
             minClearance: 1,
-            selfRadius: 0.4,
-            scaleMin: 0.7,
-            scaleMax: 1.32,
+            selfRadius: 0.38,
+            scaleMin: 0.68,
+            scaleMax: 1.38,
             isGroundDecal: true,
             paletteLen: 4,
-            maxTotal: 120,
+            maxTotal: 165,
           }),
           ...placer.scatterInRects({
             rects: layout.organizedPlots,
             kind: 'forest_grove',
-            count: 65,
+            count: 96,
             minClearance: 1,
-            selfRadius: 0.45,
+            selfRadius: 0.42,
             scaleMin: 0.68,
-            scaleMax: 1.25,
+            scaleMax: 1.32,
+            isGroundDecal: true,
+            paletteLen: 4,
+          }),
+          ...placer.scatterInRects({
+            rects: layout.organizedPlots,
+            kind: 'forest_border',
+            count: 48,
+            minClearance: 1,
+            selfRadius: 0.42,
+            scaleMin: 0.7,
+            scaleMax: 1.28,
             isGroundDecal: true,
             paletteLen: 4,
           }),
         ],
         0
       );
+
+      // Tall sunlit prehistoric grass tufts framing clearings, boulders & trails
+      record(
+        'grass',
+        [
+          ...placer.scatterAroundAnchors({
+            anchors: trees,
+            perAnchorMin: 1,
+            perAnchorMax: 2,
+            radiusMin: 1.15,
+            radiusMax: 3.6,
+            minClearance: 1,
+            selfRadius: 0.32,
+            scaleMin: 0.72,
+            scaleMax: 1.42,
+            isGroundDecal: true,
+            paletteLen: 4,
+            maxTotal: 160,
+          }),
+          ...placer.scatter({
+            count: 130,
+            minClearance: 1,
+            selfRadius: 0.36,
+            scaleMin: 0.7,
+            scaleMax: 1.32,
+            isGroundDecal: true,
+            paletteLen: 4,
+          }),
+        ],
+        0
+      );
+
       record(
         'flowers',
         placer.scatter({
-          count: 140,
+          count: 165,
           minClearance: 1,
           selfRadius: 0.3,
           scaleMin: 0.72,
-          scaleMax: 1.25,
+          scaleMax: 1.28,
           isGroundDecal: true,
           paletteLen: 4,
         }),
@@ -615,29 +756,40 @@ export function computeStoryDecorPlan(
     }
 
     case 'lava': {
-      // Small/medium volcanoes & obsidian spires are rendered systematically by `layout.landmarks`,
-      // and molten magma rivers by `layout.canals`. Avoid unorganized duplicate vents/arches!
+      // Pure natural volcanic archipelago: basalt outcrops & glowing magma fissures stay on island shelves,
+      // ZERO industrial pipes/arches/vents! Open magma ocean straits outside islands/bridges are sealed solid.
       slots.vents = [];
       slots.arches = [];
+
+      for (let z = 0; z < rows; z++) {
+        for (let x = 0; x < cols; x++) {
+          if (!isLavaWalkableTile(x, z)) {
+            solidKeys.add(z * cols + x);
+          }
+        }
+      }
+
       const basalts = placer.scatterInRects({
         rects: layout.organizedPlots,
         kind: 'caldera_field',
-        count: 34,
+        count: 52,
         minClearance: 2,
-        selfRadius: 1.9,
-        scaleMin: 0.8,
-        scaleMax: 1.36,
+        selfRadius: 1.75,
+        scaleMin: 0.72,
+        scaleMax: 1.38,
         paletteLen: 3,
       });
       record('basalts', basalts, 0.78);
       record(
         'fissures',
-        placer.scatter({
-          count: 165,
+        placer.scatterInRects({
+          rects: layout.organizedPlots,
+          kind: 'caldera_field',
+          count: 86,
           minClearance: 1,
           selfRadius: 0.85,
           scaleMin: 0.75,
-          scaleMax: 1.55,
+          scaleMax: 1.45,
           isGroundDecal: true,
           paletteLen: 3,
         }),
@@ -647,23 +799,69 @@ export function computeStoryDecorPlan(
     }
 
     case 'desert': {
-      // Desert Oases grouped strictly inside dedicated `oasis_ward` depressions!
-      const oases = placer.scatterInRects({
+      // ID 11 — 4 Cohesive Desert Oasis Sanctuaries inside `oasis_ward` without blocking sandstone avenues
+      const oasisAnchors: Array<[number, number, number, number]> = [
+        [44.0, 38.0, 1.36, 0.25], // NW Oasis (40-58, 31-45) west of X:48-52
+        [44.0, 66.0, 1.36, 1.95], // SW Oasis (40-58, 59-73) west of X:48-52
+        [117.5, 21.5, 1.3, 0.9], // NE Oasis North lobe (110-125, 16-44)
+        [117.5, 37.5, 1.36, 2.7], // NE Oasis South lobe (110-125, 16-44)
+        [117.5, 67.5, 1.36, 1.1], // SE Oasis North lobe (110-125, 60-88)
+        [117.5, 83.5, 1.3, 3.2], // SE Oasis South lobe (110-125, 60-88)
+      ];
+      const oases: DecorPlacement[] = [];
+      for (let i = 0; i < oasisAnchors.length; i++) {
+        const [ox, oz, scale, rotY] = oasisAnchors[i];
+        const placed = placer.tryPlaceExact({
+          x: ox,
+          z: oz,
+          minClearance: 1,
+          selfRadius: 2.2,
+          scale,
+          rotY,
+          tintIndex: i % 3,
+        });
+        if (placed) oases.push(placed);
+      }
+      record('oases', oases, 1.15);
+
+      // Ring of tall curved Date Palms surrounding every Oasis lagoon and East oasis banks
+      const palmFixedSpots: Array<[number, number, number]> = [
+        // NW Oasis palms (West & East banks)
+        [41.0, 33.2, 1.08], [45.6, 33.0, 0.96], [41.2, 42.8, 1.04], [45.8, 42.6, 1.1], [55.2, 34.0, 1.12], [55.4, 41.8, 1.0],
+        // SW Oasis palms (West & East banks)
+        [41.0, 61.2, 1.06], [45.6, 61.0, 1.12], [41.2, 70.8, 0.98], [45.8, 70.6, 1.06], [55.2, 62.2, 1.04], [55.4, 69.8, 1.12],
+        // NE Oasis perimeter palms
+        [112.4, 18.2, 1.08], [122.4, 18.4, 1.02], [112.6, 24.4, 0.96], [122.2, 24.2, 1.12],
+        [112.4, 33.2, 1.1], [122.4, 33.6, 1.04], [112.6, 41.8, 1.06], [122.2, 41.6, 0.98],
+        // SE Oasis perimeter palms
+        [112.4, 63.2, 1.06], [122.4, 63.4, 1.12], [112.6, 71.4, 0.98], [122.2, 71.2, 1.04],
+        [112.4, 80.2, 1.1], [122.4, 80.4, 1.0], [112.6, 86.2, 1.04], [122.2, 86.0, 1.08],
+      ];
+      const palmTrees: DecorPlacement[] = [];
+      for (let i = 0; i < palmFixedSpots.length; i++) {
+        const [px, pz, scale] = palmFixedSpots[i];
+        const placed = placer.tryPlaceExact({
+          x: px,
+          z: pz,
+          minClearance: 1,
+          selfRadius: 0.95,
+          scale,
+          rotY: i * 1.17,
+          tintIndex: i % 3,
+        });
+        if (placed) palmTrees.push(placed);
+      }
+      record('palm_trees', palmTrees, 0.65);
+
+      // Broken columns & amphora relics strictly grouped in outer `desert_margin` dune bands
+      const columns = placer.scatterInRects({
         rects: layout.organizedPlots,
-        kind: 'oasis_ward',
+        kind: 'desert_margin',
         count: 18,
         minClearance: 2,
-        selfRadius: 2.8,
-        scaleMin: 0.92,
-        scaleMax: 1.32,
-      });
-      record('oases', oases, 0.98);
-      const columns = placer.scatter({
-        count: 20,
-        minClearance: 2,
-        selfRadius: 2.0,
+        selfRadius: 1.9,
         scaleMin: 0.9,
-        scaleMax: 1.28,
+        scaleMax: 1.24,
         paletteLen: 3,
       });
       record('columns', columns, 0.72);
@@ -671,38 +869,100 @@ export function computeStoryDecorPlan(
         anchors: columns,
         perAnchorMin: 1,
         perAnchorMax: 2,
-        radiusMin: 1.8,
-        radiusMax: 3.1,
-        minClearance: 2,
-        selfRadius: 0.9,
+        radiusMin: 2.75,
+        radiusMax: 4.1,
+        minClearance: 1,
+        selfRadius: 0.75,
         scaleMin: 0.82,
-        scaleMax: 1.18,
-        maxTotal: 28,
+        scaleMax: 1.15,
+        maxTotal: 24,
       });
       record('relics', relics, 0.56);
+      // Eroded sandstone boulders & wind-carved rock outcrops in outer `desert_margin` dune bands
+      const boulders = placer.scatterInRects({
+        rects: layout.organizedPlots,
+        kind: 'desert_margin',
+        count: 28,
+        minClearance: 2,
+        selfRadius: 1.45,
+        scaleMin: 0.78,
+        scaleMax: 1.55,
+        paletteLen: 3,
+      });
+      record('boulders', boulders, 0.72);
+
+      // Oasis shoreline reeds & papyrus clumps framing every water basin
+      const oasisReeds = placer.scatterAroundAnchors({
+        anchors: oases,
+        perAnchorMin: 5,
+        perAnchorMax: 7,
+        radiusMin: 2.0,
+        radiusMax: 3.1,
+        minClearance: 1,
+        selfRadius: 0.35,
+        scaleMin: 0.85,
+        scaleMax: 1.38,
+        isGroundDecal: true,
+        paletteLen: 3,
+        maxTotal: 44,
+      });
+      record('oasis_reeds', oasisReeds, 0);
+
+      // Dry desert scrub shrubs & hardy grass tufts across margins, rock bases, and outer dunes
+      const desertShrubs = [
+        ...placer.scatterAroundAnchors({
+          anchors: [...boulders, ...columns],
+          perAnchorMin: 1,
+          perAnchorMax: 2,
+          radiusMin: 1.1,
+          radiusMax: 2.4,
+          minClearance: 1,
+          selfRadius: 0.38,
+          scaleMin: 0.7,
+          scaleMax: 1.3,
+          isGroundDecal: true,
+          paletteLen: 3,
+          maxTotal: 72,
+        }),
+        ...placer.scatterInRects({
+          rects: layout.organizedPlots,
+          kind: 'desert_margin',
+          count: 54,
+          minClearance: 1,
+          selfRadius: 0.4,
+          scaleMin: 0.65,
+          scaleMax: 1.25,
+          isGroundDecal: true,
+          paletteLen: 3,
+        }),
+      ];
+      record('desert_shrubs', desertShrubs, 0);
+
       record(
         'agaves',
         [
           ...placer.scatterAroundAnchors({
-            anchors: oases,
+            anchors: [...oases, ...palmTrees],
             perAnchorMin: 2,
-            perAnchorMax: 4,
-            radiusMin: 1.5,
-            radiusMax: 3.2,
+            perAnchorMax: 3,
+            radiusMin: 1.3,
+            radiusMax: 2.8,
             minClearance: 1,
             selfRadius: 0.4,
-            scaleMin: 0.7,
-            scaleMax: 1.3,
+            scaleMin: 0.75,
+            scaleMax: 1.32,
             isGroundDecal: true,
             paletteLen: 3,
-            maxTotal: 60,
+            maxTotal: 68,
           }),
-          ...placer.scatter({
-            count: 55,
+          ...placer.scatterInRects({
+            rects: layout.organizedPlots,
+            kind: 'desert_margin',
+            count: 42,
             minClearance: 1,
             selfRadius: 0.45,
-            scaleMin: 0.65,
-            scaleMax: 1.25,
+            scaleMin: 0.68,
+            scaleMax: 1.22,
             isGroundDecal: true,
             paletteLen: 3,
           }),
@@ -713,58 +973,50 @@ export function computeStoryDecorPlan(
     }
 
     case 'ice_castle': {
-      // Pines & ice crystals grouped cleanly along outer `glacier_shelf` belts
+      // Alpine pines & crystalline barriers cleanly grouped inside `glacier_shelf` garden beds & perimeter snow belts
       const pines = placer.scatterInRects({
+        rects: layout.organizedPlots,
+        kind: 'glacier_shelf',
+        count: 86,
+        minClearance: 2,
+        selfRadius: 1.9,
+        scaleMin: 0.85,
+        scaleMax: 1.42,
+        paletteLen: 3,
+      });
+      record('pines', pines, 0.72);
+      const crystals = placer.scatterInRects({
         rects: layout.organizedPlots,
         kind: 'glacier_shelf',
         count: 42,
         minClearance: 2,
-        selfRadius: 2.2,
-        scaleMin: 0.86,
-        scaleMax: 1.4,
-        paletteLen: 3,
+        selfRadius: 1.5,
+        scaleMin: 0.82,
+        scaleMax: 1.38,
+        paletteLen: 4,
       });
-      record('pines', pines, 0.74);
-      const crystals = [
-        ...placer.scatterInRects({
-          rects: layout.organizedPlots,
-          kind: 'glacier_shelf',
-          count: 24,
-          minClearance: 2,
-          selfRadius: 1.6,
-          scaleMin: 0.85,
-          scaleMax: 1.36,
-          paletteLen: 3,
-        }),
-        ...placer.scatter({
-          count: 14,
-          minClearance: 2,
-          selfRadius: 1.7,
-          scaleMin: 0.8,
-          scaleMax: 1.28,
-          paletteLen: 3,
-        }),
-      ];
       record('crystals', crystals, 0.72);
       record(
         'runes',
-        placer.scatter({
+        placer.scatterInRects({
+          rects: layout.organizedPlots,
+          kind: 'glacier_shelf',
           count: 14,
           minClearance: 2,
-          selfRadius: 1.9,
+          selfRadius: 1.85,
           scaleMin: 0.88,
-          scaleMax: 1.22,
+          scaleMax: 1.18,
         }),
         0.74
       );
       record(
         'snowShards',
         placer.scatter({
-          count: 95,
+          count: 84,
           minClearance: 1,
           selfRadius: 0.65,
           scaleMin: 0.65,
-          scaleMax: 1.32,
+          scaleMax: 1.28,
           isGroundDecal: true,
         }),
         0
@@ -773,38 +1025,40 @@ export function computeStoryDecorPlan(
     }
 
     case 'haunted_graveyard': {
-      // Dead oaks frame perimeter & mausoleums; ordered tombstones sit inside `cemetery_rows`
+      // Gnarled dead oaks frame perimeter, mausoleums & SE hidden crypt; varied sepulture monuments inside plots
       record(
         'trees',
         placer.scatter({
-          count: 28,
+          count: 44,
           minClearance: 2,
-          selfRadius: 2.6,
-          scaleMin: 0.9,
-          scaleMax: 1.4,
-          paletteLen: 3,
+          selfRadius: 2.35,
+          scaleMin: 0.90,
+          scaleMax: 1.52,
+          paletteLen: 4,
         }),
         0.74
       );
       record(
         'lanterns',
         placer.scatter({
-          count: 16,
+          count: 18,
           minClearance: 2,
-          selfRadius: 1.6,
+          selfRadius: 2.2,
           scaleMin: 0.92,
-          scaleMax: 1.18,
+          scaleMax: 1.15,
         }),
         0.52
       );
       record(
         'monuments',
-        placer.scatter({
-          count: 10,
-          minClearance: 2,
-          selfRadius: 1.9,
+        placer.scatterInRects({
+          rects: layout.organizedPlots,
+          kind: 'cemetery_rows',
+          count: 12,
+          minClearance: 1,
+          selfRadius: 1.85,
           scaleMin: 0.88,
-          scaleMax: 1.22,
+          scaleMax: 1.18,
           paletteLen: 3,
         }),
         0.82
@@ -812,13 +1066,13 @@ export function computeStoryDecorPlan(
       record(
         'scatter',
         placer.scatter({
-          count: 95,
+          count: 126,
           minClearance: 1,
-          selfRadius: 0.45,
-          scaleMin: 0.65,
-          scaleMax: 1.22,
+          selfRadius: 0.55,
+          scaleMin: 0.72,
+          scaleMax: 1.38,
           isGroundDecal: true,
-          paletteLen: 3,
+          paletteLen: 4,
         }),
         0
       );
@@ -827,102 +1081,198 @@ export function computeStoryDecorPlan(
 
     case 'candy_park': {
       // City grid houses 100% custom daylight candy buildings (`layout.buildings`);
-      // place sculpted cupcakes & lollipops neatly inside open `park_plaza` city blocks!
+      // fill open `park_plaza` gardens with multi-species cotton-candy trees, lollipops, cupcakes, marshmallow mushrooms, candy flowers, rock-candy outcrops & gumdrops!
       slots.houses = [];
-      record(
-        'cupcakes',
-        placer.scatterInRects({
-          rects: layout.organizedPlots,
-          kind: 'park_plaza',
-          count: 12,
-          minClearance: 2,
-          selfRadius: 2.3,
-          scaleMin: 0.92,
-          scaleMax: 1.28,
-          paletteLen: 4,
-        }),
-        0.88
-      );
-      record(
-        'lollies',
-        placer.scatterInRects({
-          rects: layout.organizedPlots,
-          kind: 'park_plaza',
-          count: 22,
-          minClearance: 2,
-          selfRadius: 1.4,
-          scaleMin: 0.88,
-          scaleMax: 1.32,
-          paletteLen: 4,
-        }),
-        0.54
-      );
-      record(
-        'gumdrops',
-        placer.scatter({
-          count: 95,
+      const cottonTrees = placer.scatterInRects({
+        rects: layout.organizedPlots,
+        kind: 'park_plaza',
+        count: 60,
+        minClearance: 1,
+        selfRadius: 1.45,
+        scaleMin: 0.9,
+        scaleMax: 1.32,
+        paletteLen: 5,
+      });
+      record('cotton_trees', cottonTrees, 0.84);
+
+      const cupcakes = placer.scatterInRects({
+        rects: layout.organizedPlots,
+        kind: 'park_plaza',
+        count: 12,
+        minClearance: 1,
+        selfRadius: 1.9,
+        scaleMin: 0.9,
+        scaleMax: 1.24,
+        paletteLen: 4,
+      });
+      record('cupcakes', cupcakes, 0.88);
+
+      const lollies = placer.scatterInRects({
+        rects: layout.organizedPlots,
+        kind: 'park_plaza',
+        count: 34,
+        minClearance: 1,
+        selfRadius: 1.15,
+        scaleMin: 0.88,
+        scaleMax: 1.3,
+        paletteLen: 5,
+      });
+      record('lollies', lollies, 0.54);
+
+      const candyRocks = placer.scatterInRects({
+        rects: layout.organizedPlots,
+        kind: 'park_plaza',
+        count: 20,
+        minClearance: 1,
+        selfRadius: 1.15,
+        scaleMin: 0.82,
+        scaleMax: 1.32,
+        paletteLen: 4,
+      });
+      record('candy_rocks', candyRocks, 0.68);
+
+      const marshmallowShrooms = [
+        ...placer.scatterAroundAnchors({
+          anchors: [...cottonTrees, ...candyRocks],
+          perAnchorMin: 1,
+          perAnchorMax: 2,
+          radiusMin: 1.95,
+          radiusMax: 3.1,
           minClearance: 1,
-          selfRadius: 0.45,
-          scaleMin: 0.68,
+          selfRadius: 0.35,
+          scaleMin: 0.78,
+          scaleMax: 1.25,
+          isGroundDecal: true,
+          paletteLen: 4,
+          maxTotal: 42,
+        }),
+        ...placer.scatterInRects({
+          rects: layout.organizedPlots,
+          kind: 'park_plaza',
+          count: 28,
+          minClearance: 1,
+          selfRadius: 0.4,
+          scaleMin: 0.76,
           scaleMax: 1.22,
+          isGroundDecal: true,
+          paletteLen: 4,
+        }),
+      ];
+      record('marshmallow_shrooms', marshmallowShrooms, 0);
+
+      const candyFlowers = [
+        ...placer.scatterAroundAnchors({
+          anchors: [...cottonTrees, ...cupcakes, ...lollies],
+          perAnchorMin: 2,
+          perAnchorMax: 3,
+          radiusMin: 1.65,
+          radiusMax: 3.2,
+          minClearance: 1,
+          selfRadius: 0,
+          scaleMin: 0.78,
+          scaleMax: 1.28,
+          isGroundDecal: true,
+          paletteLen: 5,
+          maxTotal: 78,
+        }),
+        ...placer.scatterInRects({
+          rects: layout.organizedPlots,
+          kind: 'park_plaza',
+          count: 68,
+          minClearance: 1,
+          selfRadius: 0.32,
+          scaleMin: 0.75,
+          scaleMax: 1.25,
           isGroundDecal: true,
           paletteLen: 5,
         }),
+      ];
+      record('candy_flowers', candyFlowers, 0);
+
+      record(
+        'gumdrops',
+        [
+          ...placer.scatterAroundAnchors({
+            anchors: [...cottonTrees, ...lollies],
+            perAnchorMin: 1,
+            perAnchorMax: 2,
+            radiusMin: 1.9,
+            radiusMax: 3.1,
+            minClearance: 1,
+            selfRadius: 0.35,
+            scaleMin: 0.72,
+            scaleMax: 1.22,
+            isGroundDecal: true,
+            paletteLen: 5,
+            maxTotal: 72,
+          }),
+          ...placer.scatterInRects({
+            rects: layout.organizedPlots,
+            kind: 'park_plaza',
+            count: 54,
+            minClearance: 1,
+            selfRadius: 0.38,
+            scaleMin: 0.68,
+            scaleMax: 1.2,
+            isGroundDecal: true,
+            paletteLen: 5,
+          }),
+        ],
         0
       );
       break;
     }
 
     case 'factory': {
-      // Robot arms, hydraulic presses & crate stacks are cleanly aligned by `layout.landmarks` + `partitionWalls`;
-      // tuck boilers, gears & pipes cleanly inside `industrial_yard` bays!
+      // Dedicated sector landmarks (robot arms, reactors, recycling vats, consoles, prototype capsule,
+      // terminals & racks) populate every room cleanly; tuck compact boilers, cogs & conduits inside bays!
       record(
         'boilers',
         placer.scatterInRects({
           rects: layout.organizedPlots,
           kind: 'industrial_yard',
-          count: 14,
+          count: 8,
           minClearance: 2,
-          selfRadius: 2.4,
-          scaleMin: 0.9,
-          scaleMax: 1.25,
+          selfRadius: 2.3,
+          scaleMin: 0.85,
+          scaleMax: 1.12,
         }),
-        0.96
+        0.92
       );
       record(
         'cogs',
         placer.scatterInRects({
           rects: layout.organizedPlots,
           kind: 'industrial_yard',
-          count: 16,
+          count: 10,
           minClearance: 2,
-          selfRadius: 1.9,
-          scaleMin: 0.85,
-          scaleMax: 1.22,
+          selfRadius: 1.85,
+          scaleMin: 0.82,
+          scaleMax: 1.15,
         }),
-        0.82
+        0.8
       );
       record(
         'pipes',
         placer.scatterInRects({
           rects: layout.organizedPlots,
           kind: 'industrial_yard',
-          count: 18,
+          count: 10,
           minClearance: 2,
-          selfRadius: 1.6,
-          scaleMin: 0.85,
-          scaleMax: 1.2,
+          selfRadius: 1.65,
+          scaleMin: 0.84,
+          scaleMax: 1.14,
         }),
-        0.74
+        0.72
       );
       record(
         'bollards',
         placer.scatter({
-          count: 75,
+          count: 42,
           minClearance: 1,
-          selfRadius: 0.65,
+          selfRadius: 0.85,
           scaleMin: 0.78,
-          scaleMax: 1.15,
+          scaleMax: 1.05,
           isGroundDecal: true,
         }),
         0
@@ -931,19 +1281,40 @@ export function computeStoryDecorPlan(
     }
 
     case 'toxic_sewer': {
+      // Seal exposed open toxic sludge canal tiles OUTSIDE bridges & plazas so players physically
+      // cross via elevated grated bridges (`Passarela gradeada`) over the recessed glowing sludge!
+      const isBridgeOrDeck = (gx: number, gz: number): boolean => {
+        for (let i = 0; i < layout.corridors.length; i++) {
+          const c = layout.corridors[i];
+          if (gx >= c.x0 && gx <= c.x1 && gz >= c.z0 && gz <= c.z1) return true;
+        }
+        for (let i = 0; i < layout.plazas.length; i++) {
+          const p = layout.plazas[i];
+          if (gx >= p.x0 && gx <= p.x1 && gz >= p.z0 && gz <= p.z1) return true;
+        }
+        return false;
+      };
+      for (let gz = 0; gz < rows; gz++) {
+        for (let gx = 0; gx < cols; gx++) {
+          if (isToxicCanalTile(gx, gz) && !isBridgeOrDeck(gx, gz)) {
+            solidKeys.add(gz * cols + gx);
+          }
+        }
+      }
+
       // Containment vat chambers are cleanly aligned via `layout.landmarks` (`bio_vat_unit`);
-      // tuck hazmat drums into `industrial_yard` alcoves and glowing fungi along edges!
+      // tuck hazmat drums inside `industrial_yard` alcoves and restrain toxic fungi decals along containment edges!
       slots.vats = [];
       record(
         'drums',
         placer.scatterInRects({
           rects: layout.organizedPlots,
           kind: 'industrial_yard',
-          count: 26,
+          count: 24,
           minClearance: 2,
           selfRadius: 1.5,
           scaleMin: 0.85,
-          scaleMax: 1.22,
+          scaleMax: 1.18,
           paletteLen: 3,
         }),
         0.64
@@ -951,11 +1322,11 @@ export function computeStoryDecorPlan(
       record(
         'fungi',
         placer.scatter({
-          count: 105,
+          count: 72,
           minClearance: 1,
           selfRadius: 0.55,
-          scaleMin: 0.68,
-          scaleMax: 1.32,
+          scaleMin: 0.65,
+          scaleMax: 1.25,
           isGroundDecal: true,
           paletteLen: 3,
         }),
@@ -965,25 +1336,35 @@ export function computeStoryDecorPlan(
     }
 
     case 'cyberpunk': {
-      // Urban sakuras strictly inside `park_plaza` pocket parks; boulevard toriis handled by `overheadArches`!
+      // Lush urban cherry blossom sakuras frame the totem plazas, outer perimeter & pocket parks!
       slots.toriis = [];
-      const sakuras = placer.scatterInRects({
-        rects: layout.organizedPlots,
-        kind: 'park_plaza',
-        count: 16,
-        minClearance: 2,
-        selfRadius: 2.6,
-        scaleMin: 0.9,
-        scaleMax: 1.3,
-        paletteLen: 3,
-      });
+      const sakuras = [
+        ...placer.scatterInRects({
+          rects: layout.organizedPlots,
+          kind: 'park_plaza',
+          count: 34,
+          minClearance: 1,
+          selfRadius: 2.3,
+          scaleMin: 0.95,
+          scaleMax: 1.38,
+          paletteLen: 3,
+        }),
+        ...placer.scatter({
+          count: 14,
+          minClearance: 2,
+          selfRadius: 2.8,
+          scaleMin: 0.95,
+          scaleMax: 1.35,
+          paletteLen: 3,
+        }),
+      ];
       record('sakuras', sakuras, 0.84);
       record(
         'bollards',
         placer.scatter({
-          count: 18,
+          count: 16,
           minClearance: 2,
-          selfRadius: 1.2,
+          selfRadius: 1.4,
           scaleMin: 0.85,
           scaleMax: 1.15,
           paletteLen: 2,
@@ -993,11 +1374,11 @@ export function computeStoryDecorPlan(
       record(
         'petals',
         placer.scatter({
-          count: 115,
+          count: 130,
           minClearance: 1,
           selfRadius: 0.5,
-          scaleMin: 0.7,
-          scaleMax: 1.38,
+          scaleMin: 0.72,
+          scaleMax: 1.42,
           isGroundDecal: true,
           paletteLen: 3,
         }),
@@ -1007,17 +1388,17 @@ export function computeStoryDecorPlan(
     }
 
     case 'space_station': {
-      // Reactor pylons, comms dishes & pods arranged cleanly inside `industrial_yard` wings
+      // Reactor pylons, comms dishes & cargo pods cleanly framing orbital deck wings
       record(
         'pylons',
         placer.scatterInRects({
           rects: layout.organizedPlots,
           kind: 'industrial_yard',
-          count: 16,
+          count: 14,
           minClearance: 2,
-          selfRadius: 2.2,
+          selfRadius: 2.3,
           scaleMin: 0.9,
-          scaleMax: 1.26,
+          scaleMax: 1.24,
         }),
         0.9
       );
@@ -1026,22 +1407,22 @@ export function computeStoryDecorPlan(
         placer.scatterInRects({
           rects: layout.organizedPlots,
           kind: 'industrial_yard',
-          count: 12,
+          count: 10,
           minClearance: 2,
-          selfRadius: 2.1,
+          selfRadius: 2.2,
           scaleMin: 0.88,
-          scaleMax: 1.22,
+          scaleMax: 1.2,
         }),
         0.86
       );
       record(
         'pods',
         placer.scatter({
-          count: 20,
-          minClearance: 2,
-          selfRadius: 1.75,
+          count: 16,
+          minClearance: 3,
+          selfRadius: 1.85,
           scaleMin: 0.86,
-          scaleMax: 1.2,
+          scaleMax: 1.18,
           paletteLen: 3,
         }),
         0.78
@@ -1049,11 +1430,11 @@ export function computeStoryDecorPlan(
       record(
         'strips',
         placer.scatter({
-          count: 90,
+          count: 76,
           minClearance: 1,
           selfRadius: 0.8,
-          scaleMin: 0.75,
-          scaleMax: 1.32,
+          scaleMin: 0.78,
+          scaleMax: 1.3,
           isGroundDecal: true,
           paletteLen: 2,
         }),

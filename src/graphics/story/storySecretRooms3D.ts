@@ -25,7 +25,7 @@ interface ThemeRoomSpec {
   trimColor: number;
   emissiveColor: number;
   pedestalColor: number;
-  roofStyle: 'pitched' | 'pyramid' | 'dome' | 'vault' | 'crystal' | 'gothic' | 'flat_tech';
+  roofStyle: 'pitched' | 'megalith' | 'pyramid' | 'dome' | 'vault' | 'crystal' | 'gothic' | 'flat_tech';
   wallMetal: number;
   wallRough: number;
 }
@@ -36,15 +36,15 @@ const ROOM_THEMES: Record<StorySectorId, ThemeRoomSpec> = {
     wallAccent: '#84cc16',
     wallPattern: 'stone',
     roofColor: 0x365314,
-    roofAccent: 0xa3e635,
+    roofAccent: 0x78716c,
     floorColor: 0x44403c,
     floorRim: 0x65a30d,
-    trimColor: 0x854d0e,
+    trimColor: 0x78716c,
     emissiveColor: 0x86efac,
     pedestalColor: 0x78716c,
-    roofStyle: 'pitched',
-    wallMetal: 0.12,
-    wallRough: 0.78,
+    roofStyle: 'megalith',
+    wallMetal: 0.08,
+    wallRough: 0.84,
   },
   desert: {
     wallBase: '#d6a55a',
@@ -62,49 +62,49 @@ const ROOM_THEMES: Record<StorySectorId, ThemeRoomSpec> = {
     wallRough: 0.62,
   },
   candy_park: {
-    wallBase: '#f472b6',
-    wallAccent: '#fff1f2',
+    wallBase: '#d89b56',
+    wallAccent: '#fef08a',
     wallPattern: 'candy',
-    roofColor: 0xec4899,
-    roofAccent: 0xfef08a,
-    floorColor: 0xfbcfe8,
-    floorRim: 0x38bdf8,
-    trimColor: 0xfef3c7,
-    emissiveColor: 0xf9a8d4,
+    roofColor: 0xd97706,
+    roofAccent: 0xfde047,
+    floorColor: 0xfef3c7,
+    floorRim: 0xf59e0b,
+    trimColor: 0xfbbf24,
+    emissiveColor: 0xfde047,
     pedestalColor: 0xfdf2f8,
     roofStyle: 'dome',
-    wallMetal: 0.1,
-    wallRough: 0.42,
+    wallMetal: 0.22,
+    wallRough: 0.44,
   },
   factory: {
-    wallBase: '#475569',
-    wallAccent: '#f59e0b',
+    wallBase: '#334155',
+    wallAccent: '#38bdf8',
     wallPattern: 'steel',
-    roofColor: 0x334155,
-    roofAccent: 0xd97706,
-    floorColor: 0x1e293b,
-    floorRim: 0xf59e0b,
-    trimColor: 0xb45309,
-    emissiveColor: 0xfbbf24,
-    pedestalColor: 0x64748b,
+    roofColor: 0x1e293b,
+    roofAccent: 0xf59e0b,
+    floorColor: 0x0f172a,
+    floorRim: 0x38bdf8,
+    trimColor: 0x64748b,
+    emissiveColor: 0x38bdf8,
+    pedestalColor: 0x475569,
     roofStyle: 'vault',
-    wallMetal: 0.68,
-    wallRough: 0.38,
+    wallMetal: 0.72,
+    wallRough: 0.34,
   },
   toxic_sewer: {
-    wallBase: '#2d3a2f',
-    wallAccent: '#a3e635',
+    wallBase: '#231b36',
+    wallAccent: '#c084fc',
     wallPattern: 'bio',
-    roofColor: 0x1e2920,
-    roofAccent: 0x84cc16,
-    floorColor: 0x1a2e1a,
-    floorRim: 0x84cc16,
-    trimColor: 0x4d7c0f,
-    emissiveColor: 0xa3e635,
-    pedestalColor: 0x3f6212,
+    roofColor: 0x1a132c,
+    roofAccent: 0xa855f7,
+    floorColor: 0x140f24,
+    floorRim: 0xc084fc,
+    trimColor: 0x6b21a8,
+    emissiveColor: 0xd946ef,
+    pedestalColor: 0x3b0764,
     roofStyle: 'dome',
-    wallMetal: 0.36,
-    wallRough: 0.56,
+    wallMetal: 0.42,
+    wallRough: 0.44,
   },
   ice_castle: {
     wallBase: '#7dd3fc',
@@ -137,19 +137,19 @@ const ROOM_THEMES: Record<StorySectorId, ThemeRoomSpec> = {
     wallRough: 0.7,
   },
   haunted_graveyard: {
-    wallBase: '#312e45',
-    wallAccent: '#c084fc',
+    wallBase: '#27242e',
+    wallAccent: '#eab308',
     wallPattern: 'gothic',
-    roofColor: 0x1e1b2e,
-    roofAccent: 0xa855f7,
-    floorColor: 0x1f1d2b,
-    floorRim: 0x9333ea,
-    trimColor: 0x4c1d95,
-    emissiveColor: 0xc084fc,
-    pedestalColor: 0x475569,
+    roofColor: 0x1e1b24,
+    roofAccent: 0xd97706,
+    floorColor: 0x1b1922,
+    floorRim: 0xb45309,
+    trimColor: 0xd97706,
+    emissiveColor: 0xfbbf24,
+    pedestalColor: 0xb45309,
     roofStyle: 'gothic',
-    wallMetal: 0.18,
-    wallRough: 0.72,
+    wallMetal: 0.24,
+    wallRough: 0.64,
   },
   cyberpunk: {
     wallBase: '#17153b',
@@ -370,6 +370,447 @@ export class StorySecretRooms3DManager {
       const group = new THREE.Group();
       group.name = `secret_room_${sec.id}`;
 
+      if (sectorId === 'meadow') {
+        // Open sunlit natural Ancient Glade (NO boxy industrial walls or flat slab roof!)
+        const wallMats: THREE.MeshStandardMaterial[] = [];
+        const roofMats: THREE.MeshStandardMaterial[] = [];
+        const interiorProps: THREE.Object3D[] = [];
+
+        const earthMat = new THREE.MeshStandardMaterial({
+          color: 0x7c5c39,
+          roughness: 0.94,
+          metalness: 0.0,
+          bumpMap: sculptTex.bumpMap,
+          bumpScale: 0.025,
+        });
+        const mossRingMat = new THREE.MeshStandardMaterial({
+          color: 0x4d8c2a,
+          roughness: 0.92,
+          metalness: 0.0,
+        });
+        const rockMat = new THREE.MeshStandardMaterial({
+          color: 0x7b7568,
+          roughness: 0.88,
+          metalness: 0.04,
+          bumpMap: sculptTex.bumpMap,
+          bumpScale: 0.035,
+        });
+        const leafMat = new THREE.MeshStandardMaterial({
+          color: 0x3b912b,
+          roughness: 0.65,
+          metalness: 0.02,
+          side: THREE.DoubleSide,
+        });
+        const flowerMat = new THREE.MeshStandardMaterial({
+          color: 0xfef08a,
+          roughness: 0.48,
+          emissive: 0xca8a04,
+          emissiveIntensity: 0.16,
+        });
+        const stonePedMat = new THREE.MeshStandardMaterial({
+          color: 0x857f72,
+          roughness: 0.78,
+          metalness: 0.05,
+        });
+        const runeGlowMat = new THREE.MeshStandardMaterial({
+          color: 0x86efac,
+          emissive: 0x22c55e,
+          emissiveIntensity: 1.0,
+          roughness: 0.28,
+        });
+
+        // Natural irregular mossy clearing & warm earth centerpiece
+        const outerMoss = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 4.7, 0.032, 20), mossRingMat);
+        outerMoss.position.set(sec.centerX, 0.056, sec.centerY);
+        outerMoss.scale.set(1.12, 1, 0.92);
+        outerMoss.receiveShadow = true;
+        group.add(outerMoss);
+
+        const innerEarth = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.4, 0.032, 18), earthMat);
+        innerEarth.position.set(sec.centerX, 0.068, sec.centerY);
+        innerEarth.scale.set(1.1, 1, 0.86);
+        innerEarth.receiveShadow = true;
+        group.add(innerEarth);
+
+        // Standing mossy boulders encircling the glade (leaving the exact 3-tile doorway clear!)
+        const rockGeo = new THREE.DodecahedronGeometry(0.85, 1);
+        const rxSpan = (sec.maxX - sec.minX) * 0.5 + 0.35;
+        const rzSpan = (sec.maxY - sec.minY) * 0.5 + 0.35;
+        const ringCount = 16;
+        for (let i = 0; i < ringCount; i++) {
+          const ang = (i / ringCount) * Math.PI * 2;
+          const bx = sec.centerX + Math.cos(ang) * rxSpan;
+          const bz = sec.centerY + Math.sin(ang) * rzSpan;
+          // Keep doorway wide open so player walks cleanly inside
+          if (Math.hypot(bx - sec.doorX, bz - sec.doorY) < 2.25) continue;
+          const hScale = 0.72 + ((i * 37) % 10) * 0.07;
+          const boulder = new THREE.Mesh(rockGeo, rockMat);
+          boulder.position.set(bx, hScale * 0.42, bz);
+          boulder.scale.set(1.0 + ((i * 19) % 4) * 0.14, hScale, 0.88 + ((i * 23) % 4) * 0.12);
+          boulder.rotation.set(0.1 * (i % 3), i * 1.15, 0.08 * ((i + 1) % 3));
+          boulder.castShadow = true;
+          boulder.receiveShadow = true;
+          group.add(boulder);
+
+          // Ferns & blossoms tucked around boulder base
+          const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), leafMat);
+          bush.position.set(bx + Math.cos(ang + 0.4) * 0.65, 0.22, bz + Math.sin(ang + 0.4) * 0.65);
+          bush.scale.set(1.15, 0.58, 1.0);
+          group.add(bush);
+          if (i % 2 === 0) {
+            const fl = new THREE.Mesh(new THREE.DodecahedronGeometry(0.14, 0), flowerMat);
+            fl.position.set(bx - Math.cos(ang) * 0.72, 0.16, bz - Math.sin(ang) * 0.72);
+            group.add(fl);
+          }
+        }
+
+        // Natural standing stone archway framing the secret entrance
+        const isNS = sec.openSide === 'north' || sec.openSide === 'south';
+        const archG = new THREE.Group();
+        archG.position.set(sec.doorX, 0, sec.doorY);
+        if (!isNS) archG.rotation.y = Math.PI / 2;
+        for (const sx of [-1.72, 1.72]) {
+          const jamb = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.44, 2.25, 7), rockMat);
+          jamb.position.set(sx, 1.12, 0);
+          jamb.rotation.z = sx > 0 ? 0.08 : -0.08;
+          jamb.castShadow = true;
+          archG.add(jamb);
+          const capMoss = new THREE.Mesh(new THREE.DodecahedronGeometry(0.34, 0), leafMat);
+          capMoss.position.set(sx, 2.26, 0);
+          capMoss.scale.set(1.2, 0.5, 1.0);
+          archG.add(capMoss);
+        }
+        const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.42, 0.76), rockMat);
+        lintel.position.set(0, 2.38, 0);
+        lintel.castShadow = true;
+        archG.add(lintel);
+        const emeraldKey = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), runeGlowMat);
+        emeraldKey.position.set(0, 2.74, 0);
+        archG.add(emeraldKey);
+        group.add(archG);
+
+        // 3 Carved Mossy Stone Pedestals under the 3 secret rewards (Heart, Full Fire, Egg)
+        for (const dx of [-1, 0, 1]) {
+          const ped = new THREE.Group();
+          ped.position.set(sec.centerX + dx, 0, sec.centerY);
+          const base = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.48, 0.16, 7), stonePedMat);
+          base.position.y = 0.08;
+          base.receiveShadow = true;
+          ped.add(base);
+          const mossLip = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.04, 7), runeGlowMat);
+          mossLip.position.y = 0.17;
+          ped.add(mossLip);
+          group.add(ped);
+          interiorProps.push(ped);
+        }
+
+        // Warm sunlit clearing glow light revealing the hidden treasures
+        const gladeLight = new THREE.PointLight(0xd9f99d, 2.4, 9.5, 2);
+        gladeLight.position.set(sec.centerX, 2.4, sec.centerY);
+        group.add(gladeLight);
+
+        this.root.add(group);
+        this.rooms.push({
+          id: sec.id,
+          sec,
+          group,
+          wallMats,
+          roofMats,
+          interiorProps,
+          roomLight: gladeLight,
+          fadeProgress: 0,
+        });
+        continue;
+      }
+
+      if (sectorId === 'ice_castle') {
+        // Setor 06 — Gruta de Cristal Oculta: Natural icy cavern mound with rugged rock/ice perimeter, stalactites, glowing cyan & aurora crystal spires
+        const wallMats: THREE.MeshStandardMaterial[] = [];
+        const roofMats: THREE.MeshStandardMaterial[] = [];
+        const interiorProps: THREE.Object3D[] = [];
+
+        const makeCaveWallMat = (
+          color: THREE.ColorRepresentation,
+          opts?: { rough?: number; metal?: number; emissive?: number; emissiveIntensity?: number }
+        ) => {
+          const m = new THREE.MeshStandardMaterial({
+            color,
+            bumpMap: sculptTex.bumpMap,
+            bumpScale: 0.032,
+            roughness: opts?.rough ?? 0.45,
+            metalness: opts?.metal ?? 0.12,
+            emissive: opts?.emissive ?? 0x000000,
+            emissiveIntensity: opts?.emissiveIntensity ?? 0,
+          });
+          wallMats.push(m);
+          return m;
+        };
+
+        const makeCaveRoofMat = (
+          color: THREE.ColorRepresentation,
+          opts?: { rough?: number; metal?: number; emissive?: number; emissiveIntensity?: number }
+        ) => {
+          const m = new THREE.MeshStandardMaterial({
+            color,
+            bumpMap: sculptTex.bumpMap,
+            bumpScale: 0.03,
+            roughness: opts?.rough ?? 0.34,
+            metalness: opts?.metal ?? 0.14,
+            emissive: opts?.emissive ?? 0x000000,
+            emissiveIntensity: opts?.emissiveIntensity ?? 0,
+          });
+          roofMats.push(m);
+          return m;
+        };
+
+        const caveRockWallMat = makeCaveWallMat(0x314a68, { rough: 0.72, metal: 0.08 });
+        const glacierWallMat = makeCaveWallMat(0x7ccbf7, { rough: 0.22, metal: 0.10 });
+        const frostCrystalMat = makeCaveWallMat(0x38bdf8, {
+          rough: 0.14,
+          metal: 0.08,
+          emissive: 0x0284c7,
+          emissiveIntensity: 0.85,
+        });
+        const auroraCrystalMat = makeCaveWallMat(0xc084fc, {
+          rough: 0.16,
+          metal: 0.08,
+          emissive: 0x9333ea,
+          emissiveIntensity: 0.85,
+        });
+
+        const caveRockRoofMat = makeCaveRoofMat(0x3c587a, { rough: 0.65, metal: 0.10 });
+        const glacierRoofMat = makeCaveRoofMat(0xbae6fd, {
+          rough: 0.20,
+          metal: 0.12,
+          emissive: 0x38bdf8,
+          emissiveIntensity: 0.30,
+        });
+        const crystalCrownMat = makeCaveRoofMat(0x7dd3fc, {
+          rough: 0.16,
+          metal: 0.12,
+          emissive: 0x38bdf8,
+          emissiveIntensity: 0.75,
+        });
+
+        const floorRockMat = new THREE.MeshStandardMaterial({
+          color: 0x162d47,
+          roughness: 0.56,
+          metalness: 0.14,
+          bumpMap: sculptTex.bumpMap,
+          bumpScale: 0.025,
+        });
+        const floorIceMat = new THREE.MeshStandardMaterial({
+          color: 0x67c7f9,
+          roughness: 0.18,
+          metalness: 0.18,
+          emissive: 0x0284c7,
+          emissiveIntensity: 0.32,
+        });
+        const pedIceMat = new THREE.MeshStandardMaterial({
+          color: 0xdbeafe,
+          roughness: 0.28,
+          metalness: 0.12,
+        });
+
+        const roomW = sec.maxX - sec.minX + 1;
+        const roomD = sec.maxY - sec.minY + 1;
+
+        // Natural icy cavern bedrock floor + translucent frozen mirror pool
+        const cavernFloor = new THREE.Mesh(
+          new THREE.CylinderGeometry(roomW * 0.52, roomW * 0.55, 0.036, 18),
+          floorRockMat
+        );
+        cavernFloor.position.set(sec.centerX, 0.056, sec.centerY);
+        cavernFloor.scale.set(1.02, 1, (roomD / roomW) * 1.04);
+        cavernFloor.receiveShadow = true;
+        group.add(cavernFloor);
+
+        const icePool = new THREE.Mesh(
+          new THREE.CylinderGeometry(roomW * 0.36, roomW * 0.38, 0.032, 16),
+          floorIceMat
+        );
+        icePool.position.set(sec.centerX, 0.072, sec.centerY);
+        icePool.scale.set(1.0, 1, roomD / roomW);
+        icePool.receiveShadow = true;
+        group.add(icePool);
+
+        // 3 Sculpted Crystal-Rimmed Treasure Pedestals (Heart, Remote Bomb, Full Fire)
+        for (const dx of [-1, 0, 1]) {
+          const ped = new THREE.Group();
+          ped.position.set(sec.centerX + dx, 0, sec.centerY);
+          const base = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.46, 0.16, 6), pedIceMat);
+          base.position.y = 0.08;
+          base.receiveShadow = true;
+          ped.add(base);
+          const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.40, 0.40, 0.04, 6), floorIceMat);
+          rim.position.y = 0.17;
+          ped.add(rim);
+          group.add(ped);
+          interiorProps.push(ped);
+        }
+
+        // Layered jagged glacial cave boulders encircling minX..maxX, minY..maxY while keeping 3-tile west cavern mouth open
+        const boulderGeo = new THREE.DodecahedronGeometry(0.88, 1);
+        const rxSpan = (sec.maxX - sec.minX) * 0.5 + 0.18;
+        const rzSpan = (sec.maxY - sec.minY) * 0.5 + 0.18;
+        const wallSegments = 22;
+        for (let i = 0; i < wallSegments; i++) {
+          const ang = (i / wallSegments) * Math.PI * 2;
+          const bx = sec.centerX + Math.cos(ang) * rxSpan;
+          const bz = sec.centerY + Math.sin(ang) * rzSpan;
+          if (Math.hypot(bx - sec.doorX, bz - sec.doorY) < 2.2) continue;
+
+          const hScale = 1.25 + ((i * 29) % 5) * 0.18;
+          const rock = new THREE.Mesh(boulderGeo, i % 3 === 0 ? glacierWallMat : caveRockWallMat);
+          rock.position.set(bx, hScale * 0.62, bz);
+          rock.scale.set(1.06 + (i % 3) * 0.12, hScale, 0.96 + ((i + 1) % 3) * 0.12);
+          rock.rotation.set(0.14 * (i % 3), i * 1.1, 0.12 * ((i + 2) % 3));
+          rock.castShadow = true;
+          rock.receiveShadow = true;
+          group.add(rock);
+
+          if (i % 2 === 0) {
+            const cMat = i % 4 === 0 ? auroraCrystalMat : frostCrystalMat;
+            const cH = 0.95 + (i % 3) * 0.35;
+            const shard = new THREE.Mesh(new THREE.ConeGeometry(0.24, cH, 5), cMat);
+            shard.position.set(bx * 0.996 + sec.centerX * 0.004, hScale * 0.98 + cH * 0.32, bz);
+            shard.rotation.set(((i % 3) - 1) * 0.22, i * 0.8, (((i + 1) % 3) - 1) * 0.22);
+            group.add(shard);
+          }
+        }
+
+        // Dramatic Glacial Cavern Mouth Framing the West Entrance (sec.doorX = 170, sec.doorY = 52)
+        const isNS = sec.openSide === 'north' || sec.openSide === 'south';
+        const archG = new THREE.Group();
+        archG.position.set(sec.doorX - 0.12, 0, sec.doorY);
+        if (!isNS) archG.rotation.y = Math.PI / 2;
+
+        for (const sx of [-1.72, 1.72]) {
+          const jambRock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.76, 1), caveRockWallMat);
+          jambRock.position.set(sx, 1.15, 0);
+          jambRock.scale.set(0.88, 1.85, 0.98);
+          jambRock.castShadow = true;
+          archG.add(jambRock);
+
+          const cMat = sx < 0 ? frostCrystalMat : auroraCrystalMat;
+          const guardSpire = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.48, 5), cMat);
+          guardSpire.position.set(sx * 1.16, 0.74, -0.44);
+          guardSpire.rotation.z = sx > 0 ? -0.18 : 0.18;
+          archG.add(guardSpire);
+          const guardMini = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.92, 5), sx < 0 ? auroraCrystalMat : frostCrystalMat);
+          guardMini.position.set(sx * 1.02, 0.46, -0.68);
+          guardMini.rotation.x = -0.25;
+          archG.add(guardMini);
+        }
+
+        // Overhanging arched boulder crown + hanging icicles above cave mouth
+        for (const [ax, ay, sc] of [
+          [-1.05, 2.38, 0.62],
+          [0, 2.62, 0.76],
+          [1.05, 2.38, 0.62],
+        ]) {
+          const archStone = new THREE.Mesh(new THREE.DodecahedronGeometry(sc, 1), caveRockWallMat);
+          archStone.position.set(ax, ay, 0);
+          archStone.scale.set(1.22, 0.68, 1.05);
+          archG.add(archStone);
+        }
+        for (const ix of [-0.92, -0.34, 0.34, 0.92]) {
+          const icicle = new THREE.Mesh(new THREE.ConeGeometry(0.10, 0.56, 5), glacierWallMat);
+          icicle.position.set(ix, 2.12, -0.18);
+          icicle.rotation.x = Math.PI;
+          archG.add(icicle);
+        }
+        const archCrownCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), frostCrystalMat);
+        archCrownCrystal.position.set(0, 3.12, -0.15);
+        archCrownCrystal.scale.set(0.85, 1.45, 0.85);
+        archG.add(archCrownCrystal);
+
+        const glowThreshold = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.032, 1.05), floorIceMat);
+        glowThreshold.position.set(0, 0.07, 0);
+        archG.add(glowThreshold);
+        group.add(archG);
+
+        // 4 Interior Corner Crystal Shrines (alternating Frost Cyan & Aurora Violet, rotating subtly in sync)
+        const cornerOffsets: Array<[number, number, boolean]> = [
+          [sec.minX + 1.35, sec.minY + 1.15, true],
+          [sec.maxX - 1.35, sec.minY + 1.15, false],
+          [sec.minX + 1.35, sec.maxY - 1.15, false],
+          [sec.maxX - 1.35, sec.maxY - 1.15, true],
+        ];
+        for (const [px, pz, isCyan] of cornerOffsets) {
+          const stalagmite = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.58, 6), pedIceMat);
+          stalagmite.position.set(px, 0.29, pz);
+          group.add(stalagmite);
+
+          const shard = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.24, 0),
+            new THREE.MeshBasicMaterial({ color: isCyan ? 0x38bdf8 : 0xc084fc })
+          );
+          shard.scale.set(0.85, 1.5, 0.85);
+          shard.position.set(px, 0.88, pz);
+          group.add(shard);
+          interiorProps.push(shard);
+        }
+
+        // Jagged Glacial Cave Roof Mound + Hanging Stalactites + Crystal Crown (fades smoothly to 0.06 inside)
+        const roofGroup = new THREE.Group();
+        roofGroup.position.set(sec.centerX, 2.38, sec.centerY);
+
+        const domeCap = new THREE.Mesh(new THREE.DodecahedronGeometry(3.55, 1), caveRockRoofMat);
+        domeCap.scale.set(1.24, 0.42, 0.94);
+        domeCap.position.y = 0.42;
+        roofGroup.add(domeCap);
+
+        const iceShelf = new THREE.Mesh(new THREE.DodecahedronGeometry(2.8, 1), glacierRoofMat);
+        iceShelf.scale.set(1.18, 0.36, 0.88);
+        iceShelf.position.y = 0.68;
+        roofGroup.add(iceShelf);
+
+        for (const [cx, cz, h, rotZ] of [
+          [0, 0, 2.05, 0],
+          [-1.55, -0.85, 1.35, 0.24],
+          [1.65, 0.95, 1.38, -0.22],
+          [-1.3, 1.05, 1.15, 0.18],
+          [1.4, -0.95, 1.18, -0.18],
+        ]) {
+          const spire = new THREE.Mesh(new THREE.ConeGeometry(0.56, h, 5), crystalCrownMat);
+          spire.position.set(cx, 0.72 + h * 0.45, cz);
+          spire.rotation.z = rotZ;
+          roofGroup.add(spire);
+        }
+
+        // Hanging ceiling icicles visible from outside/threshold
+        for (const [sx, sz, sh] of [
+          [-1.8, -0.9, 0.62],
+          [1.7, -0.8, 0.58],
+          [-1.6, 0.9, 0.60],
+          [1.8, 0.85, 0.54],
+        ]) {
+          const stalactite = new THREE.Mesh(new THREE.ConeGeometry(0.14, sh, 5), glacierRoofMat);
+          stalactite.position.set(sx, -0.18, sz);
+          stalactite.rotation.x = Math.PI;
+          roofGroup.add(stalactite);
+        }
+        group.add(roofGroup);
+
+        const grottoLight = new THREE.PointLight(0x38bdf8, 3.0, 10.0, 2);
+        grottoLight.position.set(sec.centerX, 2.2, sec.centerY);
+        group.add(grottoLight);
+
+        this.root.add(group);
+        this.rooms.push({
+          id: sec.id,
+          sec,
+          group,
+          wallMats,
+          roofMats,
+          interiorProps,
+          roomLight: grottoLight,
+          fadeProgress: 0,
+        });
+        continue;
+      }
+
       const minX = sec.minX;
       const maxX = sec.maxX;
       const minY = sec.minY;
@@ -423,16 +864,20 @@ export class StorySecretRooms3DManager {
         metal: Math.min(0.85, spec.wallMetal + 0.2),
         rough: Math.max(0.2, spec.wallRough - 0.15),
       });
+      const isCandyRoom = sectorId === 'candy_park';
       const wallGlowMat = makeFadeWallMat(spec.emissiveColor, {
         emissive: spec.emissiveColor,
-        emissiveIntensity: 1.15,
+        emissiveIntensity: isCandyRoom ? 0.18 : 1.15,
         rough: 0.25,
+        metal: isCandyRoom ? 0.65 : 0.1,
       });
 
       const roofMainMat = makeFadeRoofMat(spec.roofColor);
       const roofAccentMat = makeFadeRoofMat(spec.roofAccent, {
         emissive: spec.emissiveColor,
-        emissiveIntensity: 0.35,
+        emissiveIntensity: isCandyRoom ? 0.12 : 0.35,
+        metal: isCandyRoom ? 0.68 : spec.wallMetal,
+        rough: isCandyRoom ? 0.28 : undefined,
       });
 
       // Floor mosaic slab (stays opaque at all times!)
@@ -448,7 +893,7 @@ export class StorySecretRooms3DManager {
         roughness: 0.36,
         metalness: 0.38,
         emissive: spec.emissiveColor,
-        emissiveIntensity: 0.25,
+        emissiveIntensity: isCandyRoom ? 0.06 : 0.25,
       });
       const pedestalMat = new THREE.MeshStandardMaterial({
         color: spec.pedestalColor,
@@ -459,18 +904,18 @@ export class StorySecretRooms3DManager {
       });
 
       const floorSlab = new THREE.Mesh(
-        new THREE.BoxGeometry(roomW - 0.4, 0.05, roomD - 0.4),
+        new THREE.BoxGeometry(roomW - 0.4, 0.036, roomD - 0.4),
         floorMat
       );
-      floorSlab.position.set(sec.centerX, 0.025, sec.centerY);
+      floorSlab.position.set(sec.centerX, 0.062, sec.centerY);
       floorSlab.receiveShadow = true;
       group.add(floorSlab);
 
       const innerCarpet = new THREE.Mesh(
-        new THREE.BoxGeometry(roomW - 2.6, 0.06, roomD - 2.4),
+        new THREE.BoxGeometry(roomW - 2.6, 0.032, roomD - 2.4),
         floorRimMat
       );
-      innerCarpet.position.set(sec.centerX, 0.03, sec.centerY);
+      innerCarpet.position.set(sec.centerX, 0.074, sec.centerY);
       innerCarpet.receiveShadow = true;
       group.add(innerCarpet);
 
@@ -582,12 +1027,205 @@ export class StorySecretRooms3DManager {
         doorArch.add(sconce);
       }
       // Welcome threshold stone slab under doorway
-      const thresh = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.04, 1.02), floorRimMat);
-      thresh.position.set(0, 0.02, 0);
+      const thresh = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.032, 1.02), floorRimMat);
+      thresh.position.set(0, 0.072, 0);
       doorArch.add(thresh);
+
+      // Setor 02 — Câmara Secreta do Faraó: Monumental battered pylon entrance, winged golden sun disc, stairs & flanking braziers
+      if (sectorId === 'desert') {
+        const outDir = sec.openSide === 'north' ? -1 : 1;
+        for (const sx of [-2.05, 2.05]) {
+          const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.62, wallH + 0.65, 4), wallTrimMat);
+          pylon.rotation.y = Math.PI / 4;
+          pylon.position.set(sx, (wallH + 0.65) * 0.5, outDir * 0.24);
+          pylon.castShadow = true;
+          doorArch.add(pylon);
+
+          const pCap = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.22, 1.02), roofAccentMat);
+          pCap.position.set(sx, wallH + 0.72, outDir * 0.24);
+          doorArch.add(pCap);
+
+          // Flanking golden lotus entrance brazier
+          const bz = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.16, 0.42, 8), roofAccentMat);
+          bz.position.set(sx, wallH + 1.02, outDir * 0.24);
+          doorArch.add(bz);
+          const fl = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.22, 0),
+            new THREE.MeshBasicMaterial({ color: 0xfde047 })
+          );
+          fl.position.set(sx, wallH + 1.38, outDir * 0.24);
+          doorArch.add(fl);
+        }
+        // Winged Golden Sun Disc over Pharaoh Chamber doorway
+        const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.24, 16), roofAccentMat);
+        disc.rotation.x = Math.PI / 2;
+        disc.position.set(0, wallH + 0.16, outDir * 0.52);
+        doorArch.add(disc);
+        const wings = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.22, 0.18), roofAccentMat);
+        wings.position.set(0, wallH + 0.18, outDir * 0.5);
+        doorArch.add(wings);
+
+        // Low walkable stepped sandstone approach slab outside doorway
+        const apron = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.032, 1.1), wallTrimMat);
+        apron.position.set(0, 0.07, outDir * 1.02);
+        doorArch.add(apron);
+      } else if (sectorId === 'candy_park') {
+        // Setor 03 — Cofre de Doces Dourados: biscuit-gold columns, icing trim, giant treasure chest clasp & sugar-gem arch
+        const outDir = sec.openSide === 'north' ? -1 : 1;
+        const icingMat = makeFadeWallMat(0xfff1f2, { rough: 0.34, metal: 0.04 });
+        const rubyGemMat = makeFadeWallMat(0xf43f5e, { rough: 0.16, metal: 0.12 });
+
+        for (const sx of [-1.95, 1.95]) {
+          const chestCol = new THREE.Mesh(new THREE.CylinderGeometry(0.40, 0.48, wallH + 0.45, 8), wallTrimMat);
+          chestCol.position.set(sx, (wallH + 0.45) * 0.5, outDir * 0.20);
+          chestCol.castShadow = true;
+          doorArch.add(chestCol);
+
+          const icingCollar = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.09, 6, 12), icingMat);
+          icingCollar.rotation.x = Math.PI / 2;
+          icingCollar.position.set(sx, wallH + 0.38, outDir * 0.20);
+          doorArch.add(icingCollar);
+
+          const candyFinial = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), rubyGemMat);
+          candyFinial.position.set(sx, wallH + 0.68, outDir * 0.20);
+          doorArch.add(candyFinial);
+        }
+
+        // Cream icing cornice + giant golden treasure chest clasp escutcheon
+        const icingCornice = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.16, 1.14), icingMat);
+        icingCornice.position.set(0, wallH + 0.12, 0);
+        doorArch.add(icingCornice);
+
+        const claspPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.22, 8), wallTrimMat);
+        claspPlate.rotation.x = Math.PI / 2;
+        claspPlate.position.set(0, wallH - 0.06, outDir * 0.54);
+        doorArch.add(claspPlate);
+
+        const claspGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), rubyGemMat);
+        claspGem.position.set(0, wallH - 0.06, outDir * 0.66);
+        doorArch.add(claspGem);
+
+        // Walkable golden wafer welcome threshold extending out onto garden path
+        const apron = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.032, 1.15), wallTrimMat);
+        apron.position.set(0, 0.07, outDir * 1.02);
+        doorArch.add(apron);
+      } else if (sectorId === 'toxic_sewer') {
+        // Setor 05 — Câmara Secreta Antídoto: Decontamination Violet Airlock Pylons, Antidote Glass Vials & Bio-Seal Threshold
+        const outDir = sec.openSide === 'north' ? -1 : 1;
+        const steelTrimMat = makeFadeWallMat(0x2e2545, { rough: 0.34, metal: 0.72 });
+        const violetSerumMat = new THREE.MeshBasicMaterial({ color: 0xe879f9 });
+
+        for (const sx of [-2.0, 2.0]) {
+          const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.48, wallH + 0.52, 8), steelTrimMat);
+          pylon.position.set(sx, (wallH + 0.52) * 0.5, outDir * 0.24);
+          pylon.castShadow = true;
+          doorArch.add(pylon);
+
+          // Glowing purple Antidote serum vial clamped onto each decontamination pylon
+          const vial = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.84, 10), violetSerumMat);
+          vial.position.set(sx, 1.38, outDir * 0.52);
+          doorArch.add(vial);
+
+          const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.26, 8), wallTrimMat);
+          cap.position.set(sx, wallH + 0.56, outDir * 0.24);
+          doorArch.add(cap);
+
+          const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.20, 0), violetSerumMat);
+          beacon.position.set(sx, wallH + 0.88, outDir * 0.24);
+          doorArch.add(beacon);
+        }
+
+        // Overhead Containment Pipe Manifold Arch + Radiant Antidote Emblem
+        const topPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 4.1, 10), steelTrimMat);
+        topPipe.rotation.z = Math.PI / 2;
+        topPipe.position.set(0, wallH + 0.32, outDir * 0.24);
+        doorArch.add(topPipe);
+
+        const shieldDisk = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.18, 12), wallTrimMat);
+        shieldDisk.rotation.x = Math.PI / 2;
+        shieldDisk.position.set(0, wallH + 0.04, outDir * 0.52);
+        doorArch.add(shieldDisk);
+
+        const coreDrop = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), violetSerumMat);
+        coreDrop.position.set(0, wallH + 0.04, outDir * 0.64);
+        doorArch.add(coreDrop);
+
+        // Decontamination violet threshold apron stepping onto facility deck
+        const apron = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.032, 1.1), steelTrimMat);
+        apron.position.set(0, 0.07, outDir * 1.0);
+        doorArch.add(apron);
+      } else if (sectorId === 'haunted_graveyard') {
+        // Setor 08 — Cripta Dourada Esquecida: Ornate golden carved gothic portal, fluted gilded columns, small twin guardians & warm amber crystals
+        const outDir = sec.openSide === 'north' ? -1 : 1;
+        const goldMat = makeFadeWallMat(0xeab308, {
+          emissive: 0xb45309,
+          emissiveIntensity: 0.24,
+          rough: 0.28,
+          metal: 0.84,
+        });
+        const darkCryptStoneMat = makeFadeWallMat(0x27242e, { rough: 0.78, metal: 0.14 });
+        const amberCrystalMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+
+        for (const sx of [-1.95, 1.95]) {
+          // Fluted gilded portal columns + miniature carved golden guardian statues
+          const colBase = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.34, 0.86), darkCryptStoneMat);
+          colBase.position.set(sx, 0.17, outDir * 0.22);
+          doorArch.add(colBase);
+
+          const colShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, wallH + 0.3, 10), goldMat);
+          colShaft.position.set(sx, 0.34 + (wallH + 0.3) * 0.5, outDir * 0.22);
+          colShaft.castShadow = true;
+          doorArch.add(colShaft);
+
+          const colCap = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.22, 0.84), goldMat);
+          colCap.position.set(sx, wallH + 0.56, outDir * 0.22);
+          doorArch.add(colCap);
+
+          // Small hooded golden sentinel guardian outside each column
+          const gBody = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.26, 0.78, 8), goldMat);
+          gBody.position.set(sx * 1.32, 0.39, outDir * 0.72);
+          doorArch.add(gBody);
+          const gHead = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), goldMat);
+          gHead.position.set(sx * 1.32, 0.86, outDir * 0.72);
+          doorArch.add(gHead);
+          const gGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), amberCrystalMat);
+          gGem.position.set(sx, wallH + 0.88, outDir * 0.22);
+          doorArch.add(gGem);
+        }
+
+        // Pointed carved golden gable pediment & sun/skull seal crest
+        const goldCornice = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.24, 1.08), goldMat);
+        goldCornice.position.set(0, wallH + 0.18, 0);
+        doorArch.add(goldCornice);
+        const crestDisk = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.2, 14), goldMat);
+        crestDisk.rotation.x = Math.PI / 2;
+        crestDisk.position.set(0, wallH + 0.24, outDir * 0.48);
+        doorArch.add(crestDisk);
+        const crestCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), amberCrystalMat);
+        crestCore.position.set(0, wallH + 0.24, outDir * 0.60);
+        doorArch.add(crestCore);
+
+        // Glowing amber/gold stone crystals tucked around crypt corners & threshold slab
+        for (const [cx, cz, ch] of [
+          [-2.85, outDir * 0.65, 0.62],
+          [2.85, outDir * 0.65, 0.58],
+          [-2.45, outDir * 1.05, 0.42],
+          [2.45, outDir * 1.05, 0.45],
+        ]) {
+          const crys = new THREE.Mesh(new THREE.ConeGeometry(0.16, ch, 5), amberCrystalMat);
+          crys.position.set(cx, ch * 0.48, cz);
+          crys.rotation.z = cx > 0 ? -0.22 : 0.22;
+          doorArch.add(crys);
+        }
+
+        const apron = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.032, 1.15), goldMat);
+        apron.position.set(0, 0.07, outDir * 1.02);
+        doorArch.add(apron);
+      }
+
       group.add(doorArch);
 
-      // Interior Corner Shrines / Braziers / Props (opaque inside chamber!)
+      // Interior Corner Shrines / Braziers / Antidote Cryo-Canisters (opaque inside chamber!)
       const cornerOffsets = [
         [minX + 1.15, minY + 1.15],
         [maxX - 1.15, minY + 1.15],
@@ -595,20 +1233,44 @@ export class StorySecretRooms3DManager {
         [maxX - 1.15, maxY - 1.15],
       ];
       for (const [px, pz] of cornerOffsets) {
-        const brazierBase = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.22, 0.34, 0.68, 8),
-          pedestalMat
-        );
-        brazierBase.position.set(px, 0.34, pz);
-        group.add(brazierBase);
+        if (sectorId === 'toxic_sewer') {
+          const cryoBase = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.28, 0.36, 0.34, 10),
+            pedestalMat
+          );
+          cryoBase.position.set(px, 0.17, pz);
+          group.add(cryoBase);
 
-        const brazierFlame = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.22, 0),
-          new THREE.MeshBasicMaterial({ color: spec.emissiveColor })
-        );
-        brazierFlame.position.set(px, 0.88, pz);
-        group.add(brazierFlame);
-        interiorProps.push(brazierFlame);
+          const cryoTube = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.16, 0.16, 0.88, 10),
+            new THREE.MeshBasicMaterial({ color: spec.emissiveColor })
+          );
+          cryoTube.position.set(px, 0.78, pz);
+          group.add(cryoTube);
+
+          const cryoCap = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.24, 0.24, 0.14, 10),
+            pedestalMat
+          );
+          cryoCap.position.set(px, 1.28, pz);
+          group.add(cryoCap);
+          interiorProps.push(cryoTube);
+        } else {
+          const brazierBase = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.22, 0.34, 0.68, 8),
+            pedestalMat
+          );
+          brazierBase.position.set(px, 0.34, pz);
+          group.add(brazierBase);
+
+          const brazierFlame = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.22, 0),
+            new THREE.MeshBasicMaterial({ color: spec.emissiveColor })
+          );
+          brazierFlame.position.set(px, 0.88, pz);
+          group.add(brazierFlame);
+          interiorProps.push(brazierFlame);
+        }
       }
 
       // Dedicated Warm Interior PointLight revealing treasures once open/inside
@@ -628,39 +1290,117 @@ export class StorySecretRooms3DManager {
       roofGroup.add(cornice);
 
       if (spec.roofStyle === 'pyramid') {
-        const tier1 = new THREE.Mesh(
-          new THREE.BoxGeometry(roomW - 0.8, 0.45, roomD - 0.8),
-          roofMainMat
-        );
-        tier1.position.y = 0.42;
-        roofGroup.add(tier1);
-        const tier2 = new THREE.Mesh(
-          new THREE.BoxGeometry(roomW - 2.6, 0.45, roomD - 2.2),
-          roofMainMat
-        );
-        tier2.position.y = 0.84;
-        roofGroup.add(tier2);
-        const cap = new THREE.Mesh(
-          new THREE.ConeGeometry(2.0, 1.05, 4),
-          roofAccentMat
-        );
-        cap.rotation.y = Math.PI / 4;
-        cap.position.y = 1.56;
-        roofGroup.add(cap);
+        if (sectorId === 'desert') {
+          // Enriched 4-tier Pharaoh Vault stepped pyramid crown with golden moldings & corner finials
+          const tier1 = new THREE.Mesh(new THREE.BoxGeometry(roomW - 0.5, 0.42, roomD - 0.5), roofMainMat);
+          tier1.position.y = 0.38;
+          roofGroup.add(tier1);
+          const trim1 = new THREE.Mesh(new THREE.BoxGeometry(roomW - 0.2, 0.12, roomD - 0.2), roofAccentMat);
+          trim1.position.y = 0.62;
+          roofGroup.add(trim1);
+          const tier2 = new THREE.Mesh(new THREE.BoxGeometry(roomW - 1.9, 0.42, roomD - 1.6), roofMainMat);
+          tier2.position.y = 0.88;
+          roofGroup.add(tier2);
+          const tier3 = new THREE.Mesh(new THREE.BoxGeometry(roomW - 3.3, 0.38, roomD - 2.6), roofMainMat);
+          tier3.position.y = 1.26;
+          roofGroup.add(tier3);
+          const cap = new THREE.Mesh(new THREE.ConeGeometry(1.9, 1.15, 4), roofAccentMat);
+          cap.rotation.y = Math.PI / 4;
+          cap.position.y = 2.02;
+          roofGroup.add(cap);
+          for (const fx of [-roomW * 0.42, roomW * 0.42]) {
+            for (const fz of [-roomD * 0.4, roomD * 0.4]) {
+              const fin = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.55, 4), roofAccentMat);
+              fin.rotation.y = Math.PI / 4;
+              fin.position.set(fx, 0.92, fz);
+              roofGroup.add(fin);
+            }
+          }
+        } else {
+          const tier1 = new THREE.Mesh(
+            new THREE.BoxGeometry(roomW - 0.8, 0.45, roomD - 0.8),
+            roofMainMat
+          );
+          tier1.position.y = 0.42;
+          roofGroup.add(tier1);
+          const tier2 = new THREE.Mesh(
+            new THREE.BoxGeometry(roomW - 2.6, 0.45, roomD - 2.2),
+            roofMainMat
+          );
+          tier2.position.y = 0.84;
+          roofGroup.add(tier2);
+          const cap = new THREE.Mesh(
+            new THREE.ConeGeometry(2.0, 1.05, 4),
+            roofAccentMat
+          );
+          cap.rotation.y = Math.PI / 4;
+          cap.position.y = 1.56;
+          roofGroup.add(cap);
+        }
       } else if (spec.roofStyle === 'dome') {
-        const deck = new THREE.Mesh(
-          new THREE.BoxGeometry(roomW - 0.2, 0.28, roomD - 0.2),
-          roofMainMat
-        );
-        deck.position.y = 0.3;
-        roofGroup.add(deck);
-        const dome = new THREE.Mesh(
-          new THREE.SphereGeometry(2.9, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
-          roofAccentMat
-        );
-        dome.scale.set(1.2, 0.55, 0.92);
-        dome.position.y = 0.42;
-        roofGroup.add(dome);
+        if (sectorId === 'candy_park') {
+          // Cofre de Doces Dourados: Vaulted Golden Candy Treasure Chest Lid with Gold Straps & Sugar-Gem Crest
+          const lidBase = new THREE.Mesh(
+            new THREE.BoxGeometry(roomW - 0.15, 0.28, roomD - 0.15),
+            roofMainMat
+          );
+          lidBase.position.y = 0.28;
+          roofGroup.add(lidBase);
+
+          const barrelGeo = new THREE.CylinderGeometry(
+            roomD * 0.44,
+            roomD * 0.44,
+            roomW - 0.55,
+            16,
+            1,
+            false,
+            0,
+            Math.PI
+          );
+          barrelGeo.rotateZ(Math.PI / 2);
+          const barrelLid = new THREE.Mesh(barrelGeo, roofMainMat);
+          barrelLid.scale.set(1, 0.62, 1.0);
+          barrelLid.position.y = 0.40;
+          roofGroup.add(barrelLid);
+
+          // 3 Burnished Gold Chest Straps curving over barrel lid
+          for (const bx of [-roomW * 0.34, 0, roomW * 0.34]) {
+            const strapGeo = new THREE.CylinderGeometry(
+              roomD * 0.455,
+              roomD * 0.455,
+              0.38,
+              16,
+              1,
+              false,
+              0,
+              Math.PI
+            );
+            strapGeo.rotateZ(Math.PI / 2);
+            const strap = new THREE.Mesh(strapGeo, roofAccentMat);
+            strap.scale.set(1, 0.64, 1.02);
+            strap.position.set(bx, 0.40, 0);
+            roofGroup.add(strap);
+          }
+
+          // Top golden sugar-gem crest medallion
+          const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), roofAccentMat);
+          crest.position.y = 0.40 + roomD * 0.44 * 0.64 + 0.34;
+          roofGroup.add(crest);
+        } else {
+          const deck = new THREE.Mesh(
+            new THREE.BoxGeometry(roomW - 0.2, 0.28, roomD - 0.2),
+            roofMainMat
+          );
+          deck.position.y = 0.3;
+          roofGroup.add(deck);
+          const dome = new THREE.Mesh(
+            new THREE.SphereGeometry(2.9, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+            roofAccentMat
+          );
+          dome.scale.set(1.2, 0.55, 0.92);
+          dome.position.y = 0.42;
+          roofGroup.add(dome);
+        }
       } else if (spec.roofStyle === 'crystal') {
         const deck = new THREE.Mesh(
           new THREE.BoxGeometry(roomW - 0.2, 0.24, roomD - 0.2),
@@ -677,6 +1417,34 @@ export class StorySecretRooms3DManager {
           spire.position.set(cx, 0.38 + h * 0.5, cz);
           roofGroup.add(spire);
         }
+      } else if (spec.roofStyle === 'megalith') {
+        // Ancient overgrown mossy megalithic dolmen canopy (no house roof!)
+        const stoneCap = new THREE.Mesh(
+          new THREE.BoxGeometry(roomW - 0.3, 0.32, roomD - 0.3),
+          roofAccentMat
+        );
+        stoneCap.position.y = 0.24;
+        roofGroup.add(stoneCap);
+
+        const mossCanopy = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(3.2, 1),
+          roofMainMat
+        );
+        mossCanopy.scale.set(1.25, 0.34, 0.96);
+        mossCanopy.position.y = 0.56;
+        roofGroup.add(mossCanopy);
+
+        for (const [mx, mz, sc] of [
+          [-2.3, -1.2, 0.85],
+          [2.4, -1.0, 0.8],
+          [-2.1, 1.3, 0.75],
+          [2.2, 1.2, 0.82],
+        ]) {
+          const boulder = new THREE.Mesh(new THREE.DodecahedronGeometry(sc, 0), roofAccentMat);
+          boulder.scale.set(1.15, 0.65, 1.05);
+          boulder.position.set(mx, 0.48, mz);
+          roofGroup.add(boulder);
+        }
       } else if (spec.roofStyle === 'pitched' || spec.roofStyle === 'gothic') {
         const slopeGeo = new THREE.CylinderGeometry(3.8, 3.8, roomW + 0.1, 3);
         slopeGeo.rotateZ(Math.PI / 2);
@@ -691,6 +1459,21 @@ export class StorySecretRooms3DManager {
         );
         ridge.position.y = 1.44;
         roofGroup.add(ridge);
+
+        if (sectorId === 'haunted_graveyard') {
+          // Small forgotten golden crypt finials & ancient rocky mossy canopy blending into SE cemetery woods
+          for (const fx of [-roomW * 0.36, 0, roomW * 0.36]) {
+            const finial = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.62, 4), roofAccentMat);
+            finial.rotation.y = Math.PI / 4;
+            finial.position.set(fx, 1.72, 0);
+            roofGroup.add(finial);
+          }
+          // Rear interior gilded sarcophagus / altar centerpiece visible when player enters crypt
+          const altar = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.68, 0.92), floorRimMat);
+          altar.position.set(sec.centerX, 0.34, sec.centerY - roomD * 0.26);
+          group.add(altar);
+          interiorProps.push(altar);
+        }
       } else if (spec.roofStyle === 'vault') {
         const vault = new THREE.Mesh(
           new THREE.CylinderGeometry(3.45, 3.45, roomW - 0.1, 12, 1, false, 0, Math.PI),

@@ -95,116 +95,491 @@ export function buildCandyDecor(
   const mintLeafMat = makeSculptMat(0x22c55e, 'foliage_leaf', 0.42, 0.02, 0.02, undefined, 0, {
     side: THREE.DoubleSide,
   });
-  const gingerMat = makeSculptMat(0xb45309, 'wood_crate', 0.80, 0.02, 0.035);
-  const roofIcingMat = makeSculptMat(0xfff1f2, 'snow_drift', 0.44, 0.04, 0.022);
-  const candyTrimMat = makeSculptMat(0xef4444, 'candy_sugar', 0.18, 0.08, 0.018);
+  const gingerMat = makeSculptMat(0xc48244, 'wood_crate', 0.76, 0.02, 0.032);
+  const biscuitMat = makeSculptMat(0xf3cf96, 'wood_crate', 0.66, 0.02, 0.024);
+  const roofIcingMat = makeSculptMat(0xfff1f2, 'snow_drift', 0.40, 0.04, 0.022);
+  const candyTrimMat = makeSculptMat(0xef4444, 'candy_sugar', 0.20, 0.06, 0.018);
+  const goldCandyMat = makeSculptMat(0xfbbf24, 'candy_sugar', 0.24, 0.18, 0.018);
+  const stickMat = makeSculptMat(0xfffbeb, 'candy_sugar', 0.42, 0.02, 0.015);
+  const chocoMat = makeSculptMat(0x5c3317, 'wood_crate', 0.42, 0.05, 0.022);
 
-  // 1. Fluted Gourmet Cupcakes w/ Spiral Piped Frosting & Mint Leaf Cherry
+  // 1. Gourmet Cupcakes (2 distinct pastry variants: Cherry Mint & Choco-Wafer Berry)
   const cupcakes = slots.cupcakes ?? [];
-  const cupBase: DecorPart[] = [{ geometry: makeFlutedCupcakeBase() }];
-  const frosting: DecorPart[] = [{ geometry: makeSpiralFrostingGeo() }];
-  const cherryParts: DecorPart[] = [
-    { geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.22, 12, 10), 2.0), matrix: tx(0, 2.12, 0) },
-    {
-      geometry: makeTaperedTubeGeo(
-        [new THREE.Vector3(0, 2.30, 0), new THREE.Vector3(0.14, 2.64, 0.04), new THREE.Vector3(0.28, 2.74, 0.08)],
-        0.028,
-        0.016,
-        6,
-        5
-      ),
-    },
-  ];
-  const mintParts: DecorPart[] = [
-    { geometry: makeSculptedLeafGeo(0.32, 0.16, 0.22, 0.18, 4, 5), matrix: tx(0.12, 2.04, 0.14, -0.35, 0.6, 0) },
-    { geometry: makeSculptedLeafGeo(0.26, 0.13, 0.22, -0.18, 4, 5), matrix: tx(-0.14, 2.02, 0.10, -0.45, -1.8, 0) },
-  ];
-  instantiateDecorBlueprint(
-    {
-      layers: [
-        { material: sugarWrapperMat, parts: cupBase, castShadow: true },
-        { material: frostingMat, parts: frosting, castShadow: true },
-        { material: cherryMat, parts: cherryParts, castShadow: true },
-        { material: mintLeafMat, parts: mintParts, castShadow: true },
-      ],
-      tintPalette: [0xf9a8d4, 0xa5f3fc, 0xfef08a, 0xd8b4fe],
-    },
-    cupcakes,
-    group,
-    disposables,
-    shadowsEnabled
-  );
+  const cupBase = makeFlutedCupcakeBase();
+  const cupFrosting = makeSpiralFrostingGeo();
+  const cupVar0 = {
+    layers: [
+      { material: sugarWrapperMat, parts: [{ geometry: cupBase }], castShadow: true },
+      { material: frostingMat, parts: [{ geometry: cupFrosting }], castShadow: true },
+      {
+        material: cherryMat,
+        parts: [
+          { geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.22, 12, 10), 2.0), matrix: tx(0, 2.12, 0) },
+          {
+            geometry: makeTaperedTubeGeo(
+              [new THREE.Vector3(0, 2.30, 0), new THREE.Vector3(0.14, 2.64, 0.04), new THREE.Vector3(0.28, 2.74, 0.08)],
+              0.028,
+              0.016,
+              6,
+              5
+            ),
+          },
+        ],
+        castShadow: true,
+      },
+      {
+        material: mintLeafMat,
+        parts: [
+          { geometry: makeSculptedLeafGeo(0.32, 0.16, 0.22, 0.18, 4, 5), matrix: tx(0.12, 2.04, 0.14, -0.35, 0.6, 0) },
+          { geometry: makeSculptedLeafGeo(0.26, 0.13, 0.22, -0.18, 4, 5), matrix: tx(-0.14, 2.02, 0.10, -0.45, -1.8, 0) },
+        ],
+        castShadow: true,
+      },
+    ],
+    tintPalette: [0xf9a8d4, 0xa5f3fc, 0xfef08a, 0xd8b4fe],
+  };
+  const cupVar1 = {
+    layers: [
+      { material: gingerMat, parts: [{ geometry: cupBase }], castShadow: true },
+      { material: frostingMat, parts: [{ geometry: cupFrosting }], castShadow: true },
+      {
+        material: chocoMat,
+        parts: [
+          {
+            geometry: applyTriplanarUVs(new THREE.CylinderGeometry(0.08, 0.08, 0.95, 8), 1.6),
+            matrix: tx(0.26, 2.05, 0.14, 0.2, 0.15, -0.42),
+          },
+        ],
+        castShadow: true,
+      },
+      {
+        material: goldCandyMat,
+        parts: [
+          { geometry: applyTriplanarUVs(new THREE.OctahedronGeometry(0.20, 0), 2.0), matrix: tx(-0.08, 2.10, 0.02, 0.2, 0.4, 0.1) },
+        ],
+        castShadow: true,
+      },
+    ],
+    tintPalette: [0xfbcfe8, 0xfef08a, 0xbae6fd, 0xd8b4fe],
+  };
+  instantiateDecorVariants([cupVar0, cupVar1], cupcakes, group, disposables, shadowsEnabled);
 
-  // 2. Coiled Spiral Lollipops
+  // 2. Sculpted Multi-Variant Giant Lollipops (Spiral Swirl, Twin-Lobe Heart Pop, Star Crest Pop)
   const lollies = slots.lollies ?? [];
-  const lollyStick: DecorPart[] = [
+  const lollyPalette = [0xec4899, 0x06b6d4, 0xfacc15, 0xa855f7, 0x4ade80];
+  const lollyStickParts: DecorPart[] = [
     { geometry: applyTriplanarUVs(new THREE.CylinderGeometry(0.08, 0.09, 2.25, 10), 1.4), matrix: tx(0, 1.12, 0) },
   ];
-  const lollySpiral: DecorPart[] = [{ geometry: makeCoiledLollipopGeo(2.6, 0.76) }];
-  const lollyBow: DecorPart[] = [
+  const lollyBowParts: DecorPart[] = [
     { geometry: applyTriplanarUVs(new THREE.TorusGeometry(0.16, 0.045, 6, 12), 2.0), matrix: tx(-0.14, 1.50, 0.08, 0.2, 0.3, 0.4, 1.2, 0.7, 0.6) },
     { geometry: applyTriplanarUVs(new THREE.TorusGeometry(0.16, 0.045, 6, 12), 2.0), matrix: tx(0.14, 1.50, 0.08, 0.2, -0.3, -0.4, 1.2, 0.7, 0.6) },
+    { geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.08, 8, 6), 2.0), matrix: tx(0, 1.50, 0.09) },
   ];
-  instantiateDecorBlueprint(
-    {
-      layers: [
-        { material: makeSculptMat(0xfffbeb, 'candy_sugar', 0.42, 0.02, 0.015), parts: lollyStick, castShadow: true },
-        { material: makeSculptMat(0xffffff, 'candy_sugar', 0.18, 0.08, 0.02), parts: lollySpiral, castShadow: true },
-        { material: candyTrimMat, parts: lollyBow },
-      ],
-      tintPalette: [0xec4899, 0x06b6d4, 0xfacc15, 0x8b5cf6],
-    },
-    lollies,
-    group,
-    disposables,
-    shadowsEnabled
-  );
+  const lollyVar0 = {
+    layers: [
+      { material: stickMat, parts: lollyStickParts, castShadow: true },
+      {
+        material: makeSculptMat(0xffffff, 'candy_sugar', 0.18, 0.08, 0.02),
+        parts: [{ geometry: makeCoiledLollipopGeo(2.6, 0.76) }],
+        castShadow: true,
+      },
+      { material: candyTrimMat, parts: lollyBowParts },
+    ],
+    tintPalette: lollyPalette,
+  };
+  const lollyVar1 = {
+    layers: [
+      { material: stickMat, parts: lollyStickParts, castShadow: true },
+      {
+        material: makeSculptMat(0xffffff, 'candy_sugar', 0.16, 0.10, 0.018),
+        parts: [
+          { geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.46, 14, 10), 1.8), matrix: tx(-0.32, 2.52, 0, 0, 0, 0.2, 1.0, 1.0, 0.42) },
+          { geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.46, 14, 10), 1.8), matrix: tx(0.32, 2.52, 0, 0, 0, -0.2, 1.0, 1.0, 0.42) },
+          { geometry: applyTriplanarUVs(new THREE.ConeGeometry(0.56, 0.76, 12), 1.8), matrix: tx(0, 2.08, 0, Math.PI, 0, 0, 1.05, 1.0, 0.42) },
+        ],
+        castShadow: true,
+      },
+      {
+        material: roofIcingMat,
+        parts: [
+          { geometry: applyTriplanarUVs(new THREE.TorusGeometry(0.48, 0.055, 6, 18), 2.0), matrix: tx(0, 2.38, 0, 0, 0, 0, 1.0, 0.95, 0.6) },
+          ...lollyBowParts,
+        ],
+      },
+    ],
+    tintPalette: lollyPalette,
+  };
+  const lollyVar2 = {
+    layers: [
+      { material: stickMat, parts: lollyStickParts, castShadow: true },
+      {
+        material: makeSculptMat(0xffffff, 'candy_sugar', 0.18, 0.08, 0.02),
+        parts: [
+          { geometry: applyTriplanarUVs(new THREE.CylinderGeometry(0.76, 0.76, 0.26, 16), 1.5), matrix: tx(0, 2.42, 0, Math.PI / 2, 0, 0) },
+          { geometry: applyTriplanarUVs(new THREE.TorusGeometry(0.46, 0.08, 6, 16), 2.0), matrix: tx(0, 2.42, 0.12) },
+          { geometry: applyTriplanarUVs(new THREE.TorusGeometry(0.46, 0.08, 6, 16), 2.0), matrix: tx(0, 2.42, -0.12) },
+        ],
+        castShadow: true,
+      },
+      {
+        material: goldCandyMat,
+        parts: [
+          { geometry: applyTriplanarUVs(new THREE.TorusGeometry(0.76, 0.065, 6, 20), 2.0), matrix: tx(0, 2.42, 0) },
+          { geometry: applyTriplanarUVs(new THREE.OctahedronGeometry(0.20, 0), 2.0), matrix: tx(0, 2.42, 0.18) },
+          { geometry: applyTriplanarUVs(new THREE.OctahedronGeometry(0.20, 0), 2.0), matrix: tx(0, 2.42, -0.18) },
+        ],
+      },
+    ],
+    tintPalette: lollyPalette,
+  };
+  instantiateDecorVariants([lollyVar0, lollyVar1, lollyVar2], lollies, group, disposables, shadowsEnabled);
 
-  // 3. Detailed Gingerbread Cottages w/ Chamfered Walls, Gable Roof Slabs & Chimney
-  const houses = slots.houses ?? [];
-  const gingerBody: DecorPart[] = [
-    { geometry: makeBeveledBoxGeo(1.94, 1.32, 1.66, 0.04), matrix: tx(0, 0.66, 0) },
-    // Gable end triangles via chamfered box tilted on roof
-    { geometry: makeBeveledBoxGeo(1.42, 1.42, 1.60, 0.03), matrix: tx(0, 1.32, 0, 0, 0, Math.PI / 4) },
-    // Brick chimney
-    { geometry: makeBeveledBoxGeo(0.38, 0.76, 0.38, 0.025), matrix: tx(0.58, 2.05, -0.35) },
-  ];
-  const roofIcing: DecorPart[] = [
-    // Actual pitched gable roof slabs overhanging eaves (zero 4-sided cones!)
-    { geometry: makeBeveledBoxGeo(1.64, 0.14, 1.92, 0.035), matrix: tx(-0.56, 1.76, 0, 0, 0, 0.76) },
-    { geometry: makeBeveledBoxGeo(1.64, 0.14, 1.92, 0.035), matrix: tx(0.56, 1.76, 0, 0, 0, -0.76) },
-    // Ridge icing cap + doorway arch + chimney snow puff
-    { geometry: makeTaperedTubeGeo([new THREE.Vector3(0, 2.34, -0.96), new THREE.Vector3(0, 2.34, 0.96)], 0.11, 0.11, 8, 8), },
-    { geometry: applyTriplanarUVs(new THREE.TorusGeometry(0.32, 0.085, 7, 14, Math.PI), 1.6), matrix: tx(0, 0.04, 0.86) },
-    { geometry: makeFracturedRockGeo(0.26, 4.1, 0.52, 5), matrix: tx(0.58, 2.40, -0.35) },
-  ];
-  const candyTrim: DecorPart[] = [
-    { geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.15, 10, 8), 2.0), matrix: tx(-0.55, 0.82, 0.86) },
-    { geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.15, 10, 8), 2.0), matrix: tx(0.55, 0.82, 0.86) },
-    { geometry: applyTriplanarUVs(new THREE.CylinderGeometry(0.16, 0.16, 0.06, 12), 2.0), matrix: tx(0, 1.68, 0.84, Math.PI / 2, 0, 0) },
-  ];
-  const doorWarmMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-  const doorWindowParts: DecorPart[] = [
-    { geometry: makeBeveledBoxGeo(0.46, 0.68, 0.06, 0.015), matrix: tx(0, 0.36, 0.84) },
-    { geometry: makeBeveledBoxGeo(0.24, 0.24, 0.06, 0.015), matrix: tx(-0.55, 0.82, 0.83) },
-    { geometry: makeBeveledBoxGeo(0.24, 0.24, 0.06, 0.015), matrix: tx(0.55, 0.82, 0.83) },
-  ];
-  instantiateDecorBlueprint(
-    {
-      layers: [
-        { material: gingerMat, parts: gingerBody, castShadow: true },
-        { material: roofIcingMat, parts: roofIcing, castShadow: true },
-        { material: candyTrimMat, parts: candyTrim },
-        { material: doorWarmMat, parts: doorWindowParts },
-      ],
-    },
-    houses,
-    group,
-    disposables,
-    shadowsEnabled
-  );
+  // 2b. Multi-Species Sculpted Cotton-Candy Trees (curved caramel/biscuit Y-branched trunks + layered clouds — ZERO emissive glow!)
+  const cottonTrees = slots.cotton_trees ?? [];
+  if (cottonTrees.length > 0) {
+    const cottonPalette = [0xf472b6, 0x67e8f9, 0xd8b4fe, 0xfde047, 0x86efac];
+    const cottonFoliageMat = makeSculptMat(0xffffff, 'candy_sugar', 0.40, 0.02, 0.022);
+    const trunkCreamMat = makeSculptMat(0xf5d7a3, 'wood_crate', 0.62, 0.02, 0.022);
 
-  // 4. Sugared Faceted Gumdrops & Curved Sprinkles
+    const treeVar0 = {
+      layers: [
+        {
+          material: trunkCreamMat,
+          parts: [
+            {
+              geometry: makeTaperedTubeGeo(
+                [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.08, 0.9, 0.04), new THREE.Vector3(-0.04, 1.85, -0.04), new THREE.Vector3(0, 2.45, 0)],
+                0.26, 0.14, 10, 8, 0.05, 11
+              ),
+            },
+            {
+              geometry: makeTaperedTubeGeo(
+                [new THREE.Vector3(0.01, 1.55, 0), new THREE.Vector3(0.36, 2.05, 0.24), new THREE.Vector3(0.56, 2.45, 0.36)],
+                0.11, 0.06, 7, 6
+              ),
+            },
+            {
+              geometry: makeTaperedTubeGeo(
+                [new THREE.Vector3(-0.01, 1.65, 0), new THREE.Vector3(-0.34, 2.15, -0.22), new THREE.Vector3(-0.54, 2.52, -0.34)],
+                0.10, 0.055, 7, 6
+              ),
+            },
+          ],
+          castShadow: true,
+        },
+        {
+          material: cottonFoliageMat,
+          parts: [
+            { geometry: applyTriplanarUVs(new THREE.DodecahedronGeometry(0.92, 1), 1.4), matrix: tx(0, 2.90, 0, 0.2, 0.4, 0, 1.16, 0.92, 1.14) },
+            { geometry: applyTriplanarUVs(new THREE.DodecahedronGeometry(0.68, 1), 1.4), matrix: tx(0.58, 2.58, 0.36, 0, 1.1, 0, 1.06, 0.88, 1.04) },
+            { geometry: applyTriplanarUVs(new THREE.DodecahedronGeometry(0.66, 1), 1.4), matrix: tx(-0.55, 2.62, -0.32, 0, 2.2, 0, 1.05, 0.88, 1.04) },
+            { geometry: applyTriplanarUVs(new THREE.DodecahedronGeometry(0.56, 1), 1.4), matrix: tx(0.06, 3.55, -0.10, 0.1, 0.7, 0, 1.02, 0.88, 1.0) },
+          ],
+          castShadow: true,
+        },
+        {
+          material: cherryMat,
+          parts: [
+            { geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.11, 8, 6), 1.8), matrix: tx(0.62, 3.05, 0.42) },
+            { geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.11, 8, 6), 1.8), matrix: tx(-0.54, 3.12, 0.28) },
+            { geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.12, 8, 6), 1.8), matrix: tx(0.04, 4.00, -0.06) },
+          ],
+        },
+      ],
+      tintPalette: cottonPalette,
+    };
+
+    // Variant 1: Tall twin-tuft spun-sugar birch with sweeping double tier
+    const treeVar1 = {
+      layers: [
+        {
+          material: gingerMat,
+          parts: [
+            {
+              geometry: makeTaperedTubeGeo(
+                [new THREE.Vector3(0, 0, 0), new THREE.Vector3(-0.10, 1.0, 0.06), new THREE.Vector3(0.06, 2.1, -0.04), new THREE.Vector3(0.02, 2.95, 0)],
+                0.24, 0.12, 10, 8, 0.05, 17
+              ),
+            },
+            {
+              geometry: makeTaperedTubeGeo(
+                [new THREE.Vector3(-0.02, 1.75, 0.02), new THREE.Vector3(-0.42, 2.2, 0.30), new THREE.Vector3(-0.62, 2.55, 0.42)],
+                0.10, 0.055, 7, 6
+              ),
+            },
+          ],
+          castShadow: true,
+        },
+        {
+          material: cottonFoliageMat,
+          parts: [
+            { geometry: applyTriplanarUVs(new THREE.DodecahedronGeometry(0.84, 1), 1.4), matrix: tx(0.05, 3.25, 0, 0.15, 0.9, 0.1, 1.12, 0.96, 1.08) },
+            { geometry: applyTriplanarUVs(new THREE.DodecahedronGeometry(0.64, 1), 1.4), matrix: tx(-0.62, 2.66, 0.38, 0.2, 1.8, 0, 1.04, 0.88, 1.02) },
+            { geometry: applyTriplanarUVs(new THREE.DodecahedronGeometry(0.58, 1), 1.4), matrix: tx(0.56, 2.90, -0.34, 0.1, 0.4, 0, 1.02, 0.86, 1.02) },
+            { geometry: applyTriplanarUVs(new THREE.DodecahedronGeometry(0.48, 1), 1.4), matrix: tx(-0.08, 3.92, 0.06, 0.1, 1.2, 0, 0.96, 0.84, 0.96) },
+          ],
+          castShadow: true,
+        },
+        {
+          material: roofIcingMat,
+          parts: [
+            { geometry: applyTriplanarUVs(new THREE.TorusGeometry(0.32, 0.09, 6, 12), 1.8), matrix: tx(0, 0.08, 0, Math.PI / 2, 0, 0) },
+          ],
+        },
+        {
+          material: goldCandyMat,
+          parts: [
+            { geometry: applyTriplanarUVs(new THREE.OctahedronGeometry(0.14, 0), 2.0), matrix: tx(0.46, 3.38, 0.28, 0.3, 0.5, 0) },
+            { geometry: applyTriplanarUVs(new THREE.OctahedronGeometry(0.14, 0), 2.0), matrix: tx(-0.66, 3.04, 0.36, 0.2, 1.1, 0) },
+          ],
+        },
+      ],
+      tintPalette: cottonPalette,
+    };
+
+    // Variant 2: Wide festive meringue-umbrella canopy with twisted caramel trunk
+    const treeVar2 = {
+      layers: [
+        {
+          material: chocoMat,
+          parts: [
+            {
+              geometry: makeTaperedTubeGeo(
+                [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.12, 0.85, -0.06), new THREE.Vector3(-0.06, 1.75, 0.08), new THREE.Vector3(0, 2.35, 0)],
+                0.28, 0.15, 10, 8, 0.06, 23
+              ),
+            },
+            {
+              geometry: makeTaperedTubeGeo(
+                [new THREE.Vector3(0, 1.5, 0), new THREE.Vector3(0.46, 1.98, -0.20), new THREE.Vector3(0.68, 2.28, -0.28)],
+                0.10, 0.05, 7, 6
+              ),
+            },
+            {
+              geometry: makeTaperedTubeGeo(
+                [new THREE.Vector3(0, 1.52, 0), new THREE.Vector3(-0.44, 2.0, 0.22), new THREE.Vector3(-0.66, 2.32, 0.30)],
+                0.10, 0.05, 7, 6
+              ),
+            },
+          ],
+          castShadow: true,
+        },
+        {
+          material: cottonFoliageMat,
+          parts: [
+            { geometry: applyTriplanarUVs(new THREE.DodecahedronGeometry(0.95, 1), 1.4), matrix: tx(0, 2.74, 0, 0.1, 0.8, 0, 1.32, 0.78, 1.24) },
+            { geometry: applyTriplanarUVs(new THREE.DodecahedronGeometry(0.66, 1), 1.4), matrix: tx(0.72, 2.42, -0.26, 0, 0.2, 0, 1.05, 0.78, 1.05) },
+            { geometry: applyTriplanarUVs(new THREE.DodecahedronGeometry(0.64, 1), 1.4), matrix: tx(-0.70, 2.46, 0.28, 0, 1.5, 0, 1.05, 0.78, 1.05) },
+            { geometry: applyTriplanarUVs(new THREE.DodecahedronGeometry(0.58, 1), 1.4), matrix: tx(0.08, 2.55, 0.62, 0, 2.1, 0, 1.0, 0.76, 1.0) },
+            { geometry: applyTriplanarUVs(new THREE.DodecahedronGeometry(0.52, 1), 1.4), matrix: tx(-0.04, 3.26, -0.04, 0, 0.6, 0, 1.04, 0.80, 1.04) },
+          ],
+          castShadow: true,
+        },
+        {
+          material: mintLeafMat,
+          parts: [
+            { geometry: makeSculptedLeafGeo(0.40, 0.18, 0.24, 0.20, 4, 5), matrix: tx(0.24, 0.14, 0.22, -0.45, 0.4, 0) },
+            { geometry: makeSculptedLeafGeo(0.36, 0.16, 0.24, -0.18, 4, 5), matrix: tx(-0.24, 0.14, -0.20, -0.45, -2.5, 0) },
+          ],
+        },
+      ],
+      tintPalette: cottonPalette,
+    };
+
+    instantiateDecorVariants([treeVar0, treeVar1, treeVar2], cottonTrees, group, disposables, shadowsEnabled);
+  }
+
+  // 3. Crystallized Sugar Rocks & Caramel Outcrops (`candy_rocks`)
+  const candyRocks = slots.candy_rocks ?? [];
+  if (candyRocks.length > 0) {
+    const rockPalette = [0xf9a8d4, 0x67e8f9, 0xfde047, 0xd8b4fe, 0xfbbf24];
+    const crystalSugarMat = makeSculptMat(0xffffff, 'candy_sugar', 0.14, 0.12, 0.015);
+    const rockVar0 = {
+      layers: [
+        {
+          material: biscuitMat,
+          parts: [
+            { geometry: makeFracturedRockGeo(0.74, 3.2, 0.65, 9), matrix: tx(0, 0.34, 0, 0.1, 0.4, 0, 1.25, 0.72, 1.1) },
+          ],
+          castShadow: true,
+        },
+        {
+          material: crystalSugarMat,
+          parts: [
+            { geometry: makeCrystalShardGeo(0.34, 1.38, 6), matrix: tx(0.06, 0.48, 0.04, 0.08, 0.2, -0.14) },
+            { geometry: makeCrystalShardGeo(0.24, 0.96, 6), matrix: tx(-0.34, 0.40, 0.22, 0.24, 0.8, 0.30) },
+            { geometry: makeCrystalShardGeo(0.22, 0.88, 5), matrix: tx(0.38, 0.38, -0.18, -0.22, -0.6, -0.26) },
+          ],
+          castShadow: true,
+        },
+      ],
+      tintPalette: rockPalette,
+    };
+    const rockVar1 = {
+      layers: [
+        {
+          material: chocoMat,
+          parts: [
+            { geometry: makeFracturedRockGeo(0.68, 5.1, 0.58, 15), matrix: tx(0, 0.30, 0, 0, 1.1, 0.08, 1.18, 0.68, 1.18) },
+          ],
+          castShadow: true,
+        },
+        {
+          material: crystalSugarMat,
+          parts: [
+            { geometry: makeCrystalShardGeo(0.30, 1.18, 6), matrix: tx(-0.14, 0.44, -0.06, -0.14, 0.4, 0.20) },
+            { geometry: makeCrystalShardGeo(0.26, 1.02, 6), matrix: tx(0.26, 0.42, 0.16, 0.18, -0.5, -0.24) },
+          ],
+          castShadow: true,
+        },
+        {
+          material: roofIcingMat,
+          parts: [
+            { geometry: makeFracturedRockGeo(0.42, 2.2, 0.45, 31), matrix: tx(0.18, 0.50, -0.26, 0, 0.5, 0, 1.1, 0.48, 0.95) },
+          ],
+        },
+      ],
+      tintPalette: rockPalette,
+    };
+    instantiateDecorVariants([rockVar0, rockVar1], candyRocks, group, disposables, shadowsEnabled);
+  }
+
+  // 4. Pastel Marshmallow Mushrooms & Meringue Rosette Shrubs (`marshmallow_shrooms`)
+  const shrooms = slots.marshmallow_shrooms ?? [];
+  if (shrooms.length > 0) {
+    const shroomPalette = [0xf472b6, 0xfacc15, 0x38bdf8, 0xc084fc, 0x4ade80];
+    const stemMat = makeSculptMat(0xfffbeb, 'candy_sugar', 0.48, 0.02, 0.015);
+    const capMat = makeSculptMat(0xffffff, 'candy_sugar', 0.26, 0.04, 0.02);
+    const shroomVar0 = {
+      layers: [
+        {
+          material: stemMat,
+          parts: [
+            {
+              geometry: applyTriplanarUVs(makeLatheHullGeo([[0.18, 0], [0.14, 0.25], [0.13, 0.48], [0.09, 0.58]], 10), 1.6),
+              matrix: tx(0, 0, 0),
+            },
+            {
+              geometry: applyTriplanarUVs(makeLatheHullGeo([[0.11, 0], [0.09, 0.22], [0.07, 0.36]], 8), 1.6),
+              matrix: tx(0.32, 0, 0.18, 0.08, 0, -0.12),
+            },
+          ],
+          castShadow: true,
+        },
+        {
+          material: capMat,
+          parts: [
+            {
+              geometry: applyTriplanarUVs(makeLatheHullGeo([[0.01, 0.34], [0.46, 0.12], [0.48, 0.04], [0.18, 0]], 14), 1.6),
+              matrix: tx(0, 0.50, 0),
+            },
+            {
+              geometry: applyTriplanarUVs(makeLatheHullGeo([[0.01, 0.24], [0.30, 0.08], [0.31, 0.02], [0.12, 0]], 12), 1.6),
+              matrix: tx(0.34, 0.32, 0.18, 0.08, 0, -0.12),
+            },
+          ],
+          castShadow: true,
+        },
+        {
+          material: roofIcingMat,
+          parts: [
+            { geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.075, 7, 5), 2.0), matrix: tx(0.18, 0.72, 0.14) },
+            { geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.075, 7, 5), 2.0), matrix: tx(-0.20, 0.68, 0.10) },
+            { geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.065, 7, 5), 2.0), matrix: tx(0.04, 0.78, -0.18) },
+          ],
+        },
+      ],
+      tintPalette: shroomPalette,
+    };
+    const shroomVar1 = {
+      layers: [
+        {
+          material: capMat,
+          parts: [
+            { geometry: applyTriplanarUVs(new THREE.DodecahedronGeometry(0.38, 1), 1.6), matrix: tx(0, 0.24, 0, 0.2, 0.4, 0, 1.15, 0.75, 1.15) },
+            { geometry: applyTriplanarUVs(new THREE.DodecahedronGeometry(0.24, 1), 1.6), matrix: tx(0.28, 0.16, 0.18, 0, 1.1, 0, 1.0, 0.72, 1.0) },
+            { geometry: applyTriplanarUVs(new THREE.DodecahedronGeometry(0.22, 1), 1.6), matrix: tx(-0.26, 0.16, -0.16, 0, 2.0, 0, 1.0, 0.72, 1.0) },
+          ],
+          castShadow: true,
+        },
+        {
+          material: mintLeafMat,
+          parts: [
+            { geometry: makeSculptedLeafGeo(0.32, 0.15, 0.20, 0.16, 4, 5), matrix: tx(0.26, 0.10, -0.18, -0.45, 0.9, 0) },
+            { geometry: makeSculptedLeafGeo(0.28, 0.14, 0.20, -0.16, 4, 5), matrix: tx(-0.28, 0.10, 0.18, -0.45, -2.0, 0) },
+          ],
+        },
+      ],
+      tintPalette: shroomPalette,
+    };
+    instantiateDecorVariants([shroomVar0, shroomVar1], shrooms, group, disposables, shadowsEnabled);
+  }
+
+  // 5. Detailed 3D Candy Flowers & Sugar-Frosting Roses (`candy_flowers`)
+  const flowers = slots.candy_flowers ?? [];
+  if (flowers.length > 0) {
+    const flowerPalette = [0xf43f5e, 0xfacc15, 0x38bdf8, 0xc084fc, 0xfb7185];
+    const petalMat = makeSculptMat(0xffffff, 'candy_sugar', 0.28, 0.04, 0.015, undefined, 0, {
+      side: THREE.DoubleSide,
+    });
+    const flVar0: DecorBlueprint = {
+      layers: [
+        {
+          material: mintLeafMat,
+          parts: [
+            {
+              geometry: makeTaperedTubeGeo([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.03, 0.20, 0.01), new THREE.Vector3(0, 0.36, 0)], 0.032, 0.020, 5, 5),
+            },
+            { geometry: makeSculptedLeafGeo(0.22, 0.10, 0.16, 0.14, 3, 4), matrix: tx(0.04, 0.12, 0.02, -0.5, 0.4, 0) },
+            { geometry: makeSculptedLeafGeo(0.20, 0.09, 0.16, -0.14, 3, 4), matrix: tx(-0.04, 0.10, -0.02, -0.5, -2.6, 0) },
+          ],
+        },
+        {
+          material: petalMat,
+          parts: [0, 1, 2, 3, 4].map((k) => {
+            const ang = (k / 5) * Math.PI * 2;
+            return {
+              geometry: makeSculptedLeafGeo(0.20, 0.13, 0.14, 0.12, 3, 4),
+              matrix: tx(Math.sin(ang) * 0.06, 0.36, Math.cos(ang) * 0.06, -0.28, ang, 0),
+            };
+          }),
+        },
+        {
+          material: goldCandyMat,
+          parts: [{ geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.075, 8, 6), 2.0), matrix: tx(0, 0.39, 0, 0, 0, 0, 1.0, 0.65, 1.0) }],
+        },
+      ],
+      tintPalette: flowerPalette,
+    };
+    const flVar1: DecorBlueprint = {
+      layers: [
+        {
+          material: mintLeafMat,
+          parts: [
+            {
+              geometry: makeTaperedTubeGeo([new THREE.Vector3(0, 0, 0), new THREE.Vector3(-0.03, 0.18, 0.02), new THREE.Vector3(0, 0.32, 0)], 0.030, 0.018, 5, 5),
+            },
+            { geometry: makeSculptedLeafGeo(0.20, 0.09, 0.15, 0.12, 3, 4), matrix: tx(0.03, 0.09, 0, -0.45, 0.9, 0) },
+          ],
+        },
+        {
+          material: petalMat,
+          parts: [
+            { geometry: applyTriplanarUVs(new THREE.TorusGeometry(0.11, 0.048, 6, 10), 2.0), matrix: tx(0, 0.34, 0, Math.PI / 2, 0, 0) },
+            { geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.075, 8, 6), 2.0), matrix: tx(0, 0.38, 0) },
+          ],
+        },
+        {
+          material: roofIcingMat,
+          parts: [{ geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.048, 6, 5), 2.0), matrix: tx(0, 0.42, 0) }],
+        },
+      ],
+      tintPalette: flowerPalette,
+    };
+    instantiateDecorVariants([flVar0, flVar1], flowers, group, disposables, shadowsEnabled);
+  }
+
+  // 6. Sugared Faceted Gumdrops & Curved Sprinkles
   const gumdrops = slots.gumdrops ?? [];
   const gumParts: DecorPart[] = [
     {

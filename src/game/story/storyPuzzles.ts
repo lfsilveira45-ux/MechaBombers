@@ -223,8 +223,8 @@ export function createSectorPuzzleBlueprint(sectorId: StorySectorId): StorySecto
           kind: 'blast_generators',
           titlePt: 'ESTAÇÃO DE PURIFICAÇÃO',
           titleEn: 'PURIFICATION STATION',
-          hintPt: 'Abra as comportas com as placas verdes e exploda os 3 Bio-Filtros!',
-          hintEn: 'Unlock the valves with green plates and bomb all 3 Bio-Filters!',
+          hintPt: 'Ative as Placas Norte/Sul para abrir as Comportas e destrua os 3 Bio-Filtros!',
+          hintEn: 'Step on North/South Plates to open the Valves and blast all 3 Bio-Filters!',
           solved: false,
           sequenceStep: 1,
           matchedSymbols: [],
@@ -239,8 +239,8 @@ export function createSectorPuzzleBlueprint(sectorId: StorySectorId): StorySecto
               height: 3,
               color: '#4ade80',
               isOpen: false,
-              labelPt: 'COMPORTA ÁCIDA N',
-              labelEn: 'ACID VALVE N',
+              labelPt: 'COMPORTA NORTE',
+              labelEn: 'NORTH SLUICE VALVE',
             },
             {
               id: 'tox_gate_s',
@@ -250,16 +250,16 @@ export function createSectorPuzzleBlueprint(sectorId: StorySectorId): StorySecto
               height: 3,
               color: '#a855f7',
               isOpen: false,
-              labelPt: 'COMPORTA ÁCIDA S',
-              labelEn: 'ACID VALVE S',
+              labelPt: 'COMPORTA SUL',
+              labelEn: 'SOUTH SLUICE VALVE',
             },
           ],
           nodes: [
-            { id: 't_sw_n', kind: 'gate_switch', unlocksGateId: 'tox_gate_n', x: 64, y: 28, color: '#4ade80', active: false, cooldown: 0, pulse: 0 },
-            { id: 't_sw_s', kind: 'gate_switch', unlocksGateId: 'tox_gate_s', x: 64, y: 76, color: '#a855f7', active: false, cooldown: 0, pulse: 0 },
+            { id: 't_sw_n', kind: 'gate_switch', unlocksGateId: 'tox_gate_n', x: 64, y: 28, color: '#d946ef', active: false, cooldown: 0, pulse: 0 },
+            { id: 't_sw_s', kind: 'gate_switch', unlocksGateId: 'tox_gate_s', x: 64, y: 76, color: '#d946ef', active: false, cooldown: 0, pulse: 0 },
             { id: 't_gen_1', kind: 'generator_core', x: 101, y: 28, color: '#84cc16', active: false, cooldown: 0, pulse: 0 },
             { id: 't_gen_2', kind: 'generator_core', x: 101, y: 76, color: '#84cc16', active: false, cooldown: 0, pulse: 0 },
-            { id: 't_gen_3', kind: 'generator_core', x: 52, y: 52, color: '#22d3ee', active: false, cooldown: 0, pulse: 0 },
+            { id: 't_gen_3', kind: 'generator_core', x: 52, y: 52, color: '#84cc16', active: false, cooldown: 0, pulse: 0 },
           ],
         },
         relayRooms: [
@@ -268,11 +268,11 @@ export function createSectorPuzzleBlueprint(sectorId: StorySectorId): StorySecto
         ],
         secret: {
           id: 'secret_toxic',
-          titlePt: 'CÁPSULA DE ANTÍDOTO SECRETA',
-          titleEn: 'SECRET ANTIDOTE VAULT',
+          titlePt: 'CÂMARA SECRETA — ANTÍDOTO',
+          titleEn: 'SECRET ANTIDOTE CHAMBER',
           centerX: 28,
           centerY: 86,
-          hintColor: '#84cc16',
+          hintColor: '#d946ef',
           rewards: [
             { dx: -1, dy: 0, item: 'heart' },
             { dx: 0, dy: 0, item: 'rubber_bomb' },
@@ -320,45 +320,29 @@ export function createSectorPuzzleBlueprint(sectorId: StorySectorId): StorySecto
     case 'lava':
       return {
         puzzle: {
-          kind: 'blast_generators',
-          titlePt: 'VÁLVULAS DE RESFRIAMENTO',
-          titleEn: 'COOLING VALVES',
-          hintPt: 'Pise na placa de obsidiana para abrir o cofre e exploda as 3 Válvulas de Magma!',
-          hintEn: 'Step on the obsidian plate to unlock the vault and blast all 3 Magma Valves!',
+          kind: 'sequence_switches',
+          titlePt: 'CONTENÇÃO VULCÂNICA',
+          titleEn: 'VOLCANIC CONTAINMENT',
+          hintPt: 'Ative os 3 Mecanismos Vulcânicos na ordem 3A → 3B → 3C para estabilizar os fluxos de lava e liberar a Arena!',
+          hintEn: 'Activate the 3 Volcanic Mechanisms in order 3A → 3B → 3C to stabilize magma flows and unseal the Arena!',
           solved: false,
           sequenceStep: 1,
           matchedSymbols: [],
           selectedSymbolNodeId: null,
           conduitTarget: { ...ARENA_GATE_CENTER },
-          subGates: [
-            {
-              id: 'lava_gate_c',
-              x: 96,
-              y: 52,
-              width: 1,
-              height: 3,
-              color: '#f97316',
-              isOpen: false,
-              labelPt: 'COMPORTA TÉRMICA',
-              labelEn: 'THERMAL LOCK',
-            },
-          ],
+          subGates: [],
           nodes: [
-            { id: 'l_sw', kind: 'gate_switch', unlocksGateId: 'lava_gate_c', x: 64, y: 26, color: '#f97316', active: false, cooldown: 0, pulse: 0 },
-            { id: 'l_gen_1', kind: 'generator_core', x: 64, y: 78, color: '#ef4444', active: false, cooldown: 0, pulse: 0 },
-            { id: 'l_gen_2', kind: 'generator_core', x: 105, y: 52, color: '#fb923c', active: false, cooldown: 0, pulse: 0 },
-            { id: 'l_gen_3', kind: 'generator_core', x: 114, y: 24, color: '#ef4444', active: false, cooldown: 0, pulse: 0 },
+            { id: 'l_1', kind: 'sequence_pad', order: 1, x: 52, y: 28, color: '#f97316', active: false, cooldown: 0, pulse: 0 },
+            { id: 'l_2', kind: 'sequence_pad', order: 2, x: 112, y: 28, color: '#fb923c', active: false, cooldown: 0, pulse: 0 },
+            { id: 'l_3', kind: 'sequence_pad', order: 3, x: 112, y: 78, color: '#facc15', active: false, cooldown: 0, pulse: 0 },
           ],
         },
-        relayRooms: [
-          { minX: 96, maxX: 110, minY: 46, maxY: 58, doorX: 96, doorMinY: 51, doorMaxY: 53 },
-        ],
         secret: {
           id: 'secret_lava',
-          titlePt: 'FORJA DE OBSIDIANA SECRETA',
-          titleEn: 'SECRET OBSIDIAN FORGE',
-          centerX: 28,
-          centerY: 16,
+          titlePt: 'CÂMARA DE OBSIDIANA SECRETA',
+          titleEn: 'SECRET OBSIDIAN CHAMBER',
+          centerX: 174,
+          centerY: 88,
           hintColor: '#fb923c',
           rewards: [
             { dx: -1, dy: 0, item: 'pierce_bomb' },
@@ -406,24 +390,21 @@ export function createSectorPuzzleBlueprint(sectorId: StorySectorId): StorySecto
     case 'cyberpunk':
       return {
         puzzle: {
-          kind: 'toggle_lights',
-          titlePt: 'MATRIZ FIREWALL NEON',
-          titleEn: 'NEON FIREWALL MATRIX',
-          hintPt: 'Ligue todos os 5 NÓS ao mesmo tempo! Cada nó inverte os vizinhos conectados.',
-          hintEn: 'Light all 5 NODES together! Each node flips its linked neighbors.',
+          kind: 'sequence_switches',
+          titlePt: 'TOTENS DA METRÓPOLE NEON',
+          titleEn: 'NEON METROPOLIS TOTEMS',
+          hintPt: 'Ative os 3 Totens Neon na ordem I (Verde) → II (Amarelo) → III (Ciano) para liberar a Arena!',
+          hintEn: 'Activate the 3 Neon Totems in order I (Green) → II (Yellow) → III (Cyan) to unlock the Arena!',
           solved: false,
           sequenceStep: 1,
           matchedSymbols: [],
           selectedSymbolNodeId: null,
           conduitTarget: { ...ARENA_GATE_CENTER },
           subGates: [],
-          // Verified GF(2) solvable in 3 moves: step on S, W, E -> center flips 3x (true), all outers true.
           nodes: [
-            { id: 'cy_c', kind: 'light_node', x: 84, y: 52, color: '#06b6d4', active: false, links: ['cy_n', 'cy_s', 'cy_e', 'cy_w'], cooldown: 0, pulse: 0 },
-            { id: 'cy_n', kind: 'light_node', x: 84, y: 40, color: '#06b6d4', active: true, links: ['cy_c'], cooldown: 0, pulse: 0 },
-            { id: 'cy_s', kind: 'light_node', x: 84, y: 64, color: '#06b6d4', active: false, links: ['cy_c'], cooldown: 0, pulse: 0 },
-            { id: 'cy_w', kind: 'light_node', x: 72, y: 52, color: '#ec4899', active: false, links: ['cy_c'], cooldown: 0, pulse: 0 },
-            { id: 'cy_e', kind: 'light_node', x: 96, y: 52, color: '#ec4899', active: false, links: ['cy_c'], cooldown: 0, pulse: 0 },
+            { id: 'cy_1', kind: 'sequence_pad', order: 1, x: 76, y: 36, color: '#22c55e', active: false, cooldown: 0, pulse: 0 },
+            { id: 'cy_2', kind: 'sequence_pad', order: 2, x: 96, y: 78, color: '#eab308', active: false, cooldown: 0, pulse: 0 },
+            { id: 'cy_3', kind: 'sequence_pad', order: 3, x: 112, y: 36, color: '#06b6d4', active: false, cooldown: 0, pulse: 0 },
           ],
         },
         secret: {
@@ -445,45 +426,23 @@ export function createSectorPuzzleBlueprint(sectorId: StorySectorId): StorySecto
     default:
       return {
         puzzle: {
-          kind: 'toggle_lights',
-          titlePt: 'NÚCLEO IMPERIAL DE 5 NÓS',
-          titleEn: '5-NODE IMPERIAL CORE',
-          hintPt: 'Abra a ala leste no interruptor dourado e ilumine os 5 Nós do Núcleo!',
-          hintEn: 'Unlock the east wing with the gold switch and ignite all 5 Core Nodes!',
+          kind: 'sequence_switches',
+          titlePt: 'TOTENS DA ESTAÇÃO ORBITAL',
+          titleEn: 'ORBITAL STATION TOTEMS',
+          hintPt: 'Ative os 3 Totens Orbitais na ordem I (Verde) → II (Amarelo) → III (Ciano) para liberar a Arena!',
+          hintEn: 'Activate the 3 Orbital Totems in order I (Green) → II (Yellow) → III (Cyan) to unlock the Arena!',
           solved: false,
           sequenceStep: 1,
           matchedSymbols: [],
           selectedSymbolNodeId: null,
           conduitTarget: { ...ARENA_GATE_CENTER },
-          subGates: [
-            {
-              id: 'sp_gate_e',
-              x: 96,
-              y: 52,
-              width: 1,
-              height: 3,
-              color: '#facc15',
-              isOpen: false,
-              labelPt: 'COMPORTA IMPERIAL',
-              labelEn: 'IMPERIAL LOCK',
-            },
-          ],
-          // Verified solvable: flip sp_sw -> open sp_e; then flip sp_n (N,C), sp_e (E,C), wait:
-          // Give clean symmetric links: center toggles N,S,W,E; each outer toggles itself+center.
-          // Start [center=true, N=false, S=false, W=false, E=false] -> hit Center -> [0,1,1,1,1] ... wait:
-          // Actually hitting N(1,0,0,0,1), S, W, E from [1,0,0,0,0] toggles Center 4 times (even!) -> [1,1,1,1,1]! Totally logical & fun!
+          subGates: [],
           nodes: [
-            { id: 'sp_sw', kind: 'gate_switch', unlocksGateId: 'sp_gate_e', x: 52, y: 24, color: '#facc15', active: false, cooldown: 0, pulse: 0 },
-            { id: 'sp_c', kind: 'light_node', x: 84, y: 52, color: '#facc15', active: true, links: ['sp_n', 'sp_s', 'sp_w', 'sp_e'], cooldown: 0, pulse: 0 },
-            { id: 'sp_n', kind: 'light_node', x: 84, y: 40, color: '#38bdf8', active: false, links: ['sp_c'], cooldown: 0, pulse: 0 },
-            { id: 'sp_s', kind: 'light_node', x: 84, y: 64, color: '#38bdf8', active: false, links: ['sp_c'], cooldown: 0, pulse: 0 },
-            { id: 'sp_w', kind: 'light_node', x: 72, y: 52, color: '#ef4444', active: false, links: ['sp_c'], cooldown: 0, pulse: 0 },
-            { id: 'sp_e', kind: 'light_node', x: 104, y: 52, color: '#ef4444', active: false, links: ['sp_c'], cooldown: 0, pulse: 0 },
+            { id: 'sp_1', kind: 'sequence_pad', order: 1, x: 64, y: 44, color: '#22c55e', active: false, cooldown: 0, pulse: 0 },
+            { id: 'sp_2', kind: 'sequence_pad', order: 2, x: 92, y: 72, color: '#eab308', active: false, cooldown: 0, pulse: 0 },
+            { id: 'sp_3', kind: 'sequence_pad', order: 3, x: 120, y: 44, color: '#06b6d4', active: false, cooldown: 0, pulse: 0 },
           ],
         },
-        relayRooms: [
-          { minX: 96, maxX: 112, minY: 46, maxY: 58, doorX: 96, doorMinY: 51, doorMaxY: 53 },
-        ],
         secret: {
           id: 'secret_space',
           titlePt: 'CÂMARA REAL DE DRONEX',
@@ -589,11 +548,15 @@ function activatePuzzleNode(state: GameState, node: StoryPuzzleNode): void {
       if (puzzle.sequenceStep > seqNodes.length) {
         solveSectorPuzzle(state);
       } else {
+        const unitLabelPt =
+          story.sectorId === 'lava' ? 'MECANISMO' : story.sectorId === 'candy_park' ? 'PAD' : 'TOTEM';
+        const unitLabelEn =
+          story.sectorId === 'lava' ? 'MECHANISM' : story.sectorId === 'candy_park' ? 'PAD' : 'TOTEM';
         pushStoryAlert(
           story,
           `seq_ok_${node.id}`,
-          `TOTEM ${node.order}/${seqNodes.length} ATIVADO!`,
-          `TOTEM ${node.order}/${seqNodes.length} ACTIVATED!`,
+          `${unitLabelPt} ${node.order}/${seqNodes.length} ATIVADO!`,
+          `${unitLabelEn} ${node.order}/${seqNodes.length} ACTIVATED!`,
           `Próximo objetivo: Selo ${puzzle.sequenceStep}.`,
           `Next target: Seal ${puzzle.sequenceStep}.`,
           'info',
@@ -614,8 +577,8 @@ function activatePuzzleNode(state: GameState, node: StoryPuzzleNode): void {
         `seq_reset_${Math.floor((state.simTime ?? 0) * 10)}`,
         'ORDEM INCORRETA!',
         'WRONG ORDER!',
-        'Os totens reiniciaram. Comece novamente pelo Selo I!',
-        'The totems reset. Start again from Seal I!',
+        'A sequência reiniciou. Comece novamente pelo ponto 1!',
+        'The sequence reset. Start again from step 1!',
         'warning',
         3.0
       );

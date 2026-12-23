@@ -64,41 +64,74 @@ export function createGraveyardBackground(
     512,
     512,
     (ctx, w, h) => {
-      const rng = makeRng(77101);
-      ctx.fillStyle = '#1b3118';
-      ctx.fillRect(0, 0, w, h);
+      const rng = makeRng(options?.isStoryOpenWorld ? 77188 : 77101);
+      if (options?.isStoryOpenWorld) {
+        // Nocturnal weathered cemetery earth, withered turf & slate-ash patches (never bright green!)
+        ctx.fillStyle = '#1b1d26';
+        ctx.fillRect(0, 0, w, h);
 
-      // Organic mottled dark moss & damp forest soil patches
-      for (let i = 0; i < 380; i++) {
-        const pick = rng();
-        ctx.fillStyle =
-          pick < 0.35
-            ? 'rgba(18, 36, 17, 0.45)'
-            : pick < 0.72
-            ? 'rgba(42, 68, 30, 0.38)'
-            : 'rgba(54, 42, 26, 0.32)';
-        ctx.beginPath();
-        ctx.ellipse(rng() * w, rng() * h, 10 + rng() * 28, 7 + rng() * 18, rng() * Math.PI, 0, Math.PI * 2);
-        ctx.fill();
-      }
+        for (let i = 0; i < 420; i++) {
+          const pick = rng();
+          ctx.fillStyle =
+            pick < 0.34
+              ? 'rgba(24, 24, 34, 0.50)'
+              : pick < 0.68
+              ? 'rgba(46, 38, 32, 0.42)'
+              : 'rgba(40, 50, 42, 0.34)';
+          ctx.beginPath();
+          ctx.ellipse(rng() * w, rng() * h, 10 + rng() * 28, 7 + rng() * 18, rng() * Math.PI, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
-      // Grass blade & dry leaf micro-texture
-      for (let i = 0; i < 2400; i++) {
-        const x = rng() * w;
-        const y = rng() * h;
-        ctx.fillStyle = rng() > 0.42 ? 'rgba(74, 108, 48, 0.40)' : 'rgba(20, 28, 16, 0.45)';
-        ctx.fillRect(x, y, 2, 3.5);
-      }
+        // Withered dry blades, ash grit & dark gravel speckles
+        for (let i = 0; i < 2400; i++) {
+          const x = rng() * w;
+          const y = rng() * h;
+          ctx.fillStyle = rng() > 0.46 ? 'rgba(66, 74, 62, 0.34)' : 'rgba(20, 18, 24, 0.48)';
+          ctx.fillRect(x, y, 2, 3.2);
+        }
 
-      // Dry autumn leaves specks
-      for (let i = 0; i < 180; i++) {
-        ctx.fillStyle = rng() > 0.5 ? 'rgba(110, 74, 38, 0.55)' : 'rgba(84, 58, 30, 0.50)';
-        ctx.fillRect(rng() * w, rng() * h, 3.5, 2.2);
+        // Sparse fallen dead leaves & bone grit
+        for (let i = 0; i < 200; i++) {
+          ctx.fillStyle = rng() > 0.5 ? 'rgba(92, 62, 36, 0.42)' : 'rgba(68, 72, 84, 0.36)';
+          ctx.fillRect(rng() * w, rng() * h, 3.2, 2.0);
+        }
+      } else {
+        ctx.fillStyle = '#1b3118';
+        ctx.fillRect(0, 0, w, h);
+
+        // Organic mottled dark moss & damp forest soil patches
+        for (let i = 0; i < 380; i++) {
+          const pick = rng();
+          ctx.fillStyle =
+            pick < 0.35
+              ? 'rgba(18, 36, 17, 0.45)'
+              : pick < 0.72
+              ? 'rgba(42, 68, 30, 0.38)'
+              : 'rgba(54, 42, 26, 0.32)';
+          ctx.beginPath();
+          ctx.ellipse(rng() * w, rng() * h, 10 + rng() * 28, 7 + rng() * 18, rng() * Math.PI, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Grass blade & dry leaf micro-texture
+        for (let i = 0; i < 2400; i++) {
+          const x = rng() * w;
+          const y = rng() * h;
+          ctx.fillStyle = rng() > 0.42 ? 'rgba(74, 108, 48, 0.40)' : 'rgba(20, 28, 16, 0.45)';
+          ctx.fillRect(x, y, 2, 3.5);
+        }
+
+        // Dry autumn leaves specks
+        for (let i = 0; i < 180; i++) {
+          ctx.fillStyle = rng() > 0.5 ? 'rgba(110, 74, 38, 0.55)' : 'rgba(84, 58, 30, 0.50)';
+          ctx.fillRect(rng() * w, rng() * h, 3.5, 2.2);
+        }
       }
     },
-    'graveyard_lawn_moss_v3'
+    options?.isStoryOpenWorld ? 'graveyard_story_nocturnal_soil_v1' : 'graveyard_lawn_moss_v3'
   );
-  const mossRep = options?.isStoryOpenWorld ? 28 : 16;
+  const mossRep = options?.isStoryOpenWorld ? 30 : 16;
   groundGrassTex.repeat.set(mossRep, mossRep);
 
   const groundNormTex = getCachedTex(
@@ -797,10 +830,10 @@ export function createGraveyardBackground(
 
   const tPos = terrainGeom.attributes.position as THREE.BufferAttribute;
   const tColors = new Float32Array(tPos.count * 3);
-  const cMossDark = new THREE.Color(0x5d7a4f);
-  const cMossBright = new THREE.Color(0x88ab6e);
-  const cSoil = new THREE.Color(0x6e543d);
-  const cMud = new THREE.Color(0x3a2c20);
+  const cMossDark = new THREE.Color(options?.isStoryOpenWorld ? 0x3b404c : 0x5d7a4f);
+  const cMossBright = new THREE.Color(options?.isStoryOpenWorld ? 0x545d58 : 0x88ab6e);
+  const cSoil = new THREE.Color(options?.isStoryOpenWorld ? 0x4b3b34 : 0x6e543d);
+  const cMud = new THREE.Color(options?.isStoryOpenWorld ? 0x262129 : 0x3a2c20);
   const tmpCol = new THREE.Color();
 
   for (let i = 0; i < tPos.count; i++) {
@@ -814,8 +847,9 @@ export function createGraveyardBackground(
       wz <= southEdge + 0.1;
     if (inArena) {
       if (options?.isStoryOpenWorld) {
-        const grassTone = THREE.MathUtils.clamp(0.45 + Math.sin(wx * 0.45 + wz * 0.38) * 0.42, 0, 1);
-        tmpCol.copy(cMossDark).lerp(cMossBright, grassTone);
+        const grassTone = THREE.MathUtils.clamp(0.45 + Math.sin(wx * 0.37 + wz * 0.31) * 0.42, 0, 1);
+        const soilBlend = THREE.MathUtils.clamp(Math.cos(wx * 0.19 - wz * 0.23) * 0.5 + 0.5, 0, 1);
+        tmpCol.copy(cMossDark).lerp(cMossBright, grassTone).lerp(cSoil, soilBlend * 0.45);
         tPos.setY(i, -0.04);
         tColors[i * 3] = tmpCol.r;
         tColors[i * 3 + 1] = tmpCol.g;
@@ -2286,12 +2320,19 @@ export function createGraveyardBackground(
   skyTex.wrapS = THREE.ClampToEdgeWrapping;
   skyTex.wrapT = THREE.ClampToEdgeWrapping;
 
-  const skyGeom = new THREE.PlaneGeometry(210, 68);
+  const skyGeom = new THREE.PlaneGeometry(
+    options?.isStoryOpenWorld ? 310 : 210,
+    options?.isStoryOpenWorld ? 96 : 68
+  );
   geometries.push(skyGeom);
   const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, depthWrite: false });
   materials.push(skyMat);
   const skyMesh = new THREE.Mesh(skyGeom, skyMat);
-  skyMesh.position.set(centerX, 22.0, northEdge - 52.0);
+  skyMesh.position.set(
+    centerX,
+    options?.isStoryOpenWorld ? 34.0 : 22.0,
+    northEdge - (options?.isStoryOpenWorld ? 66.0 : 52.0)
+  );
   skyMesh.matrixAutoUpdate = false;
   skyMesh.updateMatrix();
   group.add(skyMesh);

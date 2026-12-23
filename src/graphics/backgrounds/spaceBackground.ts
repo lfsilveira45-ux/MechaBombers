@@ -741,6 +741,531 @@ export function createCosmosSpaceBackground(
     };
   }
 
+  if (options?.isStoryOpenWorld) {
+    // ========================================================================
+    // STORY MODE: ESTAÇÃO ORBITAL COSMOS (SETOR FINAL — PLANETA DRONEX)
+    // True organic, multi-tiered orbital station floating in deep space:
+    // - Concentric Core Ring Platform (92, 52) + Circular Arena Orbital Ring (150, 52)
+    // - Rounded/octagonal module foundation pods + sweeping curved truss bridges
+    // - Detailed 3D clouded planet (bottom-left) + cratered moon & ships (top-right)
+    // Zero flat rectangular slab! Classic Arena Battlecruiser path stays untouched.
+    // ========================================================================
+    const stationDeckTex = getSpaceTexture(512, 512, (ctx, w, h) => {
+      const rng = makeSpaceRng(88421);
+      ctx.fillStyle = '#1b263b';
+      ctx.fillRect(0, 0, w, h);
+      for (let py = 0; py < h; py += 64) {
+        for (let px = 0; px < w; px += 64) {
+          const shade = rng();
+          ctx.fillStyle = shade < 0.35 ? '#22314a' : shade < 0.7 ? '#1d2b42' : '#172235';
+          ctx.fillRect(px + 2, py + 2, 60, 60);
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(px + 2, py + 2, 60, 60);
+          ctx.fillStyle = 'rgba(203, 213, 225, 0.32)';
+          ctx.fillRect(px + 5, py + 5, 3, 3);
+          ctx.fillRect(px + 56, py + 5, 3, 3);
+          ctx.fillRect(px + 5, py + 56, 3, 3);
+          ctx.fillRect(px + 56, py + 56, 3, 3);
+        }
+      }
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.20)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.5);
+      ctx.lineTo(w, h * 0.5);
+      ctx.moveTo(w * 0.5, 0);
+      ctx.lineTo(w * 0.5, h);
+      ctx.stroke();
+    }, 'orbital_station_deck_v1');
+    stationDeckTex.wrapS = THREE.RepeatWrapping;
+    stationDeckTex.wrapT = THREE.RepeatWrapping;
+    stationDeckTex.repeat.set(4, 4);
+
+    const hullTex = getSpaceTexture(512, 512, (ctx, w, h) => {
+      const rng = makeSpaceRng(91204);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 42; i++) {
+        const x = rng() * w;
+        const y = rng() * h;
+        const pw = 24 + rng() * 90;
+        const ph = 18 + rng() * 70;
+        ctx.fillStyle = rng() > 0.5 ? '#1e293b' : '#141e30';
+        ctx.fillRect(x, y, pw, ph);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x, y, pw, ph);
+      }
+    }, 'orbital_underhull_v1');
+    hullTex.wrapS = THREE.RepeatWrapping;
+    hullTex.wrapT = THREE.RepeatWrapping;
+    hullTex.repeat.set(3, 2);
+
+    const deckMat = new THREE.MeshStandardMaterial({
+      map: stationDeckTex,
+      color: 0xd0dced,
+      metalness: 0.72,
+      roughness: 0.34,
+    });
+    const hullDarkMat = new THREE.MeshStandardMaterial({
+      map: hullTex,
+      color: 0x1e293b,
+      metalness: 0.78,
+      roughness: 0.42,
+    });
+    const strutMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      metalness: 0.84,
+      roughness: 0.28,
+    });
+    const cyanRailMat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.85,
+      roughness: 0.18,
+      metalness: 0.25,
+    });
+    const violetRailMat = new THREE.MeshStandardMaterial({
+      color: 0xe9d5ff,
+      emissive: 0x9333ea,
+      emissiveIntensity: 1.55,
+      roughness: 0.2,
+      metalness: 0.25,
+    });
+    const beaconGlowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const thrusterPlumeMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.62,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    materials.push(deckMat, hullDarkMat, strutMat, cyanRailMat, violetRailMat, beaconGlowMat, thrusterPlumeMat);
+
+    const addStationPod = (
+      x: number,
+      z: number,
+      rx: number,
+      rz: number,
+      depth: number,
+      sides: number,
+      railMat: THREE.Material
+    ) => {
+      const topGeo = new THREE.CylinderGeometry(1, 0.94, 0.85, sides);
+      geometries.push(topGeo);
+      const top = new THREE.Mesh(topGeo, deckMat);
+      top.position.set(x, -0.46, z);
+      top.scale.set(rx, 1, rz);
+      top.receiveShadow = shadowsEnabled;
+      group.add(top);
+
+      const collarGeo = new THREE.TorusGeometry(1, 0.032, 6, Math.max(12, sides));
+      geometries.push(collarGeo);
+      const collar = new THREE.Mesh(collarGeo, railMat);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.set(x, -0.06, z);
+      collar.scale.set(rx * 1.01, rz * 1.01, 1);
+      group.add(collar);
+
+      const underGeo = new THREE.CylinderGeometry(0.92, 0.42, depth, Math.max(8, sides));
+      geometries.push(underGeo);
+      const under = new THREE.Mesh(underGeo, hullDarkMat);
+      under.position.set(x, -0.88 - depth * 0.5, z);
+      under.scale.set(rx * 0.96, 1, rz * 0.96);
+      group.add(under);
+    };
+
+    const addCurvedTrussBridge = (
+      pts: THREE.Vector3[],
+      width: number,
+      railMat: THREE.Material,
+      tubularSteps = 32
+    ) => {
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const spineGeo = new THREE.TubeGeometry(curve, tubularSteps, width * 0.5, 6, false);
+      geometries.push(spineGeo);
+      const spine = new THREE.Mesh(spineGeo, hullDarkMat);
+      spine.scale.set(1, 0.24, 1);
+      spine.position.y = -0.35;
+      group.add(spine);
+
+      const railGeo = new THREE.TubeGeometry(curve, tubularSteps, 0.16, 6, false);
+      geometries.push(railGeo);
+      const rail = new THREE.Mesh(railGeo, railMat);
+      rail.position.y = -0.02;
+      group.add(rail);
+
+      const keelGeo = new THREE.TubeGeometry(curve, tubularSteps, 0.26, 5, false);
+      geometries.push(keelGeo);
+      const keel = new THREE.Mesh(keelGeo, strutMat);
+      keel.position.y = -1.6;
+      group.add(keel);
+    };
+
+    // 1. Giant Concentric Central Core Substructure at (92, 52)
+    addStationPod(92, 52, 26, 20, 14, 24, cyanRailMat);
+    const coreRingSpecs: Array<[number, number, number, THREE.Material]> = [
+      [29, 0.55, -0.25, strutMat],
+      [21.5, 0.28, -0.04, cyanRailMat],
+      [14.2, 0.24, -0.02, violetRailMat],
+      [33.5, 0.34, -3.6, hullDarkMat],
+      [24, 0.2, -7.2, cyanRailMat],
+    ];
+    for (const [rad, tube, ry, mat] of coreRingSpecs) {
+      const rGeo = new THREE.TorusGeometry(rad, tube, 8, 48);
+      geometries.push(rGeo);
+      const rMesh = new THREE.Mesh(rGeo, mat);
+      rMesh.rotation.x = Math.PI / 2;
+      rMesh.position.set(92, ry, 52);
+      group.add(rMesh);
+    }
+    const spokeGeo = new THREE.BoxGeometry(36, 1.15, 0.85);
+    geometries.push(spokeGeo);
+    for (let i = 0; i < 6; i++) {
+      const spoke = new THREE.Mesh(spokeGeo, strutMat);
+      spoke.position.set(92, -1.6, 52);
+      spoke.rotation.y = (i / 6) * Math.PI;
+      group.add(spoke);
+    }
+    const reactorDomeGeo = new THREE.SphereGeometry(9.5, 20, 14, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5);
+    geometries.push(reactorDomeGeo);
+    const reactorDome = new THREE.Mesh(reactorDomeGeo, cyanRailMat);
+    reactorDome.position.set(92, -10.5, 52);
+    group.add(reactorDome);
+
+    // 2. Circular / Octagonal Battle Arena Orbital Ring Platform (PRESERVED bounds 132..168, 36..68 -> center 150, 52)
+    addStationPod(150, 52, 24.5, 21.5, 11.5, 16, violetRailMat);
+    const arenaRingOuterGeo = new THREE.TorusGeometry(25.2, 0.65, 8, 36);
+    geometries.push(arenaRingOuterGeo);
+    const arenaRingOuter = new THREE.Mesh(arenaRingOuterGeo, strutMat);
+    arenaRingOuter.rotation.x = Math.PI / 2;
+    arenaRingOuter.scale.set(1.02, 0.88, 1);
+    arenaRingOuter.position.set(150, -0.35, 52);
+    group.add(arenaRingOuter);
+
+    const arenaGlowRingGeo = new THREE.TorusGeometry(22.6, 0.22, 6, 36);
+    geometries.push(arenaGlowRingGeo);
+    const arenaGlowRing = new THREE.Mesh(arenaGlowRingGeo, cyanRailMat);
+    arenaGlowRing.rotation.x = Math.PI / 2;
+    arenaGlowRing.scale.set(1.02, 0.88, 1);
+    arenaGlowRing.position.set(150, -0.04, 52);
+    group.add(arenaGlowRing);
+
+    // 3. Bomber-One Arrival Dock (X:4..28, Z:44..64) + Secret Vault Pod (30,88)
+    addStationPod(16, 54, 15.5, 13, 8.5, 14, cyanRailMat);
+    addStationPod(30, 88, 8.5, 7.5, 6.5, 10, violetRailMat);
+
+    // 4. Rounded / Octagonal Foundation Pods for ALL 9 Orbital Modules
+    const modulePods: Array<[number, number, number, number, number, number, THREE.Material]> = [
+      [31, 17.5, 13.5, 8.5, 6.5, 12, cyanRailMat],
+      [62, 14, 15, 10.5, 6.0, 10, cyanRailMat],
+      [102, 14, 13, 10.5, 7.5, 8, violetRailMat],
+      [138, 14, 15, 10.5, 7.2, 12, cyanRailMat],
+      [169, 15, 12.5, 11.5, 7.0, 8, violetRailMat],
+      [48.5, 84, 12.5, 11.5, 6.8, 16, cyanRailMat],
+      [74, 84, 13, 11.5, 6.5, 12, violetRailMat],
+      [110, 84, 13, 11.5, 6.5, 10, cyanRailMat],
+      [140, 84, 15, 11.5, 6.2, 10, cyanRailMat],
+    ];
+    for (const [px, pz, rx, rz, d, sides, mat] of modulePods) {
+      addStationPod(px, pz, rx, rz, d, sides, mat);
+    }
+
+    // 5. Sweeping Organic Curved & Diagonal Elevated Truss Bridges
+    addCurvedTrussBridge(
+      [new THREE.Vector3(24, 0, 52), new THREE.Vector3(60, 0, 52), new THREE.Vector3(92, 0, 52), new THREE.Vector3(124, 0, 52), new THREE.Vector3(148, 0, 52)],
+      8.2,
+      cyanRailMat,
+      36
+    );
+    addCurvedTrussBridge(
+      [
+        new THREE.Vector3(14, 0, 46),
+        new THREE.Vector3(26, 0, 22),
+        new THREE.Vector3(62, 0, 14),
+        new THREE.Vector3(102, 0, 14),
+        new THREE.Vector3(140, 0, 15),
+        new THREE.Vector3(172, 0, 22),
+        new THREE.Vector3(172, 0, 46),
+      ],
+      6.8,
+      cyanRailMat,
+      48
+    );
+    addCurvedTrussBridge(
+      [
+        new THREE.Vector3(14, 0, 62),
+        new THREE.Vector3(28, 0, 86),
+        new THREE.Vector3(49, 0, 85),
+        new THREE.Vector3(76, 0, 85),
+        new THREE.Vector3(110, 0, 85),
+        new THREE.Vector3(142, 0, 85),
+        new THREE.Vector3(172, 0, 72),
+        new THREE.Vector3(172, 0, 58),
+      ],
+      6.8,
+      violetRailMat,
+      48
+    );
+    addCurvedTrussBridge([new THREE.Vector3(62, 0, 18), new THREE.Vector3(64, 0, 44), new THREE.Vector3(84, 0, 50)], 4.8, cyanRailMat, 24);
+    addCurvedTrussBridge([new THREE.Vector3(102, 0, 18), new THREE.Vector3(96, 0, 36), new THREE.Vector3(92, 0, 48)], 4.8, violetRailMat, 24);
+    addCurvedTrussBridge([new THREE.Vector3(138, 0, 20), new THREE.Vector3(120, 0, 44), new THREE.Vector3(100, 0, 50)], 4.8, cyanRailMat, 24);
+    addCurvedTrussBridge([new THREE.Vector3(48, 0, 80), new THREE.Vector3(64, 0, 68), new THREE.Vector3(84, 0, 56)], 4.8, violetRailMat, 24);
+    addCurvedTrussBridge([new THREE.Vector3(92, 0, 58), new THREE.Vector3(92, 0, 72), new THREE.Vector3(108, 0, 82)], 4.8, cyanRailMat, 24);
+    addCurvedTrussBridge([new THREE.Vector3(102, 0, 58), new THREE.Vector3(124, 0, 68), new THREE.Vector3(140, 0, 78)], 4.8, violetRailMat, 24);
+    addCurvedTrussBridge([new THREE.Vector3(24, 0, 44), new THREE.Vector3(46, 0, 29), new THREE.Vector3(92, 0, 27), new THREE.Vector3(140, 0, 29), new THREE.Vector3(168, 0, 40)], 4.2, strutMat, 40);
+    addCurvedTrussBridge([new THREE.Vector3(24, 0, 60), new THREE.Vector3(46, 0, 72), new THREE.Vector3(92, 0, 73), new THREE.Vector3(140, 0, 72), new THREE.Vector3(168, 0, 64)], 4.2, strutMat, 40);
+
+    // 6. Outer Stabilizer Arms, Thruster Nacelles, Pulsing Beacons & Ion Plumes
+    const thrusterPlumes: Array<{ mesh: THREE.Mesh; seed: number }> = [];
+    const armSpecs: Array<[number, number, number, number, number]> = [
+      [-10, 54, 1, 0, 0.3],
+      [194, 52, -1, 0, 1.1],
+      [102, -8, 0, 1, 2.0],
+      [108, 114, 0, -1, 3.2],
+      [182, 16, -0.7, 0.7, 4.0],
+      [182, 86, -0.7, -0.7, 5.1],
+    ];
+    const nacelleGeo = new THREE.CylinderGeometry(2.1, 2.8, 5.2, 10);
+    const plumeGeo = new THREE.ConeGeometry(1.9, 10.5, 12, 1, true);
+    const beaconGeo = new THREE.SphereGeometry(0.65, 10, 8);
+    geometries.push(nacelleGeo, plumeGeo, beaconGeo);
+
+    for (const [ax, az, dx, dz, seed] of armSpecs) {
+      const ang = Math.atan2(dx, dz);
+      const nacelle = new THREE.Mesh(nacelleGeo, hullDarkMat);
+      nacelle.position.set(ax, -2.2, az);
+      nacelle.rotation.x = Math.PI / 2;
+      nacelle.rotation.z = -ang;
+      group.add(nacelle);
+
+      const plume = new THREE.Mesh(plumeGeo, thrusterPlumeMat);
+      plume.position.set(ax - dx * 7.2, -2.2, az - dz * 7.2);
+      plume.rotation.x = -Math.PI / 2;
+      plume.rotation.z = ang;
+      group.add(plume);
+      thrusterPlumes.push({ mesh: plume, seed });
+
+      const beacon = new THREE.Mesh(beaconGeo, beaconGlowMat);
+      beacon.position.set(ax, 0.85, az);
+      group.add(beacon);
+    }
+
+    // 7. Detailed 3D Blue/Clouded Planet Partially Visible in Bottom-Left
+    const planetTex = getSpaceTexture(1024, 512, (ctx, w, h) => {
+      const rng = makeSpaceRng(51902);
+      const ocean = ctx.createLinearGradient(0, 0, 0, h);
+      ocean.addColorStop(0.0, '#cfe8ff');
+      ocean.addColorStop(0.14, '#1d4ed8');
+      ocean.addColorStop(0.5, '#0284c7');
+      ocean.addColorStop(0.86, '#1e3a8a');
+      ocean.addColorStop(1.0, '#dbeafe');
+      ctx.fillStyle = ocean;
+      ctx.fillRect(0, 0, w, h);
+      for (let c = 0; c < 18; c++) {
+        const cx = rng() * w;
+        const cy = h * 0.18 + rng() * h * 0.64;
+        const rx = 38 + rng() * 95;
+        const ry = 22 + rng() * 54;
+        ctx.fillStyle = rng() > 0.35 ? '#15803d' : '#65a30d';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, (rng() - 0.5) * 1.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = rng() > 0.4 ? '#ca8a04' : '#16a34a';
+        ctx.beginPath();
+        ctx.ellipse(cx + (rng() - 0.5) * rx * 0.4, cy, rx * 0.55, ry * 0.52, (rng() - 0.5) * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 0.25;
+      for (let s = 0; s < 24; s++) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.ellipse(rng() * w, rng() * h, 18 + rng() * 50, 10 + rng() * 28, rng() * 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }, 'orbital_planet_surface_v1');
+
+    const cloudTex = getSpaceTexture(1024, 512, (ctx, w, h) => {
+      const rng = makeSpaceRng(71239);
+      ctx.clearRect(0, 0, w, h);
+      for (let i = 0; i < 65; i++) {
+        const cx = rng() * w;
+        const cy = rng() * h;
+        const rx = 28 + rng() * 88;
+        const ry = 8 + rng() * 22;
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rx);
+        g.addColorStop(0, 'rgba(255,255,255,0.62)');
+        g.addColorStop(0.55, 'rgba(224,242,254,0.34)');
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(1, ry / rx);
+        ctx.beginPath();
+        ctx.arc(0, 0, rx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }, 'orbital_planet_clouds_v1');
+
+    const planetGeo = new THREE.SphereGeometry(58, 48, 36);
+    const cloudGeo = new THREE.SphereGeometry(59.2, 40, 30);
+    const atmoGeo = new THREE.SphereGeometry(62.8, 40, 30);
+    geometries.push(planetGeo, cloudGeo, atmoGeo);
+
+    const planetMat = new THREE.MeshStandardMaterial({
+      map: planetTex,
+      roughness: 0.72,
+      metalness: 0.08,
+    });
+    const cloudMat = new THREE.MeshStandardMaterial({
+      map: cloudTex,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      roughness: 0.9,
+    });
+    const atmoMat = new THREE.ShaderMaterial({
+      uniforms: {},
+      vertexShader: /* glsl */ `
+        varying vec3 vNormal;
+        varying vec3 vViewPos;
+        void main() {
+          vNormal = normalize(normalMatrix * normal);
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vViewPos = -mv.xyz;
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vNormal;
+        varying vec3 vViewPos;
+        void main() {
+          float fresnel = pow(1.0 - max(0.0, dot(normalize(vNormal), normalize(vViewPos))), 2.6);
+          vec3 col = mix(vec3(0.08, 0.45, 0.98), vec3(0.55, 0.90, 1.0), fresnel);
+          gl_FragColor = vec4(col, fresnel * 0.72);
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.FrontSide,
+    });
+    materials.push(planetMat, cloudMat, atmoMat);
+
+    const planetGroup = new THREE.Group();
+    planetGroup.position.set(-28, -56, rows + 32);
+    const planetMesh = new THREE.Mesh(planetGeo, planetMat);
+    const cloudMesh = new THREE.Mesh(cloudGeo, cloudMat);
+    const atmoMesh = new THREE.Mesh(atmoGeo, atmoMat);
+    planetGroup.add(planetMesh, cloudMesh, atmoMesh);
+    group.add(planetGroup);
+
+    // 8. Small Cratered Moon + Distant Patrol Cruisers (Top-Right Sky)
+    const moonTex = getSpaceTexture(512, 256, (ctx, w, h) => {
+      const rng = makeSpaceRng(33019);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 42; i++) {
+        const cx = rng() * w;
+        const cy = rng() * h;
+        const r = 6 + rng() * 24;
+        ctx.fillStyle = rng() > 0.45 ? 'rgba(71,85,105,0.55)' : 'rgba(100,116,139,0.45)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(226,232,240,0.28)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }, 'orbital_moon_v1');
+
+    const moonGeo = new THREE.SphereGeometry(15.5, 28, 22);
+    const moonMat = new THREE.MeshStandardMaterial({
+      map: moonTex,
+      roughness: 0.92,
+      metalness: 0.05,
+    });
+    geometries.push(moonGeo);
+    materials.push(moonMat);
+    const moonMesh = new THREE.Mesh(moonGeo, moonMat);
+    moonMesh.position.set(cols + 18, -42, -24);
+    group.add(moonMesh);
+
+    const patrolShips: Array<{ grp: THREE.Group; baseX: number; baseY: number; baseZ: number; speed: number; amp: number; phase: number }> = [];
+    const shipBodyGeo = new THREE.ConeGeometry(0.95, 5.2, 6);
+    const shipWingGeo = new THREE.BoxGeometry(4.6, 0.25, 1.4);
+    const shipGlowGeo = new THREE.SphereGeometry(0.55, 8, 6);
+    geometries.push(shipBodyGeo, shipWingGeo, shipGlowGeo);
+    for (let i = 0; i < 3; i++) {
+      const sg = new THREE.Group();
+      const sb = new THREE.Mesh(shipBodyGeo, strutMat);
+      sb.rotation.z = -Math.PI / 2;
+      const sw = new THREE.Mesh(shipWingGeo, hullDarkMat);
+      sw.position.x = -0.7;
+      const sglow = new THREE.Mesh(shipGlowGeo, beaconGlowMat);
+      sglow.position.x = -2.75;
+      sg.add(sb, sw, sglow);
+      const scale = 0.72 + i * 0.24;
+      sg.scale.setScalar(scale);
+      const bx = cols - 12 + i * 18;
+      const by = -22 - i * 8;
+      const bz = -18 - i * 10;
+      sg.position.set(bx, by, bz);
+      group.add(sg);
+      patrolShips.push({ grp: sg, baseX: bx, baseY: by, baseZ: bz, speed: 0.14 + i * 0.05, amp: 5 + i * 2.5, phase: i * 1.9 });
+    }
+
+    const planetRimLight = new THREE.DirectionalLight(0x93c5fd, 1.25);
+    planetRimLight.position.set(centerX - 60, 48, centerZ + 80);
+    planetRimLight.matrixAutoUpdate = false;
+    planetRimLight.updateMatrix();
+    group.add(planetRimLight);
+
+    const dynamicSet = new Set<THREE.Object3D>([planetMesh, cloudMesh, moonMesh, reactorDome]);
+    thrusterPlumes.forEach((p) => dynamicSet.add(p.mesh));
+    patrolShips.forEach((s) => dynamicSet.add(s.grp));
+    group.updateMatrixWorld(true);
+    group.traverse((obj) => {
+      if (obj !== group && !dynamicSet.has(obj)) {
+        obj.matrixAutoUpdate = false;
+        obj.updateMatrix();
+      }
+    });
+
+    return {
+      group,
+      preRender: (renderer: THREE.WebGLRenderer) => {
+        ensureNebulaCubeBaked(renderer);
+      },
+      update: (_deltaTime: number, time: number) => {
+        cosmosUniforms.uTime.value = time;
+        planetMesh.rotation.y = time * 0.018;
+        cloudMesh.rotation.y = time * 0.026;
+        moonMesh.rotation.y = -time * 0.012;
+        const pulse = 1.0 + Math.sin(time * 2.6) * 0.04;
+        reactorDome.scale.set(pulse, 1, pulse);
+        for (let i = 0; i < thrusterPlumes.length; i++) {
+          const p = thrusterPlumes[i];
+          const flicker = 0.92 + Math.sin(time * 18 + p.seed) * 0.14;
+          p.mesh.scale.set(1, flicker, 1);
+        }
+        for (let i = 0; i < patrolShips.length; i++) {
+          const s = patrolShips[i];
+          s.grp.position.x = s.baseX + Math.sin(time * s.speed + s.phase) * s.amp;
+          s.grp.position.y = s.baseY + Math.cos(time * s.speed * 1.4 + s.phase) * 0.9;
+        }
+      },
+      dispose: () => {
+        geometries.forEach((g) => g.dispose());
+        materials.forEach((m) => m.dispose());
+        planetRimLight.dispose();
+      },
+    };
+  }
+
   // ============================================================================
   // 3. PRESERVED BATTLECRUISER SHIP HULL (DARK NAVY ZIGZAG ARMOR + CLEAN ENDCAPS)
   // ============================================================================

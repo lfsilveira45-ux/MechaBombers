@@ -13,6 +13,7 @@ import {
   createStylizedMaterial,
   type FakeColoredLight,
 } from '../stylizedLighting';
+import { TOXIC_CANAL_TRENCHES } from '../../game/story/storyWorldLayout';
 
 function makeLabRng(seed: number): () => number {
   let s = seed >>> 0;
@@ -116,6 +117,287 @@ function drawHazardStripesRect(
   ctx.restore();
 }
 
+function createStoryToxicComplexBackground(
+  group: THREE.Group,
+  cols: number,
+  rows: number,
+  centerX: number,
+  centerZ: number
+): ArenaBackgroundController {
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+
+  // 1. Deep Recessed Industrial Sump Sub-Floor beneath the entire Lodo-9 facility (Y = -0.40)
+  const sumpFloorTex = getLabTex(256, 256, (ctx, w, h) => {
+    const rng = makeLabRng(9051);
+    ctx.fillStyle = '#09100d';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#122019';
+    ctx.lineWidth = 4;
+    for (let x = 0; x <= w; x += 64) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= h; y += 64) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 160; i++) {
+      ctx.fillStyle = rng() < 0.5 ? 'rgba(74, 222, 128, 0.04)' : 'rgba(0, 0, 0, 0.25)';
+      ctx.fillRect(rng() * w, rng() * h, 4 + rng() * 6, 4 + rng() * 6);
+    }
+  }, 'story_sump_floor_v1');
+  sumpFloorTex.repeat.set(36, 22);
+
+  const sumpFloorGeo = new THREE.PlaneGeometry(cols + 140, rows + 140);
+  const sumpFloorMat = new THREE.MeshStandardMaterial({
+    map: sumpFloorTex,
+    roughness: 0.88,
+    metalness: 0.14,
+  });
+  const sumpFloor = new THREE.Mesh(sumpFloorGeo, sumpFloorMat);
+  sumpFloor.rotation.x = -Math.PI / 2;
+  sumpFloor.position.set(centerX, -0.4, centerZ);
+  sumpFloor.receiveShadow = true;
+  group.add(sumpFloor);
+  geometries.push(sumpFloorGeo);
+  materials.push(sumpFloorMat);
+
+  // 2. Animated GLSL Flowing Toxic Sludge Liquid Surface inside Recessed Canal Trenches (Y = -0.17)
+  const sludgeUniforms = {
+    uTime: { value: 0 },
+  };
+  const sludgeShaderMat = new THREE.ShaderMaterial({
+    uniforms: sludgeUniforms,
+    vertexShader: `
+      varying vec2 vWorldXZ;
+      varying vec2 vUv;
+      uniform float uTime;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldXZ = wp.xz;
+        float swell = sin(wp.x * 1.15 + uTime * 2.1) * 0.016 + cos(wp.z * 1.35 - uTime * 1.7) * 0.014;
+        wp.y += swell;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      varying vec2 vWorldXZ;
+      varying vec2 vUv;
+      uniform float uTime;
+
+      float hash2(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash2(i), hash2(i + vec2(1.0, 0.0)), u.x),
+          mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        v += 0.52 * noise2(p);
+        v += 0.30 * noise2(p * 2.15 + vec2(2.3, 1.7));
+        v += 0.18 * noise2(p * 4.4 - vec2(1.1, 3.4));
+        return v;
+      }
+
+      void main() {
+        vec2 flow = vWorldXZ * 0.48 + vec2(-uTime * 0.42, sin(vWorldXZ.x * 0.25 + uTime * 0.5) * 0.15);
+        float n1 = fbm(flow);
+        float n2 = fbm(vWorldXZ * 0.85 + vec2(uTime * 0.26, -uTime * 0.34));
+        float swirl = smoothstep(0.28, 0.78, n1 * 0.62 + n2 * 0.38);
+
+        // Edge chemical foam along recessed canal walls
+        float edgeDist = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
+        float foam = smoothstep(0.16, 0.02, edgeDist) * (0.45 + 0.55 * n2);
+
+        // Pulsing acid bubbles
+        vec2 bCell = floor(vWorldXZ * 1.45 + vec2(-uTime * 0.35, 0.0));
+        vec2 bLocal = fract(vWorldXZ * 1.45 + vec2(-uTime * 0.35, 0.0)) - 0.5;
+        float bRand = hash2(bCell);
+        float bCycle = fract(uTime * (0.45 + bRand * 0.5) + bRand * 6.28);
+        float bRad = 0.08 + 0.16 * bCycle;
+        float bubble = step(0.76, bRand) * smoothstep(bRad + 0.04, bRad - 0.02, length(bLocal)) * (1.0 - bCycle * 0.65);
+
+        vec3 deepSludge = vec3(0.055, 0.24, 0.075);
+        vec3 toxicGreen = vec3(0.24, 0.68, 0.11);
+        vec3 neonAcid = vec3(0.62, 0.94, 0.18);
+        vec3 foamBright = vec3(0.86, 0.99, 0.58);
+
+        vec3 col = mix(deepSludge, toxicGreen, smoothstep(0.2, 0.65, swirl));
+        col = mix(col, neonAcid, smoothstep(0.55, 0.92, swirl + foam * 0.25));
+        col = mix(col, foamBright, clamp(foam * 0.68 + bubble * 0.85, 0.0, 1.0));
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  materials.push(sludgeShaderMat);
+
+  for (let i = 0; i < TOXIC_CANAL_TRENCHES.length; i++) {
+    const c = TOXIC_CANAL_TRENCHES[i];
+    const w = c.x1 - c.x0 + 1;
+    const d = c.z1 - c.z0 + 1;
+    const cx = (c.x0 + c.x1) * 0.5;
+    const cz = (c.z0 + c.z1) * 0.5;
+    const canalGeo = new THREE.PlaneGeometry(w, d, Math.max(4, Math.round(w * 0.5)), Math.max(4, Math.round(d * 0.5)));
+    canalGeo.rotateX(-Math.PI / 2);
+    const canalMesh = new THREE.Mesh(canalGeo, sludgeShaderMat);
+    canalMesh.position.set(cx, -0.17, cz);
+    canalMesh.matrixAutoUpdate = false;
+    canalMesh.updateMatrix();
+    group.add(canalMesh);
+    geometries.push(canalGeo);
+  }
+
+  // Animated Central Estação de Purificação Bio-Vortex Core & Spinning Turbine Rotor at (84, 52)
+  const vortexGeo = new THREE.CircleGeometry(2.65, 24);
+  vortexGeo.rotateX(-Math.PI / 2);
+  const vortexMesh = new THREE.Mesh(vortexGeo, sludgeShaderMat);
+  vortexMesh.position.set(84, -0.09, 52);
+  vortexMesh.matrixAutoUpdate = false;
+  vortexMesh.updateMatrix();
+  group.add(vortexMesh);
+  geometries.push(vortexGeo);
+
+  const rotorGroup = new THREE.Group();
+  rotorGroup.position.set(84, 1.42, 52);
+  const rotorMat = new THREE.MeshStandardMaterial({
+    color: 0xd97706,
+    metalness: 0.84,
+    roughness: 0.26,
+  });
+  const bladeGeo = new THREE.BoxGeometry(1.72, 0.14, 0.22);
+  for (let b = 0; b < 4; b++) {
+    const blade = new THREE.Mesh(bladeGeo, rotorMat);
+    blade.rotation.y = (b * Math.PI) / 4;
+    blade.rotation.z = 0.24;
+    rotorGroup.add(blade);
+  }
+  group.add(rotorGroup);
+  geometries.push(bladeGeo);
+  materials.push(rotorMat);
+
+  // Localized Rising Chemical Vapor Plumes hovering softly above sludge junctions & Estação de Purificação
+  const vaporTex = getLabTex(64, 64, (ctx, w, h) => {
+    const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 4, w * 0.5, h * 0.5, w * 0.48);
+    grad.addColorStop(0.0, 'rgba(163, 230, 53, 0.55)');
+    grad.addColorStop(0.45, 'rgba(74, 222, 128, 0.22)');
+    grad.addColorStop(1.0, 'rgba(16, 40, 20, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+  }, 'story_toxic_vapor_v1');
+
+  const vaporSpots: Array<[number, number, number]> = [
+    [36, 41.5, 0.1],
+    [36, 62.5, 1.4],
+    [54, 41.5, 2.2],
+    [54, 62.5, 0.8],
+    [84, 52.0, 1.9],
+    [104, 41.5, 2.9],
+    [104, 62.5, 0.4],
+    [122.5, 52.0, 1.1],
+    [17, 28.5, 2.5],
+    [17, 76.5, 0.6],
+    [152, 32.0, 1.7],
+    [152, 72.0, 2.8],
+  ];
+  const vaporGeo = new THREE.PlaneGeometry(2.6, 2.6);
+  const vaporMat = new THREE.MeshBasicMaterial({
+    map: vaporTex,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const vaporMeshes: Array<{ mesh: THREE.Mesh; baseX: number; baseZ: number; phase: number }> = [];
+  for (let i = 0; i < vaporSpots.length; i++) {
+    const [vx, vz, ph] = vaporSpots[i];
+    const m = new THREE.Mesh(vaporGeo, vaporMat);
+    m.rotation.x = -Math.PI * 0.35;
+    m.position.set(vx, 0.45, vz);
+    group.add(m);
+    vaporMeshes.push({ mesh: m, baseX: vx, baseZ: vz, phase: ph });
+  }
+  geometries.push(vaporGeo);
+  materials.push(vaporMat);
+
+  // Floating glowing toxic embers/spores drifting above canals
+  const sporeCount = 110;
+  const sporePositions = new Float32Array(sporeCount * 3);
+  const sporeBase = new Float32Array(sporeCount * 3);
+  const rngS = makeLabRng(8842);
+  for (let i = 0; i < sporeCount; i++) {
+    const trench = TOXIC_CANAL_TRENCHES[i % TOXIC_CANAL_TRENCHES.length];
+    const sx = trench.x0 + rngS() * (trench.x1 - trench.x0 + 1);
+    const sz = trench.z0 + rngS() * (trench.z1 - trench.z0 + 1);
+    const sy = 0.25 + rngS() * 1.45;
+    sporePositions[i * 3] = sx;
+    sporePositions[i * 3 + 1] = sy;
+    sporePositions[i * 3 + 2] = sz;
+    sporeBase[i * 3] = sx;
+    sporeBase[i * 3 + 1] = sy;
+    sporeBase[i * 3 + 2] = sz;
+  }
+  const sporeGeo = new THREE.BufferGeometry();
+  sporeGeo.setAttribute('position', new THREE.BufferAttribute(sporePositions, 3));
+  const sporeMat = new THREE.PointsMaterial({
+    color: 0xbef264,
+    size: 0.22,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+  });
+  const sporePoints = new THREE.Points(sporeGeo, sporeMat);
+  group.add(sporePoints);
+  geometries.push(sporeGeo);
+  materials.push(sporeMat);
+
+  return {
+    group,
+    update: (_deltaTime: number, time: number) => {
+      sludgeUniforms.uTime.value = time;
+      rotorGroup.rotation.y = time * 1.65;
+      for (let i = 0; i < vaporMeshes.length; i++) {
+        const vp = vaporMeshes[i];
+        const cyc = (time * 0.28 + vp.phase) % 1;
+        vp.mesh.position.set(
+          vp.baseX + Math.sin(time * 0.6 + vp.phase) * 0.32,
+          0.18 + cyc * 1.35,
+          vp.baseZ + Math.cos(time * 0.5 + vp.phase) * 0.22
+        );
+        vp.mesh.scale.setScalar(0.75 + cyc * 0.85);
+      }
+      const attr = sporeGeo.getAttribute('position') as THREE.BufferAttribute;
+      const arr = attr.array as Float32Array;
+      for (let i = 0; i < sporeCount; i++) {
+        const idx = i * 3;
+        const ph = i * 0.37;
+        arr[idx] = sporeBase[idx] + Math.sin(time * 0.7 + ph) * 0.35;
+        arr[idx + 1] = 0.2 + ((sporeBase[idx + 1] + time * 0.32 + ph * 0.2) % 1.6);
+        arr[idx + 2] = sporeBase[idx + 2] + Math.cos(time * 0.6 + ph) * 0.28;
+      }
+      attr.needsUpdate = true;
+    },
+    dispose: () => {
+      geometries.forEach((g) => g.dispose());
+      materials.forEach((m) => m.dispose());
+    },
+  };
+}
+
 export function createBiotoxicBackground(
   group: THREE.Group,
   cols: number,
@@ -124,6 +406,9 @@ export function createBiotoxicBackground(
   centerZ: number,
   options?: BackgroundBuildOptions
 ): ArenaBackgroundController {
+  if (options?.isStoryOpenWorld) {
+    return createStoryToxicComplexBackground(group, cols, rows, centerX, centerZ);
+  }
   const shadowsEnabled = options?.shadowsEnabled ?? true;
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];

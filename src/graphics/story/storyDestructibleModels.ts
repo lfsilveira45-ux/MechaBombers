@@ -304,7 +304,8 @@ function createThemeVariantBlueprints(
       const barkMat = new THREE.MeshStandardMaterial({ map: barkTex, roughness: 0.90, metalness: 0.02 });
       const cutMat = new THREE.MeshStandardMaterial({ map: ringTex, roughness: 0.78, metalness: 0.0 });
       const mossMat = new THREE.MeshStandardMaterial({ color: 0x4f9d3a, map: mossTex.map, bumpMap: mossTex.bumpMap, bumpScale: 0.03, roughness: 0.90, metalness: 0.0 });
-      const fungiMat = new THREE.MeshStandardMaterial({ color: 0xf4e3c1, roughness: 0.62, metalness: 0.02 });
+      const fungiTex = getSculptTextures('bone_carved');
+      const fungiMat = new THREE.MeshStandardMaterial({ color: 0xf4e3c1, map: fungiTex.map, bumpMap: fungiTex.bumpMap, bumpScale: 0.02, roughness: 0.62, metalness: 0.02 });
       const petalMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.55, metalness: 0.0, emissive: 0x713f12, emissiveIntensity: 0.1 });
 
       const vA: VariantBlueprint = {
@@ -397,7 +398,8 @@ function createThemeVariantBlueprints(
     case 'lava': {
       const scoriaTex = getSculptTextures('volcanic_scoria');
       const basaltMat = new THREE.MeshStandardMaterial({ color: 0x3b3335, map: scoriaTex.map, bumpMap: scoriaTex.bumpMap, bumpScale: 0.045, roughness: 0.88, metalness: 0.12 });
-      const obsidianMat = new THREE.MeshStandardMaterial({ color: 0x1a1324, roughness: 0.28, metalness: 0.45 });
+      const obsidianTex = getSculptTextures('dark_slate');
+      const obsidianMat = new THREE.MeshStandardMaterial({ color: 0x221930, map: obsidianTex.map, bumpMap: obsidianTex.bumpMap, bumpScale: 0.026, roughness: 0.28, metalness: 0.45 });
       const magmaMat = new THREE.MeshStandardMaterial({
         color: 0xff6b1a,
         emissive: 0xff4500,
@@ -470,8 +472,10 @@ function createThemeVariantBlueprints(
     case 'haunted_graveyard': {
       const stoneTex = trackTex(createGrainTexture('#6e727d', '#434650', 'speckle', 303));
       const stoneMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.86, metalness: 0.06 });
-      const darkStoneMat = new THREE.MeshStandardMaterial({ color: 0x3b3e47, roughness: 0.82, metalness: 0.1 });
-      const mossMat = new THREE.MeshStandardMaterial({ color: 0x3c6943, roughness: 0.90, metalness: 0.0 });
+      const slateTex = getSculptTextures('dark_slate');
+      const graveMossTex = getSculptTextures('moss_turf');
+      const darkStoneMat = new THREE.MeshStandardMaterial({ color: 0x474b57, map: slateTex.map, bumpMap: slateTex.bumpMap, bumpScale: 0.032, roughness: 0.82, metalness: 0.1 });
+      const mossMat = new THREE.MeshStandardMaterial({ color: 0x457a4d, map: graveMossTex.map, bumpMap: graveMossTex.bumpMap, bumpScale: 0.028, roughness: 0.90, metalness: 0.0 });
       const flameMat = new THREE.MeshStandardMaterial({
         color: 0xfde047,
         emissive: 0xffb703,
@@ -576,7 +580,8 @@ function createThemeVariantBlueprints(
       const clayTex = trackTex(createGrainTexture('#b95c3a', '#7c341d', 'speckle', 405));
       const sandstoneMat = new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.84, metalness: 0.04 });
       const clayMat = new THREE.MeshStandardMaterial({ map: clayTex, roughness: 0.74, metalness: 0.02 });
-      const goldMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.28, metalness: 0.82 });
+      const goldTex = getSculptTextures('gold_carved');
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xeab308, map: goldTex.map, bumpMap: goldTex.bumpMap, bumpScale: 0.022, roughness: 0.28, metalness: 0.82 });
 
       const urnProfile = [
         new THREE.Vector2(0.0, 0.0),
@@ -656,7 +661,7 @@ function createThemeVariantBlueprints(
       const wrapperMat = new THREE.MeshStandardMaterial({ color: 0xf472b6, map: sugarTex.map, bumpMap: sugarTex.bumpMap, bumpScale: 0.02, roughness: 0.56, metalness: 0.04 });
       const icingMat = new THREE.MeshStandardMaterial({ color: 0xfff8f0, map: sugarTex.map, bumpMap: sugarTex.bumpMap, bumpScale: 0.015, roughness: 0.32, metalness: 0.02 });
       const cherryMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.16, metalness: 0.08, emissive: 0x7f1d1d, emissiveIntensity: 0.15 });
-      const ribbonMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.26, metalness: 0.35 });
+      const ribbonMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, map: sugarTex.map, bumpMap: sugarTex.bumpMap, bumpScale: 0.015, roughness: 0.26, metalness: 0.35 });
       const boxMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, map: sugarTex.map, bumpMap: sugarTex.bumpMap, bumpScale: 0.02, roughness: 0.38, metalness: 0.05 });
 
       const vA: VariantBlueprint = {

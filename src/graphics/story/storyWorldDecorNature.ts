@@ -226,27 +226,222 @@ function buildCycadVariant(
   };
 }
 
+function buildBroadCanopyTreeVariant(
+  seed: number,
+  barkMat: THREE.Material,
+  needleMat: THREE.Material,
+  leafMat: THREE.Material,
+  mossMat: THREE.Material
+): DecorBlueprint {
+  const rng = mulberry32(seed);
+  const trunkParts: DecorPart[] = [];
+  const canopyParts: DecorPart[] = [];
+  const leafParts: DecorPart[] = [];
+  const mossParts: DecorPart[] = [];
+
+  const leanX = (rng() - 0.5) * 0.42;
+  const leanZ = (rng() - 0.5) * 0.42;
+  const forkY = 2.05 + rng() * 0.45;
+  const topY = 3.6 + rng() * 0.55;
+
+  // Heavy gnarled flaring trunk splitting into sweeping primary limbs
+  trunkParts.push({
+    geometry: makeTaperedTubeGeo(
+      [
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(leanX * 0.35 + 0.06, forkY * 0.52, leanZ * 0.35 - 0.05),
+        new THREE.Vector3(leanX * 0.72, forkY, leanZ * 0.72),
+      ],
+      0.52,
+      0.28,
+      10,
+      8,
+      0.08,
+      6
+    ),
+  });
+
+  // 6 sprawling buttress roots gripping the soil + mossy base stones
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + (rng() - 0.5) * 0.38;
+    const reach = 1.05 + rng() * 0.38;
+    trunkParts.push({
+      geometry: makeTaperedTubeGeo(
+        [
+          new THREE.Vector3(Math.cos(a) * 0.28, 0.56 + rng() * 0.18, Math.sin(a) * 0.28),
+          new THREE.Vector3(Math.cos(a + 0.12) * reach * 0.58, 0.22, Math.sin(a + 0.12) * reach * 0.58),
+          new THREE.Vector3(Math.cos(a) * reach, 0.0, Math.sin(a) * reach),
+        ],
+        0.18,
+        0.04,
+        6,
+        6
+      ),
+    });
+    if (i % 2 === 1) {
+      mossParts.push({
+        geometry: makeFracturedRockGeo(0.28, seed + i * 5.3, 0.32, 5),
+        matrix: tx(Math.cos(a) * (reach * 0.56), 0.02, Math.sin(a) * (reach * 0.56), 0, a, 0),
+      });
+    }
+  }
+
+  // 5 forked spreading primary boughs with secondary twigs & broad layered foliage domes
+  for (let b = 0; b < 5; b++) {
+    const a = b * 1.26 + (rng() - 0.5) * 0.38;
+    const spread = 1.48 + rng() * 0.45;
+    const tipX = leanX * 0.72 + Math.cos(a) * spread;
+    const tipZ = leanZ * 0.72 + Math.sin(a) * spread;
+    const tipY = forkY + 1.05 + rng() * 0.55;
+    trunkParts.push({
+      geometry: makeTaperedTubeGeo(
+        [
+          new THREE.Vector3(leanX * 0.72, forkY - 0.18, leanZ * 0.72),
+          new THREE.Vector3(leanX * 0.72 + Math.cos(a) * spread * 0.52, forkY + 0.55, leanZ * 0.72 + Math.sin(a) * spread * 0.52),
+          new THREE.Vector3(tipX, tipY, tipZ),
+        ],
+        0.18,
+        0.055,
+        7,
+        6
+      ),
+    });
+    const padR = 0.88 + rng() * 0.24;
+    canopyParts.push({
+      geometry: makeFracturedRockGeo(padR, seed + b * 13.7, 0.32, 6),
+      matrix: tx(tipX, tipY + 0.18, tipZ, (rng() - 0.5) * 0.14, a, (rng() - 0.5) * 0.14, 1.38, 0.72, 1.26),
+    });
+    // Edge drooping leaf sprays breaking the silhouette organically
+    for (let l = 0; l < 6; l++) {
+      const la = a + (l - 2.5) * 0.48 + (rng() - 0.5) * 0.2;
+      leafParts.push({
+        geometry: makeSculptedLeafGeo(0.68 + rng() * 0.2, 0.28, 0.36, (rng() - 0.5) * 0.22, 3, 6),
+        matrix: tx(tipX + Math.cos(la) * padR * 0.5, tipY + 0.12, tipZ + Math.sin(la) * padR * 0.5, -0.22 - rng() * 0.25, la, 0),
+      });
+    }
+  }
+
+  // Broad upper crown canopy dome
+  canopyParts.push({
+    geometry: makeFracturedRockGeo(1.16, seed + 88, 0.34, 6),
+    matrix: tx(leanX * 0.72, topY + 0.25, leanZ * 0.72, 0.05, rng() * 3, -0.04, 1.48, 0.78, 1.34),
+  });
+  for (let l = 0; l < 6; l++) {
+    const la = l * 1.04 + rng() * 0.3;
+    leafParts.push({
+      geometry: makeSculptedLeafGeo(0.72, 0.28, 0.34, (l % 2 === 0 ? 1 : -1) * 0.18, 3, 5),
+      matrix: tx(leanX * 0.72 + Math.cos(la) * 0.85, topY + 0.35, leanZ * 0.72 + Math.sin(la) * 0.85, -0.35, la, 0),
+    });
+  }
+
+  return {
+    layers: [
+      { material: barkMat, parts: trunkParts, castShadow: true },
+      { material: needleMat, parts: canopyParts, castShadow: true },
+      { material: leafMat, parts: leafParts, castShadow: true },
+      { material: mossMat, parts: mossParts, castShadow: false },
+    ],
+    tintPalette: [0x2f7d24, 0x3e9128, 0x266b1e, 0x52a12f, 0x458b25, 0x327528],
+  };
+}
+
+function buildTwistedConiferVariant(
+  seed: number,
+  barkMat: THREE.Material,
+  needleMat: THREE.Material,
+  leafMat: THREE.Material,
+  mossMat: THREE.Material
+): DecorBlueprint {
+  const rng = mulberry32(seed);
+  const trunkParts: DecorPart[] = [];
+  const tierParts: DecorPart[] = [];
+  const leafParts: DecorPart[] = [];
+  const mossParts: DecorPart[] = [];
+
+  const curveX = (rng() > 0.5 ? 1 : -1) * (0.48 + rng() * 0.35);
+  const curveZ = (rng() - 0.5) * 0.42;
+  const h = 3.2 + rng() * 0.85;
+
+  // Wind-bent gnarled trunk
+  trunkParts.push({
+    geometry: makeTaperedTubeGeo(
+      [
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(curveX * 0.55, h * 0.34, curveZ * 0.3),
+        new THREE.Vector3(curveX * 0.25, h * 0.68, curveZ * 0.75),
+        new THREE.Vector3(curveX * 0.68, h, curveZ * 0.5),
+      ],
+      0.34,
+      0.09,
+      10,
+      7,
+      0.06,
+      5
+    ),
+  });
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + rng() * 0.5;
+    mossParts.push({
+      geometry: makeFracturedRockGeo(0.24, seed + i * 9, 0.38, 4),
+      matrix: tx(Math.cos(a) * 0.44, 0.04, Math.sin(a) * 0.44, 0, a, 0),
+    });
+  }
+  // 5 asymmetric drooping conifer whorls rising up the bent trunk
+  for (let t = 0; t < 5; t++) {
+    const frac = t / 4;
+    const ty = h * (0.34 + frac * 0.62);
+    const txPos = curveX * (0.35 + frac * 0.32) + Math.sin(t * 2.1) * 0.14;
+    const tzPos = curveZ * (0.3 + frac * 0.22);
+    const rad = (1.28 - frac * 0.68) * (0.88 + rng() * 0.24);
+    tierParts.push({
+      geometry: makeFracturedRockGeo(rad * 0.85, seed + t * 17, 0.38, 5),
+      matrix: tx(txPos, ty, tzPos, (rng() - 0.5) * 0.2, t * 1.4, (rng() - 0.5) * 0.2, 1.25, 0.58, 1.15),
+    });
+    const frondCount = 4;
+    for (let f = 0; f < frondCount; f++) {
+      const fa = t * 1.9 + f * 1.57 + (rng() - 0.5) * 0.3;
+      leafParts.push({
+        geometry: makeSculptedLeafGeo(rad * 0.72, 0.24, 0.3, (rng() - 0.5) * 0.18, 2, 5),
+        matrix: tx(txPos, ty - 0.06, tzPos, 0.18 + rng() * 0.14, fa, 0),
+      });
+    }
+  }
+  return {
+    layers: [
+      { material: barkMat, parts: trunkParts, castShadow: true },
+      { material: needleMat, parts: tierParts, castShadow: true },
+      { material: leafMat, parts: leafParts, castShadow: true },
+      { material: mossMat, parts: mossParts, castShadow: false },
+    ],
+    tintPalette: [0x225a1d, 0x2c6e24, 0x3a7f2b, 0x1e4d1b, 0x458b30, 0x307222],
+  };
+}
+
 export function buildMeadowDecor(
   slots: Record<string, DecorPlacement[]>,
   group: THREE.Group,
   disposables: Array<{ dispose: () => void }>,
   shadowsEnabled: boolean
 ): void {
-  const barkMat = makeSculptMat(0x5b3b24, 'bark', 0.92, 0.02, 0.05);
-  const needleMat = makeSculptMat(0xffffff, 'pine_needles', 0.80, 0.02, 0.03);
+  const barkMat = makeSculptMat(0x5b3b24, 'bark', 0.92, 0.02, 0.055);
+  const needleMat = makeSculptMat(0xffffff, 'pine_needles', 0.80, 0.02, 0.032);
   const leafMat = makeSculptMat(0xffffff, 'foliage_leaf', 0.56, 0.04, 0.028, undefined, 0, {
     side: THREE.DoubleSide,
   });
   const mossMat = makeSculptMat(0x4c9a2a, 'moss_turf', 0.92, 0.0, 0.035);
-  const rockMat = makeSculptMat(0xffffff, 'rock_stratified', 0.88, 0.04, 0.045);
+  const rockMat = makeSculptMat(0xffffff, 'rock_stratified', 0.88, 0.04, 0.048);
   const boneMat = makeSculptMat(0xf2e8cf, 'bone_carved', 0.58, 0.02, 0.03);
   const cycadConeMat = makeSculptMat(0xd97706, 'scales', 0.45, 0.08, 0.03);
 
-  // 1. Prehistoric Araucaria Trees (2 distinct asymmetric variants)
+  // 1. Prehistoric Forest — 3 distinct species across 6 asymmetric silhouettes!
   instantiateDecorVariants(
     [
       buildAraucariaVariant(101, barkMat, needleMat, leafMat, mossMat),
-      buildAraucariaVariant(207, barkMat, needleMat, leafMat, mossMat),
+      buildBroadCanopyTreeVariant(163, barkMat, needleMat, leafMat, mossMat),
+      buildTwistedConiferVariant(211, barkMat, needleMat, leafMat, mossMat),
+      buildAraucariaVariant(277, barkMat, needleMat, leafMat, mossMat),
+      buildBroadCanopyTreeVariant(331, barkMat, needleMat, leafMat, mossMat),
+      buildTwistedConiferVariant(397, barkMat, needleMat, leafMat, mossMat),
     ],
     slots.trees ?? [],
     group,
@@ -261,6 +456,95 @@ export function buildMeadowDecor(
       buildCycadVariant(419, barkMat, leafMat, cycadConeMat),
     ],
     slots.cycads ?? [],
+    group,
+    disposables,
+    shadowsEnabled
+  );
+
+  // 2b. Multi-lobed Leafy Prehistoric Bushes (2 asymmetric variants — ZERO bare spheres!)
+  const buildBushVariant = (seed: number): DecorBlueprint => {
+    const rng = mulberry32(seed);
+    const bodyParts: DecorPart[] = [];
+    const sprigParts: DecorPart[] = [];
+    const lobeCount = 4;
+    for (let i = 0; i < lobeCount; i++) {
+      const a = i * 1.6 + rng() * 0.4;
+      const dist = i === 0 ? 0 : 0.34 + rng() * 0.22;
+      const r = i === 0 ? 0.48 : 0.34 + rng() * 0.14;
+      bodyParts.push({
+        geometry: makeFracturedRockGeo(r, seed + i * 11, 0.38, 5),
+        matrix: tx(Math.cos(a) * dist, r * 0.56, Math.sin(a) * dist, 0, a, 0, 1.18, 0.84, 1.08),
+      });
+    }
+    for (let s = 0; s < 7; s++) {
+      const sa = s * 0.92 + rng() * 0.3;
+      sprigParts.push({
+        geometry: makeSculptedLeafGeo(0.42 + rng() * 0.16, 0.2, 0.26, (rng() - 0.5) * 0.22, 2, 4),
+        matrix: tx(Math.cos(sa) * 0.38, 0.24 + rng() * 0.28, Math.sin(sa) * 0.38, -0.42 - rng() * 0.28, sa, 0),
+      });
+    }
+    return {
+      layers: [
+        { material: needleMat, parts: bodyParts, castShadow: shadowsEnabled, receiveShadow: shadowsEnabled },
+        { material: leafMat, parts: sprigParts, receiveShadow: shadowsEnabled },
+      ],
+      tintPalette: [0x2d7a22, 0x3b912b, 0x4da332, 0x24661d],
+    };
+  };
+  instantiateDecorVariants(
+    [buildBushVariant(941), buildBushVariant(977)],
+    slots.bushes ?? [],
+    group,
+    disposables,
+    shadowsEnabled
+  );
+
+  // 2c. Fractured Mossy Boulders (3 distinct chiseled shapes tucked near trees & clearings)
+  const buildBoulderVariant = (seed: number): DecorBlueprint => {
+    const rng = mulberry32(seed);
+    const rocks: DecorPart[] = [
+      { geometry: makeFracturedRockGeo(0.72, seed, 0.52, 7), matrix: tx(0, 0.04, 0, 0, rng() * 3.14, 0, 1.28, 0.72, 1.06) },
+      { geometry: makeFracturedRockGeo(0.42, seed + 13, 0.55, 5), matrix: tx(0.55, 0.02, 0.26, 0, rng() * 2, 0, 1.1, 0.62, 0.95) },
+    ];
+    const moss: DecorPart[] = [
+      { geometry: makeFracturedRockGeo(0.52, seed + 29, 0.22, 5), matrix: tx(-0.08, 0.42, -0.04, 0, rng(), 0, 1.18, 0.28, 1.0) },
+    ];
+    return {
+      layers: [
+        { material: rockMat, parts: rocks, castShadow: shadowsEnabled, receiveShadow: shadowsEnabled },
+        { material: mossMat, parts: moss, receiveShadow: shadowsEnabled },
+      ],
+      tintPalette: [0x8b8378, 0x736c61, 0x999082],
+    };
+  };
+  instantiateDecorVariants(
+    [buildBoulderVariant(1021), buildBoulderVariant(1049), buildBoulderVariant(1069)],
+    slots.boulders ?? [],
+    group,
+    disposables,
+    shadowsEnabled
+  );
+
+  // 2d. Tall Prehistoric Grass Tufts (2 curved blade clump variants)
+  const buildGrassVariant = (seed: number): DecorBlueprint => {
+    const rng = mulberry32(seed);
+    const blades: DecorPart[] = [];
+    for (let i = 0; i < 6; i++) {
+      const a = i * 1.04 + (rng() - 0.5) * 0.35;
+      const h = 0.46 + rng() * 0.32;
+      blades.push({
+        geometry: makeSculptedLeafGeo(h, 0.14, 0.24 + rng() * 0.14, (rng() - 0.5) * 0.2, 2, 4),
+        matrix: tx(Math.cos(a) * 0.14, 0.0, Math.sin(a) * 0.14, -1.18 - rng() * 0.24, a, 0),
+      });
+    }
+    return {
+      layers: [{ material: leafMat, parts: blades, castShadow: false, receiveShadow: shadowsEnabled }],
+      tintPalette: [0x4f9d29, 0x67b532, 0x3b8421, 0x84c940],
+    };
+  };
+  instantiateDecorVariants(
+    [buildGrassVariant(1117), buildGrassVariant(1153)],
+    slots.grass ?? [],
     group,
     disposables,
     shadowsEnabled
@@ -422,8 +706,6 @@ export function buildLavaDecor(
   const magmaCrustMat = makeSculptMat(0xff6b1a, 'magma', 0.38, 0.04, 0.035, 0xff4500, 1.55);
   const magmaCoreMat = new THREE.MeshBasicMaterial({ color: 0xffa62b });
   const obsidianMat = makeSculptMat(0x1f1928, 'ice_crystal', 0.24, 0.42, 0.025);
-  const ironMat = makeSculptMat(0x272326, 'riveted_iron', 0.44, 0.74, 0.035);
-  const brassMat = makeSculptMat(0xd97706, 'gold_carved', 0.28, 0.84, 0.025, 0x7a2800, 0.22);
 
   // 1. Fluted Asymmetric Caldera Volcanoes w/ Jagged Rim & Molten Spillway (2 distinct variants)
   const buildVolcanoVariant = (seed: number): DecorBlueprint => {
@@ -520,42 +802,28 @@ export function buildLavaDecor(
       tintPalette: [0x343137, 0x41393a, 0x2b292f],
     };
   };
-  instantiateDecorVariants(
-    [buildBasaltVariant(1009), buildBasaltVariant(1033)],
-    slots.basalts ?? [],
-    group,
-    disposables,
-    shadowsEnabled
-  );
-
-  // 3. Foundry Iron Pipe Arches w/ Beveled Stone Plinths, Bolted Flanges & Valve Wheel
-  const arches = slots.arches ?? [];
-  const archStoneMat = makeSculptMat(0x3a3234, 'rock_stratified', 0.88, 0.08, 0.04);
-  const archStoneParts: DecorPart[] = [
-    { geometry: makeBeveledBoxGeo(0.90, 0.24, 0.90, 0.04), matrix: tx(-1.45, 0.12, 0) },
-    { geometry: makeBeveledBoxGeo(0.90, 0.24, 0.90, 0.04), matrix: tx(1.45, 0.12, 0) },
-  ];
-  const ironArchParts: DecorPart[] = [
-    { geometry: applyTriplanarUVs(new THREE.TorusGeometry(1.45, 0.23, 10, 22, Math.PI), 0.7), matrix: tx(0, 0.22, 0) },
-    { geometry: applyTriplanarUVs(new THREE.CylinderGeometry(0.32, 0.35, 0.22, 12), 0.8), matrix: tx(-1.45, 0.34, 0) },
-    { geometry: applyTriplanarUVs(new THREE.CylinderGeometry(0.32, 0.35, 0.22, 12), 0.8), matrix: tx(1.45, 0.34, 0) },
-  ];
-  const brassArchRings: DecorPart[] = [
-    { geometry: applyTriplanarUVs(new THREE.TorusGeometry(0.27, 0.055, 8, 14), 1.0), matrix: tx(-1.12, 1.06, 0, 0, Math.PI / 2, 0.65, 1, 1, 1, 'XYZ') },
-    { geometry: applyTriplanarUVs(new THREE.TorusGeometry(0.27, 0.055, 8, 14), 1.0), matrix: tx(1.12, 1.06, 0, 0, Math.PI / 2, -0.65, 1, 1, 1, 'XYZ') },
-    { geometry: applyTriplanarUVs(new THREE.TorusGeometry(0.28, 0.06, 8, 14), 1.0), matrix: tx(0, 1.67, 0, 0, Math.PI / 2, 0, 1, 1, 1, 'XYZ') },
-    // Pressure valve wheel on apex
-    { geometry: applyTriplanarUVs(new THREE.TorusGeometry(0.20, 0.032, 6, 12), 1.2), matrix: tx(0, 1.67, 0.32) },
-  ];
-  instantiateDecorBlueprint(
-    {
+  const buildBoulderGeodeVariant = (seed: number): DecorBlueprint => {
+    const rng = mulberry32(seed);
+    const parts: DecorPart[] = [
+      { geometry: makeFracturedRockGeo(0.76, seed, 0.56, 6), matrix: tx(0, 0.28, 0, 0, rng() * 3, 0, 1.28, 0.85, 1.12) },
+      { geometry: makeFracturedRockGeo(0.52, seed + 7, 0.52, 5), matrix: tx(-0.62, 0.18, 0.32, 0.1, rng() * 3, 0) },
+      { geometry: makeFracturedRockGeo(0.46, seed + 13, 0.50, 5), matrix: tx(0.58, 0.14, -0.26, -0.1, rng() * 3, 0) },
+    ];
+    const shardParts: DecorPart[] = [
+      { geometry: makeCrystalShardGeo(0.18, 0.84, 5), matrix: tx(0.12, 0.64, 0.08, 0.22, 0.4, -0.18) },
+      { geometry: makeCrystalShardGeo(0.14, 0.62, 5), matrix: tx(-0.22, 0.48, -0.14, -0.26, 1.1, 0.22) },
+    ];
+    return {
       layers: [
-        { material: archStoneMat, parts: archStoneParts, castShadow: true },
-        { material: ironMat, parts: ironArchParts, castShadow: true },
-        { material: brassMat, parts: brassArchRings },
+        { material: scoriaMat, parts, castShadow: true },
+        { material: obsidianMat, parts: shardParts, castShadow: true },
       ],
-    },
-    arches,
+      tintPalette: [0x332b2f, 0x3e3234, 0x262024],
+    };
+  };
+  instantiateDecorVariants(
+    [buildBasaltVariant(1009), buildBasaltVariant(1033), buildBoulderGeodeVariant(1069)],
+    slots.basalts ?? [],
     group,
     disposables,
     shadowsEnabled
@@ -612,101 +880,208 @@ export function buildDesertDecor(
   const goldMat = makeSculptMat(0xf59e0b, 'gold_carved', 0.26, 0.86, 0.025);
   const rockMat = makeSculptMat(0xd4a36a, 'rock_stratified', 0.88, 0.02, 0.04);
 
-  // 1. Oasis Date Palms w/ Layered Sandstone Rim, Pinnate Fronds & Lotus Blossoms
-  const oases = slots.oases ?? [];
-  const waterGeo = new THREE.CircleGeometry(1.82, 22);
-  const wPos = waterGeo.getAttribute('position');
-  for (let i = 0; i < wPos.count; i++) {
-    const x = wPos.getX(i);
-    const y = wPos.getY(i);
-    const ang = Math.atan2(y, x);
-    const n = 1 + Math.sin(ang * 3 + 0.5) * 0.09 + Math.cos(ang * 5) * 0.05;
-    wPos.setXY(i, x * n, y * n);
-  }
-  waterGeo.computeVertexNormals();
+  const wetSandMat = makeSculptMat(0x9b7242, 'sandstone_carved', 0.94, 0.0, 0.03);
+  const deepWaterMat = new THREE.MeshStandardMaterial({
+    color: 0x0e7490,
+    emissive: 0x083344,
+    emissiveIntensity: 0.16,
+    roughness: 0.12,
+    metalness: 0.28,
+    transparent: true,
+    opacity: 0.92,
+  });
+  const shallowWaterMat = new THREE.MeshStandardMaterial({
+    color: 0x22d3ee,
+    emissive: 0x0e7490,
+    emissiveIntensity: 0.14,
+    roughness: 0.16,
+    metalness: 0.18,
+    transparent: true,
+    opacity: 0.68,
+  });
+  const dateClusterMat = makeSculptMat(0xb45309, 'terracotta_clay', 0.68, 0.05, 0.04);
+  const dryGrassMat = makeSculptMat(0x9f9452, 'foliage_leaf', 0.82, 0.0, 0.02, undefined, 0, {
+    side: THREE.DoubleSide,
+  });
+  const reedMat = makeSculptMat(0x4d7c36, 'foliage_leaf', 0.72, 0.0, 0.02, undefined, 0, {
+    side: THREE.DoubleSide,
+  });
+  disposables.push(deepWaterMat, shallowWaterMat);
 
-  const oasisWater: DecorPart[] = [
-    { geometry: waterGeo, matrix: tx(0, 0.026, 0, -Math.PI / 2, 0, 0, 1.15, 0.88, 1) },
-  ];
-  const oasisRim: DecorPart[] = [
-    { geometry: makeFracturedRockGeo(0.52, 1.1, 0.42, 6), matrix: tx(-1.72, 0.0, 0.48, 0, 0.4, 0) },
-    { geometry: makeFracturedRockGeo(0.42, 2.7, 0.38, 6), matrix: tx(1.62, 0.0, -0.58, 0, 1.1, 0) },
-    { geometry: makeFracturedRockGeo(0.38, 3.9, 0.40, 5), matrix: tx(0.34, 0.0, 1.46, 0, 2.2, 0) },
-    { geometry: makeFracturedRockGeo(0.34, 5.4, 0.36, 5), matrix: tx(-0.92, 0.0, -1.32, 0, 0.8, 0) },
-  ];
-  const palmTrunk: DecorPart[] = [
-    {
-      geometry: makeTaperedTubeGeo(
-        [
-          new THREE.Vector3(-1.12, 0, -0.84),
-          new THREE.Vector3(-0.78, 1.42, -0.50),
-          new THREE.Vector3(-0.30, 2.86, -0.16),
-          new THREE.Vector3(0.06, 3.88, 0.06),
-        ],
-        0.28,
-        0.13,
-        12,
-        8,
-        0.12,
-        9
-      ),
-    },
-  ];
-  const palmFronds: DecorPart[] = [];
-  for (let i = 0; i < 11; i++) {
-    const a = i * 2.39996 + 0.15;
-    const isUpper = i >= 7;
-    palmFronds.push({
-      geometry: makePinnateFrondGeo(isUpper ? 1.45 : 1.85, isUpper ? 0.38 : 0.46, 7, isUpper ? 0.28 : 0.44, 100 + i),
-      matrix: tx(0.06, 3.84, 0.06, isUpper ? -0.42 : -0.88 - (i % 2) * 0.18, a, 0),
-    });
-  }
-  const lotusBlossoms: DecorPart[] = [];
-  const padLocations: Array<[number, number, number]> = [
-    [0.45, 0.22, 0.28],
-    [-0.38, 0.55, 0.22],
-    [0.88, -0.36, 0.24],
-  ];
-  for (let k = 0; k < padLocations.length; k++) {
-    const [lx, lz, lr] = padLocations[k];
-    palmFronds.push({
-      geometry: makeSculptedLeafGeo(lr * 1.9, lr * 1.7, 0.04, 0.02, 0, 5),
-      matrix: tx(lx, 0.036, lz, 0, k * 2.1, 0),
-    });
-    for (let p = 0; p < 5; p++) {
-      lotusBlossoms.push({
-        geometry: makeSculptedLeafGeo(0.11, 0.06, -0.35, 0.08, 0, 4),
-        matrix: tx(lx + 0.02, 0.05, lz + lr * 0.7, -0.25, (p / 5) * Math.PI * 2, 0),
+  // 1. Oasis Lagoon Sanctuaries w/ Wet-Sand Rim, Layered Turquoise Water Depth, Boulders, Reeds, Lotus & Date Palms
+  const oases = slots.oases ?? [];
+  const makeOrganicDisc = (radius: number, seed: number): THREE.BufferGeometry => {
+    const geo = new THREE.CircleGeometry(radius, 24);
+    const pos = geo.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const ang = Math.atan2(y, x);
+      const n = 1 + Math.sin(ang * 3 + seed) * 0.09 + Math.cos(ang * 5 + seed * 1.4) * 0.05;
+      pos.setXY(i, x * n, y * n);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  };
+
+  const makeOasisVariant = (variant: number): DecorBlueprint => {
+    const wetHaloGeo = makeOrganicDisc(2.38, variant * 1.3 + 0.4);
+    const shallowGeo = makeOrganicDisc(1.94, variant * 1.3 + 0.5);
+    const deepGeo = makeOrganicDisc(1.32, variant * 1.3 + 0.7);
+    const leanX = variant === 1 ? 1.15 : -1.14;
+    const leanZ = variant === 2 ? 0.76 : -0.84;
+    const topX = variant === 1 ? -0.08 : 0.08;
+    const topY = variant === 2 ? 3.55 : 3.92;
+    const topZ = variant === 2 ? -0.06 : 0.08;
+
+    const rimParts: DecorPart[] = [
+      { geometry: makeFracturedRockGeo(0.54, 1.1 + variant * 3, 0.40, 6), matrix: tx(-1.82, 0.0, 0.52, 0, 0.4, 0) },
+      { geometry: makeFracturedRockGeo(0.44, 2.7 + variant * 3, 0.36, 6), matrix: tx(1.72, 0.0, -0.58, 0, 1.1, 0) },
+      { geometry: makeFracturedRockGeo(0.38, 3.9 + variant * 3, 0.38, 5), matrix: tx(0.42, 0.0, 1.54, 0, 2.2, 0) },
+      { geometry: makeFracturedRockGeo(0.36, 5.4 + variant * 3, 0.34, 5), matrix: tx(-0.98, 0.0, -1.38, 0, 0.8, 0) },
+      { geometry: makeFracturedRockGeo(0.28, 7.2 + variant * 3, 0.32, 5), matrix: tx(1.24, 0.0, 1.18, 0, 1.6, 0) },
+    ];
+    const palmTrunk: DecorPart[] = [
+      {
+        geometry: makeTaperedTubeGeo(
+          [
+            new THREE.Vector3(leanX, 0, leanZ),
+            new THREE.Vector3(leanX * 0.68, topY * 0.36, leanZ * 0.62),
+            new THREE.Vector3(leanX * 0.25, topY * 0.72, leanZ * 0.24),
+            new THREE.Vector3(topX, topY, topZ),
+          ],
+          0.28,
+          0.13,
+          12,
+          8,
+          0.12,
+          9 + variant
+        ),
+      },
+    ];
+    // Hanging date fruit clusters beneath palm crown
+    const dateParts: DecorPart[] = [];
+    for (let d = 0; d < 4; d++) {
+      const ang = (d / 4) * Math.PI * 2 + 0.4;
+      dateParts.push({
+        geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.14, 7, 6), 1),
+        matrix: tx(topX + Math.cos(ang) * 0.24, topY - 0.22, topZ + Math.sin(ang) * 0.24, 0, 0, 0, 0.85, 1.45, 0.85),
       });
     }
-  }
-
-  instantiateDecorBlueprint(
-    {
+    const palmFronds: DecorPart[] = [];
+    for (let i = 0; i < 12; i++) {
+      const a = i * 2.39996 + 0.15 + variant * 0.5;
+      const isUpper = i >= 8;
+      palmFronds.push({
+        geometry: makePinnateFrondGeo(isUpper ? 1.45 : 1.92, isUpper ? 0.38 : 0.46, 7, isUpper ? 0.28 : 0.46, 100 + i + variant * 13),
+        matrix: tx(topX, topY - 0.04, topZ, isUpper ? -0.42 : -0.88 - (i % 2) * 0.18, a, 0),
+      });
+    }
+    const lotusBlossoms: DecorPart[] = [];
+    const padLocations: Array<[number, number, number]> = [
+      [0.48, 0.24, 0.3],
+      [-0.42, 0.58, 0.24],
+      [0.92, -0.34, 0.26],
+      [-0.86, -0.18, 0.22],
+    ];
+    for (let k = 0; k < padLocations.length; k++) {
+      const [lx, lz, lr] = padLocations[k];
+      palmFronds.push({
+        geometry: makeSculptedLeafGeo(lr * 1.9, lr * 1.7, 0.04, 0.02, 0, 5),
+        matrix: tx(lx, 0.042, lz, 0, k * 2.1 + variant, 0),
+      });
+      if (k < 3) {
+        for (let p = 0; p < 5; p++) {
+          lotusBlossoms.push({
+            geometry: makeSculptedLeafGeo(0.11, 0.06, -0.35, 0.08, 0, 4),
+            matrix: tx(lx + 0.02, 0.056, lz + lr * 0.7, -0.25, (p / 5) * Math.PI * 2, 0),
+          });
+        }
+      }
+    }
+    return {
       layers: [
-        {
-          material: new THREE.MeshStandardMaterial({
-            color: 0x06b6d4,
-            emissive: 0x0e7490,
-            emissiveIntensity: 0.22,
-            roughness: 0.14,
-            metalness: 0.22,
-            transparent: true,
-            opacity: 0.86,
-          }),
-          parts: oasisWater,
-        },
-        { material: rockMat, parts: oasisRim, castShadow: true },
+        { material: wetSandMat, parts: [{ geometry: wetHaloGeo, matrix: tx(0, 0.015, 0, -Math.PI / 2, 0, 0, 1.18, 0.90, 1) }] },
+        { material: shallowWaterMat, parts: [{ geometry: shallowGeo, matrix: tx(0, 0.025, 0, -Math.PI / 2, 0, 0, 1.15, 0.88, 1) }] },
+        { material: deepWaterMat, parts: [{ geometry: deepGeo, matrix: tx(0, 0.032, 0, -Math.PI / 2, 0, 0, 1.12, 0.86, 1) }] },
+        { material: rockMat, parts: rimParts, castShadow: true },
         { material: barkMat, parts: palmTrunk, castShadow: true },
+        { material: dateClusterMat, parts: dateParts },
         { material: frondMat, parts: palmFronds, castShadow: true },
         { material: lotusMat, parts: lotusBlossoms },
       ],
-    },
+    };
+  };
+
+  instantiateDecorVariants(
+    [makeOasisVariant(0), makeOasisVariant(1), makeOasisVariant(2)],
     oases,
     group,
     disposables,
     shadowsEnabled
   );
+
+  // 1b. Standalone Tall Curved Oasis Date Palms (3 distinct silhouettes w/ date clusters)
+  const palmTrees = slots.palm_trees ?? [];
+  if (palmTrees.length > 0) {
+    const makePalmVariant = (variant: number): DecorBlueprint => {
+      const h = variant === 0 ? 4.25 : variant === 1 ? 3.55 : 4.75;
+      const swayX = variant === 0 ? 0.45 : variant === 1 ? -0.62 : 0.78;
+      const swayZ = variant === 0 ? 0.22 : variant === 1 ? 0.36 : -0.24;
+      const trunkParts: DecorPart[] = [
+        {
+          geometry: makeTaperedTubeGeo(
+            [
+              new THREE.Vector3(0, 0, 0),
+              new THREE.Vector3(swayX * 0.35, h * 0.34, swayZ * 0.35),
+              new THREE.Vector3(swayX * 0.76, h * 0.68, swayZ * 0.74),
+              new THREE.Vector3(swayX, h, swayZ),
+            ],
+            variant === 2 ? 0.24 : 0.26,
+            0.11,
+            12,
+            8,
+            0.11,
+            14 + variant * 5
+          ),
+        },
+      ];
+      // Subtle bark base collar / sand ring
+      const dateParts: DecorPart[] = [];
+      for (let d = 0; d < 4; d++) {
+        const ang = (d / 4) * Math.PI * 2 + variant * 0.6;
+        dateParts.push({
+          geometry: applyTriplanarUVs(new THREE.SphereGeometry(0.13, 6, 5), 1),
+          matrix: tx(swayX + Math.cos(ang) * 0.22, h - 0.22, swayZ + Math.sin(ang) * 0.22, 0, 0, 0, 0.85, 1.4, 0.85),
+        });
+      }
+      const frondParts: DecorPart[] = [];
+      const count = variant === 1 ? 10 : 13;
+      for (let i = 0; i < count; i++) {
+        const a = i * 2.39996 + 0.3 + variant * 0.7;
+        const isUpper = i >= count - 4;
+        frondParts.push({
+          geometry: makePinnateFrondGeo(isUpper ? 1.38 : 1.82, isUpper ? 0.36 : 0.44, 7, isUpper ? 0.28 : 0.45, 200 + i + variant * 17),
+          matrix: tx(swayX, h - 0.02, swayZ, isUpper ? -0.44 : -0.92 - (i % 2) * 0.18, a, 0),
+        });
+      }
+      return {
+        layers: [
+          { material: barkMat, parts: trunkParts, castShadow: true },
+          { material: dateClusterMat, parts: dateParts },
+          { material: frondMat, parts: frondParts, castShadow: true },
+        ],
+        tintPalette: [0x2f8a36, 0x26752d, 0x4b9e42],
+      };
+    };
+    instantiateDecorVariants(
+      [makePalmVariant(0), makePalmVariant(1), makePalmVariant(2)],
+      palmTrees,
+      group,
+      disposables,
+      shadowsEnabled
+    );
+  }
 
   // 2. Egyptian Carved Lotus Columns (Tall Intact + Broken Ruined Drum Variant)
   const buildColumnIntact = (): DecorBlueprint => ({
@@ -888,6 +1263,107 @@ export function buildDesertDecor(
     disposables,
     shadowsEnabled
   );
+
+  // 5. Eroded Stratified Sandstone Boulders & Wind-Carved Outcrops (3 variants)
+  const desertBoulders = slots.boulders ?? [];
+  if (desertBoulders.length > 0) {
+    const makeBoulderVariant = (variant: number): DecorBlueprint => {
+      const r = variant === 0 ? 0.92 : variant === 1 ? 0.72 : 1.12;
+      const parts: DecorPart[] = [
+        { geometry: makeFracturedRockGeo(r, 311 + variant * 17, 0.62, 6), matrix: tx(0, 0.0, 0, 0, variant * 0.8, 0, 1.25, variant === 2 ? 0.78 : 0.62, 0.95) },
+        { geometry: makeFracturedRockGeo(r * 0.56, 409 + variant * 19, 0.56, 5), matrix: tx(r * 0.68, 0.0, r * 0.34, 0, 1.2 + variant, 0, 1.1, 0.54, 0.92) },
+      ];
+      if (variant !== 1) {
+        parts.push({ geometry: makeFracturedRockGeo(r * 0.42, 521 + variant * 11, 0.52, 5), matrix: tx(-r * 0.52, 0.0, -r * 0.42) });
+      }
+      return {
+        layers: [{ material: rockMat, parts, castShadow: true }],
+        tintPalette: [0xd4a36a, 0xc38b52, 0xb87f48],
+      };
+    };
+    instantiateDecorVariants(
+      [makeBoulderVariant(0), makeBoulderVariant(1), makeBoulderVariant(2)],
+      desertBoulders,
+      group,
+      disposables,
+      shadowsEnabled
+    );
+  }
+
+  // 6. Oasis Shoreline Reeds & Papyrus Clumps
+  const oasisReeds = slots.oasis_reeds ?? [];
+  if (oasisReeds.length > 0) {
+    const makeReedClump = (seed: number): DecorBlueprint => {
+      const rng = mulberry32(seed);
+      const stalks: DecorPart[] = [];
+      const plumes: DecorPart[] = [];
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2 + rng() * 0.3;
+        const rad = 0.08 + rng() * 0.2;
+        const h = 0.72 + rng() * 0.55;
+        const bx = Math.cos(ang) * rad;
+        const bz = Math.sin(ang) * rad;
+        stalks.push({
+          geometry: makeTaperedTubeGeo(
+            [
+              new THREE.Vector3(bx, 0, bz),
+              new THREE.Vector3(bx * 1.4, h * 0.55, bz * 1.4),
+              new THREE.Vector3(bx * 1.9, h, bz * 1.9),
+            ],
+            0.032,
+            0.016,
+            5,
+            5
+          ),
+        });
+        plumes.push({
+          geometry: applyTriplanarUVs(new THREE.ConeGeometry(0.11, 0.24, 5), 1),
+          matrix: tx(bx * 1.9, h + 0.06, bz * 1.9, Math.PI, ang, 0),
+        });
+      }
+      return {
+        layers: [
+          { material: reedMat, parts: stalks },
+          { material: dryGrassMat, parts: plumes },
+        ],
+        tintPalette: [0x4f8034, 0x5f8f3e, 0x3f6b2a],
+      };
+    };
+    instantiateDecorVariants(
+      [makeReedClump(811), makeReedClump(853)],
+      oasisReeds,
+      group,
+      disposables,
+      shadowsEnabled
+    );
+  }
+
+  // 7. Dry Desert Scrub Shrubs & Hardy Grass Tufts (2 muted ochre/olive variants)
+  const desertShrubs = slots.desert_shrubs ?? [];
+  if (desertShrubs.length > 0) {
+    const makeShrubVariant = (seed: number): DecorBlueprint => {
+      const rng = mulberry32(seed);
+      const bladeParts: DecorPart[] = [];
+      for (let i = 0; i < 9; i++) {
+        const a = i * 2.39996 + rng() * 0.3;
+        bladeParts.push({
+          geometry: makeSculptedLeafGeo(0.46 + rng() * 0.24, 0.14, 0.24, (rng() - 0.5) * 0.14, 4, 5),
+          matrix: tx(0, 0.04, 0, -0.58 - rng() * 0.52, a, 0),
+        });
+      }
+      return {
+        layers: [{ material: dryGrassMat, parts: bladeParts }],
+        tintPalette: [0x9f924f, 0x868c48, 0xb29a57],
+      };
+    };
+    instantiateDecorVariants(
+      [makeShrubVariant(907), makeShrubVariant(941)],
+      desertShrubs,
+      group,
+      disposables,
+      shadowsEnabled
+    );
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -962,7 +1438,7 @@ function buildNordicPineVariant(
       { material: needleMat, parts: needleParts, castShadow: true },
       { material: snowMat, parts: snowParts, castShadow: false },
     ],
-    tintPalette: [0x1f5f6b, 0x266f7a, 0x194e5a],
+    tintPalette: [0x1c593e, 0x236a4a, 0x164731],
   };
 }
 
@@ -973,23 +1449,42 @@ export function buildIceDecor(
   shadowsEnabled: boolean
 ): void {
   const barkMat = makeSculptMat(0x523a28, 'bark', 0.92, 0.02, 0.045);
-  const needleMat = makeSculptMat(0xffffff, 'pine_needles', 0.80, 0.02, 0.03, undefined, 0, {
+  const needleMat = makeSculptMat(0xffffff, 'pine_needles', 0.78, 0.02, 0.03, undefined, 0, {
     side: THREE.DoubleSide,
   });
-  const snowMat = makeSculptMat(0xf0f7ff, 'snow_drift', 0.68, 0.02, 0.028, undefined, 0, {
+  const snowMat = makeSculptMat(0xf4f9ff, 'snow_drift', 0.65, 0.02, 0.028, undefined, 0, {
     side: THREE.DoubleSide,
   });
-  const iceMat = makeSculptMat(0xffffff, 'ice_crystal', 0.12, 0.18, 0.028, 0x0ea5e9, 0.62, {
+  const iceMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.42,
+    roughness: 0.09,
+    metalness: 0.08,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
     transparent: true,
     opacity: 0.88,
   });
-  const runeStoneMat = makeSculptMat(0x3a495c, 'rock_stratified', 0.80, 0.10, 0.04);
+  const auroraIceMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf5e8ff,
+    emissive: 0x9333ea,
+    emissiveIntensity: 0.45,
+    roughness: 0.09,
+    metalness: 0.08,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
+    transparent: true,
+    opacity: 0.88,
+  });
+  const runeStoneMat = makeSculptMat(0x314359, 'dark_slate', 0.78, 0.12, 0.04);
 
-  // 1. Frosted Nordic Pine Trees (2 distinct asymmetric variants)
+  // 1. Frosted Nordic Alpine Pine Trees (3 distinct asymmetric spruce variants)
   instantiateDecorVariants(
     [
       buildNordicPineVariant(1301, barkMat, needleMat, snowMat),
       buildNordicPineVariant(1367, barkMat, needleMat, snowMat),
+      buildNordicPineVariant(1399, barkMat, needleMat, snowMat),
     ],
     slots.pines ?? [],
     group,
@@ -997,16 +1492,16 @@ export function buildIceDecor(
     shadowsEnabled
   );
 
-  // 2. Faceted Beveled Ice Crystal Formations (2 variants)
-  const buildCrystalVariant = (seed: number): DecorBlueprint => {
+  // 2. Faceted Translucent Ice Crystal Formations (Frost Cyan + Aurora Violet variants)
+  const buildCrystalVariant = (seed: number, mat: THREE.Material, palette: number[]): DecorBlueprint => {
     const rng = mulberry32(seed);
     const cryParts: DecorPart[] = [];
     const specs: Array<[number, number, number, number, number, number]> = [
-      [0, 0, 0.30, 1.85, 0.08, -0.06],
-      [0.42, 0.18, 0.22, 1.36, 0.22, -0.35],
-      [-0.38, 0.22, 0.21, 1.24, -0.25, 0.38],
-      [0.14, -0.40, 0.18, 1.04, -0.42, -0.10],
-      [-0.25, -0.34, 0.16, 0.88, 0.32, 0.28],
+      [0, 0, 0.32, 1.98, 0.08, -0.06],
+      [0.44, 0.18, 0.23, 1.42, 0.22, -0.35],
+      [-0.40, 0.22, 0.22, 1.30, -0.25, 0.38],
+      [0.14, -0.42, 0.19, 1.08, -0.42, -0.10],
+      [-0.25, -0.34, 0.17, 0.92, 0.32, 0.28],
     ];
     for (let i = 0; i < specs.length; i++) {
       const [cx, cz, cr, ch, rx, rz] = specs[i];
@@ -1016,18 +1511,22 @@ export function buildIceDecor(
       });
     }
     const snowBase: DecorPart[] = [
-      { geometry: makeFracturedRockGeo(0.76, seed + 5, 0.30, 5), matrix: tx(0, 0.02, 0) },
+      { geometry: makeFracturedRockGeo(0.78, seed + 5, 0.30, 5), matrix: tx(0, 0.02, 0) },
     ];
     return {
       layers: [
-        { material: iceMat, parts: cryParts, castShadow: true },
+        { material: mat, parts: cryParts, castShadow: true },
         { material: snowMat, parts: snowBase },
       ],
-      tintPalette: [0x7dd3fc, 0x38bdf8, 0xbae6fd],
+      tintPalette: palette,
     };
   };
   instantiateDecorVariants(
-    [buildCrystalVariant(1409), buildCrystalVariant(1453)],
+    [
+      buildCrystalVariant(1409, iceMat, [0x7dd3fc, 0x38bdf8, 0xbae6fd]),
+      buildCrystalVariant(1453, iceMat, [0x93c5fd, 0x7dd3fc, 0xe0f2fe]),
+      buildCrystalVariant(1489, auroraIceMat, [0xe9d5ff, 0xc084fc, 0xd8b4fe]),
+    ],
     slots.crystals ?? [],
     group,
     disposables,
@@ -1094,88 +1593,114 @@ export function buildIceDecor(
 function buildDeadOakVariant(
   seed: number,
   barkMat: THREE.Material,
-  witheredLeafMat: THREE.Material
+  witheredLeafMat: THREE.Material,
+  hangMossMat: THREE.Material
 ): DecorBlueprint {
   const rng = mulberry32(seed);
   const treeParts: DecorPart[] = [];
   const leafParts: DecorPart[] = [];
+  const hangParts: DecorPart[] = [];
 
-  const leanX = (rng() - 0.5) * 0.42;
-  const leanZ = (rng() - 0.5) * 0.42;
+  const leanX = (rng() - 0.5) * 0.62;
+  const leanZ = (rng() - 0.5) * 0.62;
+  const height = 3.25 + rng() * 0.85;
 
   treeParts.push({
     geometry: makeTaperedTubeGeo(
       [
         new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(leanX * 0.4 + 0.18, 1.15, leanZ * 0.4 - 0.10),
-        new THREE.Vector3(-0.18, 2.35, 0.16),
-        new THREE.Vector3(leanX, 3.35, leanZ),
+        new THREE.Vector3(leanX * 0.45 + (rng() - 0.5) * 0.28, height * 0.34, leanZ * 0.45 - 0.12),
+        new THREE.Vector3(-leanX * 0.32 + (rng() - 0.5) * 0.24, height * 0.68, 0.18),
+        new THREE.Vector3(leanX, height, leanZ),
       ],
-      0.40,
-      0.10,
-      11,
+      0.42,
+      0.09,
+      12,
       7,
-      0.12,
+      0.14,
       5
     ),
   });
 
-  // 4 crooked primary & secondary reaching limbs
-  const limbAngles = [0.4, 2.35, 3.9, 5.2];
-  for (let i = 0; i < limbAngles.length; i++) {
-    const a = limbAngles[i] + (rng() - 0.5) * 0.4;
-    const by = 1.9 + i * 0.28;
-    const reach = 1.25 + rng() * 0.45;
-    const midX = Math.cos(a) * reach * 0.62;
-    const midZ = Math.sin(a) * reach * 0.62;
-    const tipX = Math.cos(a + 0.2) * reach;
-    const tipZ = Math.sin(a + 0.2) * reach;
-    const tipY = by + 1.05 + rng() * 0.45;
+  // 5 crooked primary & secondary reaching boughs + broken stubs + hanging moss/lichen
+  const limbCount = 5;
+  for (let i = 0; i < limbCount; i++) {
+    const a = (i / limbCount) * Math.PI * 2 + (rng() - 0.5) * 0.55;
+    const by = height * (0.48 + (i / limbCount) * 0.38);
+    const reach = 1.25 + rng() * 0.65;
+    const startX = leanX * (by / height) * 0.65;
+    const startZ = leanZ * (by / height) * 0.65;
+    const midX = startX + Math.cos(a) * reach * 0.58;
+    const midZ = startZ + Math.sin(a) * reach * 0.58;
+    const midY = by + 0.52 + rng() * 0.32;
+    const tipX = startX + Math.cos(a + (rng() - 0.5) * 0.45) * reach;
+    const tipZ = startZ + Math.sin(a + (rng() - 0.5) * 0.45) * reach;
+    const tipY = midY + 0.48 + rng() * 0.45;
     treeParts.push({
       geometry: makeTaperedTubeGeo(
         [
-          new THREE.Vector3(0, by, 0),
-          new THREE.Vector3(midX, by + 0.65, midZ),
+          new THREE.Vector3(startX, by, startZ),
+          new THREE.Vector3(midX, midY, midZ),
           new THREE.Vector3(tipX, tipY, tipZ),
         ],
-        0.13,
-        0.025,
+        0.135,
+        0.022,
         7,
         5
       ),
     });
-    // Twig fork + few clinging autumn leaves
-    const forkA = a - 0.55;
+    // Jagged crooked twig fork
+    const forkA = a + (i % 2 === 0 ? -0.62 : 0.62);
+    const twigX = midX + Math.cos(forkA) * (0.48 + rng() * 0.25);
+    const twigZ = midZ + Math.sin(forkA) * (0.48 + rng() * 0.25);
+    const twigY = midY + 0.48 + rng() * 0.28;
     treeParts.push({
       geometry: makeTaperedTubeGeo(
         [
-          new THREE.Vector3(midX, by + 0.65, midZ),
-          new THREE.Vector3(midX + Math.cos(forkA) * 0.52, by + 1.15, midZ + Math.sin(forkA) * 0.52),
+          new THREE.Vector3(midX, midY, midZ),
+          new THREE.Vector3(twigX, twigY, twigZ),
         ],
         0.06,
-        0.015,
+        0.012,
         5,
         4
       ),
     });
-    leafParts.push({
-      geometry: makeSculptedLeafGeo(0.28, 0.14, 0.35, 0.28, 3, 4),
-      matrix: tx(tipX, tipY, tipZ, -0.4, a, 0.2),
-    });
+    if (rng() > 0.35) {
+      leafParts.push({
+        geometry: makeSculptedLeafGeo(0.24, 0.12, 0.32, 0.24, 3, 4),
+        matrix: tx(tipX, tipY, tipZ, -0.4, a, 0.2),
+      });
+    }
+    if (i < 3) {
+      hangParts.push({
+        geometry: makeTaperedTubeGeo(
+          [
+            new THREE.Vector3(midX, midY - 0.04, midZ),
+            new THREE.Vector3(midX + 0.04, midY - 0.42, midZ - 0.03),
+            new THREE.Vector3(midX - 0.03, midY - 0.82, midZ + 0.02),
+          ],
+          0.035,
+          0.008,
+          5,
+          4
+        ),
+      });
+    }
   }
 
-  // 5 exposed creeping ground roots
+  // 5 exposed creeping gnarled roots anchoring into cemetery soil
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2 + rng() * 0.45;
     treeParts.push({
       geometry: makeTaperedTubeGeo(
         [
-          new THREE.Vector3(Math.cos(a) * 0.20, 0.48, Math.sin(a) * 0.20),
-          new THREE.Vector3(Math.cos(a + 0.12) * 0.72, 0.14, Math.sin(a + 0.12) * 0.72),
-          new THREE.Vector3(Math.cos(a) * 1.05, 0.0, Math.sin(a) * 1.05),
+          new THREE.Vector3(Math.cos(a) * 0.22, 0.52, Math.sin(a) * 0.22),
+          new THREE.Vector3(Math.cos(a + 0.15) * 0.78, 0.16, Math.sin(a + 0.15) * 0.78),
+          new THREE.Vector3(Math.cos(a) * 1.15, -0.02, Math.sin(a) * 1.15),
         ],
-        0.13,
-        0.028,
+        0.14,
+        0.026,
         6,
         5
       ),
@@ -1186,8 +1711,9 @@ function buildDeadOakVariant(
     layers: [
       { material: barkMat, parts: treeParts, castShadow: true },
       { material: witheredLeafMat, parts: leafParts },
+      { material: hangMossMat, parts: hangParts },
     ],
-    tintPalette: [0x3d332d, 0x4a3d34, 0x332c28],
+    tintPalette: [0x3b302a, 0x473931, 0x2f2826, 0x3e3735],
   };
 }
 
@@ -1198,19 +1724,22 @@ export function buildGraveyardDecor(
   shadowsEnabled: boolean
 ): void {
   const barkMat = makeSculptMat(0xffffff, 'bark', 0.94, 0.02, 0.06);
-  const witheredLeafMat = makeSculptMat(0x9a4a24, 'foliage_leaf', 0.76, 0.0, 0.025, undefined, 0, {
+  const witheredLeafMat = makeSculptMat(0x7c4328, 'foliage_leaf', 0.80, 0.0, 0.025, undefined, 0, {
     side: THREE.DoubleSide,
   });
-  const ironMat = makeSculptMat(0x1f242c, 'riveted_iron', 0.42, 0.78, 0.03);
-  const stoneMat = makeSculptMat(0xffffff, 'rock_stratified', 0.88, 0.04, 0.04);
-  const mossMat = makeSculptMat(0x4b6e3e, 'moss_turf', 0.92, 0.0, 0.035);
+  const hangMossMat = makeSculptMat(0x414f3d, 'moss_turf', 0.94, 0.0, 0.03);
+  const ironMat = makeSculptMat(0x1b2029, 'riveted_iron', 0.44, 0.78, 0.03);
+  const stoneMat = makeSculptMat(0xffffff, 'dark_slate', 0.84, 0.06, 0.04);
+  const mossMat = makeSculptMat(0xffffff, 'moss_turf', 0.92, 0.0, 0.035);
   const boneMat = makeSculptMat(0xdcd3be, 'bone_carved', 0.68, 0.02, 0.025);
 
-  // 1. Gnarled Dead Oaks (2 distinct crooked variants)
+  // 1. Gnarled Dead Oaks (4 crooked asymmetrical variants with hanging withered moss)
   instantiateDecorVariants(
     [
-      buildDeadOakVariant(1501, barkMat, witheredLeafMat),
-      buildDeadOakVariant(1543, barkMat, witheredLeafMat),
+      buildDeadOakVariant(1501, barkMat, witheredLeafMat, hangMossMat),
+      buildDeadOakVariant(1543, barkMat, witheredLeafMat, hangMossMat),
+      buildDeadOakVariant(1597, barkMat, witheredLeafMat, hangMossMat),
+      buildDeadOakVariant(1631, barkMat, witheredLeafMat, hangMossMat),
     ],
     slots.trees ?? [],
     group,
@@ -1218,7 +1747,7 @@ export function buildGraveyardDecor(
     shadowsEnabled
   );
 
-  // 2. Shepherd-Hook Iron Cage Lantern Posts
+  // 2. Shepherd-Hook Iron Cage Lantern Posts (warm amber candle glow)
   const lanterns = slots.lanterns ?? [];
   const ironPost: DecorPart[] = [
     { geometry: applyTriplanarUVs(new THREE.CylinderGeometry(0.18, 0.25, 0.18, 8), 1.4), matrix: tx(0, 0.09, 0) },
@@ -1236,7 +1765,6 @@ export function buildGraveyardDecor(
         6
       ),
     },
-    // Caged lantern frame: ring, roof, base + 4 vertical cage bars
     { geometry: applyTriplanarUVs(new THREE.ConeGeometry(0.20, 0.15, 6), 1.5), matrix: tx(0.62, 2.28, 0, 0, Math.PI / 6, 0) },
     { geometry: makeBeveledBoxGeo(0.22, 0.05, 0.22, 0.012), matrix: tx(0.62, 1.92, 0) },
   ];
@@ -1275,54 +1803,105 @@ export function buildGraveyardDecor(
     shadowsEnabled
   );
 
-  // 3. Carved Gothic Sarcophagi, Celtic Crosses & Wrought-Iron Picket Fences
+  // 3. Three Distinct Gothic Burial Monuments inside Cemetery Plots
   const monuments = slots.monuments ?? [];
-  const stoneParts: DecorPart[] = [
-    { geometry: makeBeveledBoxGeo(1.40, 0.22, 0.90, 0.035), matrix: tx(0, 0.11, 0) },
-    { geometry: makeBeveledBoxGeo(1.16, 0.56, 0.68, 0.035), matrix: tx(0, 0.50, 0) },
-    { geometry: makeBeveledBoxGeo(1.26, 0.16, 0.78, 0.03), matrix: tx(0, 0.84, 0) },
-    // Tall Celtic cross headstone behind
-    { geometry: makeBeveledBoxGeo(0.18, 1.48, 0.14, 0.02), matrix: tx(-0.35, 0.74, -0.58, -0.06, 0, 0.05) },
-    { geometry: makeBeveledBoxGeo(0.68, 0.16, 0.14, 0.02), matrix: tx(-0.35, 1.12, -0.58, -0.06, 0, 0.05) },
-    { geometry: applyTriplanarUVs(new THREE.TorusGeometry(0.18, 0.035, 7, 14), 1.4), matrix: tx(-0.35, 1.12, -0.58) },
-  ];
-  const fenceIron: DecorPart[] = [
+  const monFenceIron: DecorPart[] = [
     { geometry: makeBeveledBoxGeo(1.82, 0.055, 0.055, 0.01), matrix: tx(0, 0.58, 0.78) },
     { geometry: makeBeveledBoxGeo(1.82, 0.055, 0.055, 0.01), matrix: tx(0, 0.24, 0.78) },
   ];
   for (let i = -2; i <= 2; i++) {
-    fenceIron.push({
+    monFenceIron.push({
       geometry: new THREE.CylinderGeometry(0.03, 0.035, 0.74, 5),
       matrix: tx(i * 0.36, 0.37, 0.78, 0, 0, i % 2 === 0 ? 0.045 : -0.045),
     });
-    fenceIron.push({
+    monFenceIron.push({
       geometry: new THREE.ConeGeometry(0.042, 0.12, 4),
       matrix: tx(i * 0.36, 0.79, 0.78, 0, 0, i % 2 === 0 ? 0.045 : -0.045),
     });
   }
-  const mossCap: DecorPart[] = [
-    { geometry: makeFracturedRockGeo(0.46, 7.1, 0.20, 5), matrix: tx(0.18, 0.89, 0.08) },
-  ];
-  instantiateDecorBlueprint(
-    {
-      layers: [
-        { material: stoneMat, parts: stoneParts, castShadow: true },
-        { material: ironMat, parts: fenceIron, castShadow: true },
-        { material: mossMat, parts: mossCap },
-      ],
-      tintPalette: [0x6e7886, 0x808a96, 0x5d6870],
-    },
-    monuments,
-    group,
-    disposables,
-    shadowsEnabled
-  );
+  const monTintPalette = [0x586270, 0x4b5563, 0x64707d];
 
-  // 4. Moss Tufts, Fallen Leaves & Sculpted Cranium/Bone Scatter
+  const mon1: DecorBlueprint = {
+    tintPalette: monTintPalette,
+    layers: [
+      {
+        material: stoneMat,
+        castShadow: true,
+        parts: [
+          { geometry: makeBeveledBoxGeo(1.40, 0.22, 0.90, 0.035), matrix: tx(0, 0.11, 0) },
+          { geometry: makeBeveledBoxGeo(1.16, 0.56, 0.68, 0.035), matrix: tx(0, 0.50, 0) },
+          { geometry: makeBeveledBoxGeo(1.26, 0.16, 0.78, 0.03), matrix: tx(0, 0.84, 0) },
+          { geometry: makeBeveledBoxGeo(0.18, 1.48, 0.14, 0.02), matrix: tx(-0.35, 0.74, -0.58, -0.06, 0, 0.05) },
+          { geometry: makeBeveledBoxGeo(0.68, 0.16, 0.14, 0.02), matrix: tx(-0.35, 1.12, -0.58, -0.06, 0, 0.05) },
+          { geometry: applyTriplanarUVs(new THREE.TorusGeometry(0.18, 0.035, 7, 14), 1.4), matrix: tx(-0.35, 1.12, -0.58) },
+        ],
+      },
+      { material: ironMat, parts: monFenceIron, castShadow: true },
+      { material: mossMat, parts: [{ geometry: makeFracturedRockGeo(0.42, 7.1, 0.20, 5), matrix: tx(0.18, 0.89, 0.08) }] },
+    ],
+  };
+
+  const mon2: DecorBlueprint = {
+    tintPalette: monTintPalette,
+    layers: [
+      {
+        material: stoneMat,
+        castShadow: true,
+        parts: [
+          { geometry: makeBeveledBoxGeo(1.24, 0.24, 1.24, 0.04), matrix: tx(0, 0.12, 0) },
+          { geometry: makeBeveledBoxGeo(0.86, 0.88, 0.86, 0.04), matrix: tx(0, 0.68, 0) },
+          { geometry: makeBeveledBoxGeo(0.98, 0.18, 0.98, 0.03), matrix: tx(0, 1.20, 0) },
+          { geometry: applyTriplanarUVs(new THREE.CylinderGeometry(0.24, 0.42, 1.05, 4), 1), matrix: tx(0, 1.82, 0, 0, Math.PI / 4, 0) },
+        ],
+      },
+      { material: boneMat, parts: [{ geometry: applyTriplanarUVs(makeOrganicSkullGeo(0.14, 0.14, 0.16, 0.2, 0.1), 1), matrix: tx(0, 0.72, 0.48) }] },
+    ],
+  };
+
+  const mon3: DecorBlueprint = {
+    tintPalette: monTintPalette,
+    layers: [
+      {
+        material: stoneMat,
+        castShadow: true,
+        parts: [
+          { geometry: makeBeveledBoxGeo(1.48, 0.20, 0.98, 0.03), matrix: tx(0, 0.10, 0) },
+          { geometry: makeBeveledBoxGeo(1.18, 0.44, 0.74, 0.04), matrix: tx(0, 0.42, 0, 0.04, 0.08, -0.05) },
+          { geometry: makeBeveledBoxGeo(0.46, 0.92, 0.20, 0.04), matrix: tx(0.24, 0.62, -0.52, -0.08, -0.1, 0.06) },
+        ],
+      },
+      { material: ironMat, parts: monFenceIron.slice(0, 6), castShadow: true },
+      { material: mossMat, parts: [{ geometry: makeFracturedRockGeo(0.38, 12.3, 0.24, 5), matrix: tx(-0.26, 0.58, 0.06) }] },
+    ],
+  };
+
+  instantiateDecorVariants([mon1, mon2, mon3], monuments, group, disposables, shadowsEnabled);
+
+  // 4. Nocturnal Thorny Dead Shrubs, Dry Weeds, Cracked Stones, Leaves & Cranium/Bone Scatter
   const scatter = slots.scatter ?? [];
-  const bushParts: DecorPart[] = [
-    { geometry: makeFracturedRockGeo(0.32, 1.8, 0.48, 5), matrix: tx(0, 0.01, 0) },
-    { geometry: makeFracturedRockGeo(0.22, 4.4, 0.45, 5), matrix: tx(0.26, 0.01, 0.14) },
+  const shrubParts: DecorPart[] = [
+    { geometry: makeFracturedRockGeo(0.30, 1.8, 0.48, 5), matrix: tx(0, 0.02, 0) },
+    { geometry: makeFracturedRockGeo(0.20, 4.4, 0.45, 5), matrix: tx(0.24, 0.02, 0.14) },
+  ];
+  const deadTwigParts: DecorPart[] = [
+    {
+      geometry: makeTaperedTubeGeo(
+        [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.14, 0.26, 0.08), new THREE.Vector3(0.26, 0.44, -0.06)],
+        0.028,
+        0.008,
+        4,
+        4
+      ),
+    },
+    {
+      geometry: makeTaperedTubeGeo(
+        [new THREE.Vector3(0, 0, 0), new THREE.Vector3(-0.14, 0.22, -0.08), new THREE.Vector3(-0.22, 0.38, 0.10)],
+        0.024,
+        0.008,
+        4,
+        4
+      ),
+    },
   ];
   const leafScatter: DecorPart[] = [
     { geometry: makeSculptedLeafGeo(0.24, 0.12, 0.18, 0.22, 3, 4), matrix: tx(-0.22, 0.04, 0.06, -0.1, 0.8, 0) },
@@ -1335,11 +1914,12 @@ export function buildGraveyardDecor(
   instantiateDecorBlueprint(
     {
       layers: [
-        { material: mossMat, parts: bushParts },
+        { material: mossMat, parts: shrubParts },
+        { material: barkMat, parts: deadTwigParts },
         { material: witheredLeafMat, parts: leafScatter },
         { material: boneMat, parts: boneScatter },
       ],
-      tintPalette: [0x3d5c32, 0x4d6f3c, 0x2f4928],
+      tintPalette: [0x2b332d, 0x3b352c, 0x353b42, 0x2a262c],
     },
     scatter,
     group,

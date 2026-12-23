@@ -114,6 +114,467 @@ function solveRobotArmIK(
 const CLAW_CLOSED_PINCH = 0.0;
 const CLAW_OPEN_PINCH = 0.55;
 
+function createStoryFactoryComplexBackground(
+  group: THREE.Group,
+  cols: number,
+  rows: number,
+  centerX: number,
+  centerZ: number
+): ArenaBackgroundController {
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
+
+  const trackTex = (tex: THREE.Texture) => {
+    textures.push(tex);
+    return tex;
+  };
+
+  // 1. Deep Planet Ômega Industrial Abyss Sub-Deck beneath the factory complex (Y = -4.2)
+  const subDeckTex = trackTex(
+    createTexture(
+      256,
+      256,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#070b12';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#111a28';
+        ctx.lineWidth = 4;
+        for (let i = 0; i <= w; i += 64) {
+          ctx.beginPath();
+          ctx.moveTo(i, 0);
+          ctx.lineTo(i, h);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(0, i);
+          ctx.lineTo(w, i);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.05)';
+        for (let y = 16; y < h; y += 64) {
+          for (let x = 16; x < w; x += 64) {
+            ctx.fillRect(x, y, 8, 8);
+          }
+        }
+      },
+      'story_subdeck_v1'
+    )
+  );
+  subDeckTex.repeat.set(42, 28);
+
+  const subDeckGeo = new THREE.PlaneGeometry(cols + 160, rows + 160);
+  const subDeckMat = createStylizedMaterial('matte', {
+    map: subDeckTex,
+    roughness: 0.9,
+    metalness: 0.25,
+  });
+  geometries.push(subDeckGeo);
+  materials.push(subDeckMat);
+
+  const subDeck = new THREE.Mesh(subDeckGeo, subDeckMat);
+  subDeck.rotation.x = -Math.PI / 2;
+  subDeck.position.set(centerX, -4.2, centerZ);
+  group.add(subDeck);
+
+  // Foundation Steel Skirt & Glowing Planetary Chasm Rim under the 185x105 Factory Complex
+  const skirtMat = createStylizedMaterial('metal', {
+    color: 0x162030,
+    metalness: 0.78,
+    roughness: 0.36,
+  });
+  const chasmGlowMat = new THREE.MeshBasicMaterial({
+    color: 0x0ea5e9,
+    transparent: true,
+    opacity: 0.42,
+  });
+  const amberVentMat = createStylizedMaterial('gloss_candy', {
+    color: 0xfbbf24,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 1.8,
+    roughness: 0.25,
+  });
+  materials.push(skirtMat, chasmGlowMat, amberVentMat);
+
+  const skirtGeo = new THREE.BoxGeometry(182, 4.18, 102);
+  geometries.push(skirtGeo);
+  const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
+  skirtMesh.position.set(92, -2.14, 52);
+  skirtMesh.receiveShadow = true;
+  group.add(skirtMesh);
+
+  const rimGlowGeo = new THREE.PlaneGeometry(190, 110);
+  geometries.push(rimGlowGeo);
+  const rimGlow = new THREE.Mesh(rimGlowGeo, chasmGlowMat);
+  rimGlow.rotation.x = -Math.PI / 2;
+  rimGlow.position.set(92, -4.16, 52);
+  group.add(rimGlow);
+
+  // Exterior support buttress pylons descending into the Planet Ômega chasm
+  const buttressGeo = new THREE.BoxGeometry(1.8, 4.2, 1.8);
+  geometries.push(buttressGeo);
+  for (let bx = 8; bx <= 176; bx += 24) {
+    for (const bz of [1.5, 102.5]) {
+      const b = new THREE.Mesh(buttressGeo, skirtMat);
+      b.position.set(bx, -2.15, bz);
+      group.add(b);
+    }
+  }
+  for (let bz = 10; bz <= 94; bz += 21) {
+    for (const bx of [1.5, 182.5]) {
+      const b = new THREE.Mesh(buttressGeo, skirtMat);
+      b.position.set(bx, -2.15, bz);
+      group.add(b);
+    }
+  }
+
+  // 2. Continuous Metallic Industrial Complex Floor (Brushed Slate-Steel Panels w/ Bolts)
+  const mainFloorTex = trackTex(
+    createTexture(
+      512,
+      512,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(0, 0, w, h);
+
+        const panelTones = ['#4b5a6e', '#404e61', '#445266', '#4f5e73'];
+        for (let py = 0; py < 2; py++) {
+          for (let px = 0; px < 2; px++) {
+            const bx = px * 256;
+            const by = py * 256;
+            const grad = ctx.createLinearGradient(bx, by, bx + 256, by + 256);
+            grad.addColorStop(0, panelTones[py * 2 + px]);
+            grad.addColorStop(1, '#364354');
+            ctx.fillStyle = grad;
+            ctx.fillRect(bx + 3, by + 3, 250, 250);
+
+            ctx.fillStyle = 'rgba(226, 232, 240, 0.14)';
+            ctx.fillRect(bx + 4, by + 4, 248, 3);
+            ctx.fillRect(bx + 4, by + 4, 3, 248);
+
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.28)';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(bx + 24, by + 24, 208, 208);
+          }
+        }
+
+        ctx.strokeStyle = '#182230';
+        ctx.lineWidth = 5;
+        ctx.strokeRect(2, 2, w - 4, h - 4);
+        ctx.beginPath();
+        ctx.moveTo(w / 2, 0);
+        ctx.lineTo(w / 2, h);
+        ctx.moveTo(0, h / 2);
+        ctx.lineTo(w, h / 2);
+        ctx.stroke();
+
+        const drawBolt = (bx: number, by: number) => {
+          ctx.fillStyle = '#1e293b';
+          ctx.beginPath();
+          ctx.arc(bx, by, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#cbd5e1';
+          ctx.beginPath();
+          ctx.arc(bx - 0.7, by - 0.7, 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        };
+        for (const qx of [0, 256]) {
+          for (const qy of [0, 256]) {
+            drawBolt(qx + 14, qy + 14);
+            drawBolt(qx + 242, qy + 14);
+            drawBolt(qx + 14, qy + 242);
+            drawBolt(qx + 242, qy + 242);
+          }
+        }
+      },
+      'story_main_floor_v1'
+    )
+  );
+  mainFloorTex.repeat.set(36, 20);
+
+  const mainFloorNorm = trackTex(
+    createFactoryNormalMap(
+      256,
+      256,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#929292';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#242424';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(2, 2, w - 4, h - 4);
+        ctx.beginPath();
+        ctx.moveTo(w / 2, 0);
+        ctx.lineTo(w / 2, h);
+        ctx.moveTo(0, h / 2);
+        ctx.lineTo(w, h / 2);
+        ctx.stroke();
+      },
+      2.2,
+      'story_main_floor_norm_v1'
+    )
+  );
+  mainFloorNorm.repeat.set(36, 20);
+
+  const mainFloorGeo = new THREE.PlaneGeometry(182, 102);
+  const mainFloorMat = createStylizedMaterial('metal', {
+    map: mainFloorTex,
+    normalMap: mainFloorNorm,
+    normalScale: new THREE.Vector2(0.7, 0.7),
+    color: 0xaab8ca,
+    metalness: 0.34,
+    roughness: 0.44,
+  });
+  geometries.push(mainFloorGeo);
+  materials.push(mainFloorMat);
+
+  const mainFloor = new THREE.Mesh(mainFloorGeo, mainFloorMat);
+  mainFloor.rotation.x = -Math.PI / 2;
+  mainFloor.position.set(92, -0.045, 52);
+  mainFloor.receiveShadow = true;
+  group.add(mainFloor);
+
+  // 3. Sector-Specific Flush Metallic Floor Plating & Markings (Y = -0.036 .. -0.028)
+  const addSectorPlate = (
+    x0: number,
+    z0: number,
+    x1: number,
+    z1: number,
+    colorHex: number,
+    yLevel = -0.038,
+    opacity = 0.45
+  ) => {
+    const w = x1 - x0;
+    const d = z1 - z0;
+    const geo = new THREE.PlaneGeometry(w, d);
+    const mat = createStylizedMaterial('metal', {
+      map: mainFloorTex,
+      color: colorHex,
+      metalness: 0.38,
+      roughness: 0.42,
+      transparent: opacity < 1,
+      opacity,
+    });
+    geometries.push(geo);
+    materials.push(mat);
+    const m = new THREE.Mesh(geo, mat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set((x0 + x1) * 0.5, yLevel, (z0 + z1) * 0.5);
+    m.receiveShadow = true;
+    group.add(m);
+  };
+
+  // Sector 1: Doca de Chegada hazard slate + landing stripes
+  addSectorPlate(3.5, 3.5, 24.5, 100.5, 0x3b4859, -0.037, 0.52);
+  // Sector 2: Setor de Montagem warm steel floor
+  addSectorPlate(25.5, 3.5, 61.5, 32.5, 0x525d70, -0.037, 0.46);
+  // Sector 3: Setor de Produção slate
+  addSectorPlate(62.5, 3.5, 100.5, 32.5, 0x455366, -0.037, 0.48);
+  // Sector 4: Setor de Energia cobalt-tinted deck
+  addSectorPlate(101.5, 3.5, 136.5, 32.5, 0x264b73, -0.037, 0.5);
+  // Sector 5: Setor de Reciclagem olive-green containment steel
+  addSectorPlate(137.5, 3.5, 180.5, 34.5, 0x2a4f46, -0.037, 0.5);
+  // Sector 6: Sala de Controle deep blue tech floor
+  addSectorPlate(25.5, 33.5, 61.5, 70.5, 0x243b5c, -0.037, 0.52);
+  // Sector 7: Laboratório de Protótipos clinical slate-violet deck
+  addSectorPlate(101.5, 33.5, 131.5, 70.5, 0x3b335c, -0.037, 0.5);
+  // Sector 9: Depósito de Peças ochre-steel floor
+  addSectorPlate(25.5, 71.5, 61.5, 100.5, 0x4f463a, -0.037, 0.46);
+  // Terminais I / II / III diagnostic bay floor
+  addSectorPlate(62.5, 71.5, 131.5, 100.5, 0x2e2b4f, -0.037, 0.52);
+  // Sector 10: Armazém Automatizado slate-amber
+  addSectorPlate(132.5, 71.5, 180.5, 100.5, 0x484d59, -0.037, 0.48);
+
+  // Hazard Stripe Texture for Dock Apron & Sector Thresholds
+  const hazardTex = trackTex(
+    createTexture(
+      512,
+      64,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#f59e0b';
+        for (let x = -h; x < w + h; x += 32) {
+          ctx.beginPath();
+          ctx.moveTo(x, h);
+          ctx.lineTo(x + 16, h);
+          ctx.lineTo(x + 16 + h, 0);
+          ctx.lineTo(x + h, 0);
+          ctx.closePath();
+          ctx.fill();
+        }
+      },
+      'story_hazard_strip_v1'
+    )
+  );
+  hazardTex.repeat.set(6, 1);
+  const hazardMat = createStylizedMaterial('matte', {
+    map: hazardTex,
+    roughness: 0.46,
+    metalness: 0.25,
+  });
+  materials.push(hazardMat);
+
+  const addHazardBand = (cx: number, cz: number, w: number, d: number) => {
+    const geo = new THREE.PlaneGeometry(w, d);
+    geometries.push(geo);
+    const m = new THREE.Mesh(geo, hazardMat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(cx, -0.031, cz);
+    m.receiveShadow = true;
+    group.add(m);
+  };
+  // Doca de Chegada landing apron border + dock spine
+  addHazardBand(13.5, 44.2, 18, 0.72);
+  addHazardBand(13.5, 59.8, 18, 0.72);
+  addHazardBand(19, 19, 0.72, 24);
+  addHazardBand(19, 85, 0.72, 24);
+  // Threshold strips at main sector gates
+  addHazardBand(25, 52, 1.4, 4.2);
+  addHazardBand(62, 52, 1.4, 4.2);
+  addHazardBand(101, 52, 1.4, 4.2);
+
+  // Scrolling Floor Conveyor Track Decal in Setor de Produção
+  const rollingConvTex = trackTex(
+    createTexture(
+      512,
+      128,
+      (ctx, w, h) => {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#1e293b';
+        for (let x = 0; x < w; x += 32) {
+          ctx.fillRect(x, 8, 16, h - 16);
+        }
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(0, 0, w, 10);
+        ctx.fillRect(0, h - 10, w, 10);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 4;
+        for (let x = 24; x < w; x += 64) {
+          ctx.beginPath();
+          ctx.moveTo(x - 10, h / 2 - 16);
+          ctx.lineTo(x + 12, h / 2);
+          ctx.lineTo(x - 10, h / 2 + 16);
+          ctx.stroke();
+        }
+      },
+      'story_floor_conv_v1'
+    )
+  );
+  rollingConvTex.repeat.set(4, 1);
+  const rollingConvMat = createStylizedMaterial('matte', {
+    map: rollingConvTex,
+    roughness: 0.55,
+    metalness: 0.3,
+  });
+  materials.push(rollingConvMat);
+  const convFloorGeo = new THREE.PlaneGeometry(16, 1.5);
+  geometries.push(convFloorGeo);
+  const convFloorStrip = new THREE.Mesh(convFloorGeo, rollingConvMat);
+  convFloorStrip.rotation.x = -Math.PI / 2;
+  convFloorStrip.position.set(72, -0.029, 17);
+  group.add(convFloorStrip);
+
+  // 4. Glowing Energy & Diagnostic Floor Conduits connecting sectors -> puzzle -> Arena
+  const cyanConduitMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.68,
+  });
+  const violetConduitMat = new THREE.MeshBasicMaterial({
+    color: 0xc084fc,
+    transparent: true,
+    opacity: 0.72,
+  });
+  materials.push(cyanConduitMat, violetConduitMat);
+
+  const addFloorConduit = (
+    x0: number,
+    z0: number,
+    x1: number,
+    z1: number,
+    mat: THREE.MeshBasicMaterial,
+    thickness = 0.24
+  ) => {
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.2) return;
+    const geo = new THREE.PlaneGeometry(len, thickness);
+    geometries.push(geo);
+    const m = new THREE.Mesh(geo, mat);
+    m.rotation.x = -Math.PI / 2;
+    m.rotation.z = -Math.atan2(dz, dx);
+    m.position.set((x0 + x1) * 0.5, -0.026, (z0 + z1) * 0.5);
+    group.add(m);
+  };
+
+  // Control Room -> Switches -> Subestação -> Dynamo III -> Arena Gate
+  addFloorConduit(41, 41, 56, 38, cyanConduitMat, 0.2);
+  addFloorConduit(41, 63, 56, 66, cyanConduitMat, 0.2);
+  addFloorConduit(25, 52, 132, 52, cyanConduitMat, 0.28);
+  // Energy Reactors -> Laboratório
+  addFloorConduit(110, 13, 112, 52, cyanConduitMat, 0.24);
+  addFloorConduit(129, 13, 121, 42, violetConduitMat, 0.22);
+  // Terminais I -> II -> III -> Laboratório
+  addFloorConduit(69, 94, 91, 91, violetConduitMat, 0.26);
+  addFloorConduit(91, 91, 117, 94, violetConduitMat, 0.26);
+  addFloorConduit(117, 94, 112, 52, violetConduitMat, 0.26);
+
+  // 5. High Outer-Perimeter Exhaust Fans & Structural Roof Framing (Zero gameplay blocking)
+  const fanRotors: THREE.Group[] = [];
+  const fanHubGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.28, 12);
+  const fanBladeGeo = new THREE.BoxGeometry(1.45, 0.08, 0.34);
+  const fanRimGeo = new THREE.TorusGeometry(1.72, 0.14, 8, 24);
+  geometries.push(fanHubGeo, fanBladeGeo, fanRimGeo);
+
+  for (const [fx, fz, ry] of [
+    [43, 2.2, 0],
+    [82, 2.2, 0],
+    [119, 2.2, 0],
+    [159, 2.2, 0],
+    [43, 101.8, Math.PI],
+    [82, 101.8, Math.PI],
+    [119, 101.8, Math.PI],
+    [159, 101.8, Math.PI],
+  ] as Array<[number, number, number]>) {
+    const casing = new THREE.Mesh(fanRimGeo, skirtMat);
+    casing.position.set(fx, 5.2, fz);
+    casing.rotation.y = ry;
+    group.add(casing);
+
+    const rotor = new THREE.Group();
+    rotor.position.set(fx, 5.2, fz);
+    rotor.rotation.y = ry;
+    const hub = new THREE.Mesh(fanHubGeo, amberVentMat);
+    hub.rotation.x = Math.PI / 2;
+    rotor.add(hub);
+    for (let b = 0; b < 4; b++) {
+      const blade = new THREE.Mesh(fanBladeGeo, skirtMat);
+      blade.rotation.z = (b * Math.PI) / 4;
+      rotor.add(blade);
+    }
+    group.add(rotor);
+    fanRotors.push(rotor);
+  }
+
+  return {
+    group,
+    update: (deltaTime, time) => {
+      rollingConvTex.offset.x = (rollingConvTex.offset.x - deltaTime * 0.65) % 1;
+      cyanConduitMat.opacity = 0.56 + Math.sin(time * 2.8) * 0.16;
+      violetConduitMat.opacity = 0.58 + Math.cos(time * 2.4) * 0.18;
+      for (let i = 0; i < fanRotors.length; i++) {
+        fanRotors[i].rotation.z += deltaTime * (i % 2 === 0 ? 3.2 : -2.8);
+      }
+    },
+    dispose: () => {
+      geometries.forEach((g) => g.dispose());
+      materials.forEach((m) => m.dispose());
+      textures.forEach((t) => t.dispose());
+    },
+  };
+}
+
 /**
  * FÁBRICA MECANIZADA (CYBER FACTORY)
  * Expansive industrial hall with steel walls, clean straight conveyor delivery lines from
@@ -128,6 +589,10 @@ export function createEnclosedFactoryBackground(
   centerZ: number,
   options?: BackgroundBuildOptions
 ): ArenaBackgroundController {
+  if (options?.isStoryOpenWorld) {
+    return createStoryFactoryComplexBackground(group, cols, rows, centerX, centerZ);
+  }
+
   const shadowsEnabled = options?.shadowsEnabled ?? true;
   const isDeathmatch = Boolean(options?.isDeathmatch);
   const geometries: THREE.BufferGeometry[] = [];

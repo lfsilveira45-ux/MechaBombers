@@ -1279,62 +1279,74 @@ export function createStoryBossMesh(
     }
 
     /* ═══════════════════════════════════════════════════════════════
-     * 5. PRESS JUGGERNAUT — Riveted Steam-Forge Mk.IX Colossus
+     * 5. MECHA-TITÃ Ω (press_juggernaut) — Final Production Unit Colossus
      * ═══════════════════════════════════════════════════════════════ */
     case 'press_juggernaut': {
-      addSculptedLeg(leftLeg, pal.dark, pal.primary, pal.secondary, pal.dark, 1.18, false);
-      addSculptedLeg(rightLeg, pal.dark, pal.primary, pal.secondary, pal.dark, 1.18, false);
+      const purpleHullMat = makePhysicalSculptMat(0x6d28d9, 'riveted_iron', 0.24, 0.78, 0.04, '#7c3aed', 0.38, {
+        envMapIntensity: 1.75,
+        clearcoat: 0.75,
+      });
+      const cyanCoreMat = makePhysicalSculptMat(0x38bdf8, null, 0.10, 0.15, 0.02, '#38bdf8', 2.4);
 
-      // Lathe-armored blast-furnace boiler hull
+      addSculptedLeg(leftLeg, pal.dark, purpleHullMat, pal.secondary, pal.dark, 1.24, false);
+      addSculptedLeg(rightLeg, pal.dark, purpleHullMat, pal.secondary, pal.dark, 1.24, false);
+
+      // Broad armored Mecha-Titã chassis hull
       torso.add(
         new THREE.Mesh(
           makeLatheHullGeo(
             [
-              [0.26, -0.26],
-              [0.44, -0.06],
-              [0.48, 0.16],
-              [0.42, 0.34],
-              [0.24, 0.40],
+              [0.28, -0.26],
+              [0.46, -0.06],
+              [0.52, 0.16],
+              [0.46, 0.36],
+              [0.26, 0.42],
             ],
             18,
-            1.14,
-            0.92
+            1.20,
+            0.94
           ),
-          pal.primary
+          purpleHullMat
         )
       );
-      // Sculpted armored furnace firebox with arched grate bars
-      const furnaceFrame = new THREE.Mesh(makeBeveledArmorPlateGeo(0.56, 0.38, 0.08, 0.9), pal.dark);
-      furnaceFrame.position.set(0, 0.02, 0.36);
-      torso.add(furnaceFrame);
-      const furnaceCore = new THREE.Mesh(makeBeveledArmorPlateGeo(0.42, 0.26, 0.04, 0.9), pal.glow);
-      furnaceCore.position.set(0, 0.02, 0.40);
-      torso.add(furnaceCore);
-      for (let b = -2; b <= 2; b++) {
-        const bar = new THREE.Mesh(
-          makeTaperedTubeGeo(
-            [
-              new THREE.Vector3(b * 0.095, -0.13, 0.42),
-              new THREE.Vector3(b * 0.095, 0.02, 0.46),
-              new THREE.Vector3(b * 0.095, 0.17, 0.42),
-            ],
-            0.022,
-            0.022,
-            6,
-            6
-          ),
-          pal.dark
-        );
-        torso.add(bar);
+
+      // Armored Omega Reactor chestplate
+      const chestFrame = new THREE.Mesh(makeBeveledArmorPlateGeo(0.62, 0.42, 0.09, 0.88), pal.dark);
+      chestFrame.position.set(0, 0.04, 0.37);
+      torso.add(chestFrame);
+
+      const reactorRing = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.036, 8, 20), pal.chrome);
+      reactorRing.position.set(0, 0.06, 0.425);
+      torso.add(reactorRing);
+
+      const reactorCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 1), pal.glow);
+      reactorCore.position.set(0, 0.06, 0.43);
+      torso.add(reactorCore);
+
+      for (const bx of [-0.20, 0.20]) {
+        const chestVent = new THREE.Mesh(makeBeveledArmorPlateGeo(0.11, 0.24, 0.04, 0.72), cyanCoreMat);
+        chestVent.position.set(bx, 0.04, 0.415);
+        torso.add(chestVent);
       }
-      // Twin towering curved smokestacks & sculpted flared cowls
+
+      // Massive flared shoulder pauldrons & angled dorsal turbine stacks
       for (const s of [-1, 1]) {
+        const pauldron = new THREE.Mesh(makeBeveledArmorPlateGeo(0.42, 0.30, 0.14, 0.72), purpleHullMat);
+        pauldron.position.set(s * 0.56, 0.30, 0.02);
+        pauldron.rotation.z = -s * 0.30;
+        torso.add(pauldron);
+
+        const pauldronTrim = new THREE.Mesh(makeBeveledArmorPlateGeo(0.32, 0.10, 0.05, 0.75), pal.chrome);
+        pauldronTrim.position.set(s * 0.58, 0.39, 0.06);
+        pauldronTrim.rotation.z = -s * 0.30;
+        torso.add(pauldronTrim);
+
         const stack = new THREE.Mesh(
           makeTaperedTubeGeo(
             [
-              new THREE.Vector3(s * 0.30, 0.30, -0.18),
-              new THREE.Vector3(s * 0.35, 0.64, -0.24),
-              new THREE.Vector3(s * 0.36, 0.88, -0.28),
+              new THREE.Vector3(s * 0.32, 0.32, -0.18),
+              new THREE.Vector3(s * 0.38, 0.66, -0.24),
+              new THREE.Vector3(s * 0.40, 0.90, -0.28),
             ],
             0.11,
             0.09,
@@ -1355,54 +1367,45 @@ export function createStoryBossMesh(
           ),
           pal.chrome
         );
-        cowl.position.set(s * 0.36, 0.90, -0.28);
+        cowl.position.set(s * 0.40, 0.92, -0.28);
         torso.add(cowl);
-        torso.add(
-          new THREE.Mesh(
-            makeTaperedTubeGeo(
-              [
-                new THREE.Vector3(s * 0.42, 0.10, 0.12),
-                new THREE.Vector3(s * 0.56, -0.06, -0.08),
-                new THREE.Vector3(s * 0.34, -0.22, -0.24),
-              ],
-              0.042,
-              0.042,
-              10,
-              8,
-              0.12,
-              10
-            ),
-            pal.chrome
-          )
-        );
       }
 
-      // Twin counter-rotating spoked beveled saw-cogwheels
+      // Twin counter-rotating spoked dorsal power turbines
       const cogL = new THREE.Group();
-      cogL.position.set(-0.48, 0.24, -0.32);
+      cogL.position.set(-0.48, 0.24, -0.34);
       cogL.add(new THREE.Mesh(makeSpokedGearGeo(0.32, 0.08, 10, 0.055), pal.chrome));
       torso.add(cogL);
       rotatingPart = cogL;
       const cogR = new THREE.Group();
-      cogR.position.set(0.48, 0.24, -0.32);
+      cogR.position.set(0.48, 0.24, -0.34);
       cogR.add(new THREE.Mesh(makeSpokedGearGeo(0.32, 0.08, 10, 0.055), pal.chrome));
       torso.add(cogR);
       secondarySpinPart = cogR;
 
-      // Riveted furnace cyclops helm with socketed glowing optical sensor
-      head.add(new THREE.Mesh(makeLatheHullGeo([[0.24, -0.10], [0.27, 0.06], [0.22, 0.22], [0.08, 0.28]], 14), pal.secondary).translateZ(0.08));
-      const visorEye = makeSocketedEye(pal.chrome, pal.accentGlow, null, pal.dark, 0.12, 1, 0.12, false);
-      visorEye.position.set(0, 0.08, 0.32);
+      // Angular Horned Mecha Helm with Fierce Glowing Visor & Crest
+      head.add(new THREE.Mesh(makeBeveledArmorPlateGeo(0.44, 0.34, 0.22, 0.72), purpleHullMat).translateZ(0.06));
+      const visorSlit = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.072, 0.08), pal.glow);
+      visorSlit.position.set(0, 0.04, 0.20);
+      head.add(visorSlit);
+      const visorEye = makeSocketedEye(pal.chrome, pal.accentGlow, null, pal.dark, 0.11, 1, 0.10, false);
+      visorEye.position.set(0, 0.04, 0.23);
       head.add(visorEye);
+      for (const s of [-1, 1]) {
+        const horn = new THREE.Mesh(makeCurvedBladeGeo(0.34, 0.08, s * 0.05, 0.025, false), pal.chrome);
+        horn.position.set(s * 0.22, 0.18, 0.06);
+        horn.rotation.z = -s * 0.38;
+        head.add(horn);
+      }
 
-      // Massive Sculpted Telescoping Hydraulic Pile-Driver (Left) & 3-Prong Crusher Claw (Right)
+      // Massive Sculpted Telescoping Hydraulic Pile-Driver (Left) & Omega 3-Prong Power Gauntlet (Right)
       const pistonSleeve = new THREE.Mesh(
         makeLatheHullGeo(
           [
-            [0.09, -0.24],
-            [0.14, -0.16],
-            [0.14, 0.08],
-            [0.11, 0.22],
+            [0.10, -0.24],
+            [0.16, -0.16],
+            [0.16, 0.08],
+            [0.12, 0.22],
           ],
           12
         ),
@@ -1411,11 +1414,11 @@ export function createStoryBossMesh(
       pistonSleeve.position.y = -0.18;
       leftArm.add(pistonSleeve);
       pistonHead = new THREE.Group();
-      pistonHead.add(new THREE.Mesh(makeBeveledArmorPlateGeo(0.38, 0.36, 0.36, 0.85), pal.dark).translateY(-0.46));
-      pistonHead.add(new THREE.Mesh(makeBeveledArmorPlateGeo(0.34, 0.11, 0.12, 0.88), pal.glow).translateY(-0.63).translateZ(0.16));
+      pistonHead.add(new THREE.Mesh(makeBeveledArmorPlateGeo(0.40, 0.38, 0.38, 0.85), purpleHullMat).translateY(-0.46));
+      pistonHead.add(new THREE.Mesh(makeBeveledArmorPlateGeo(0.34, 0.12, 0.14, 0.88), pal.glow).translateY(-0.65).translateZ(0.16));
       leftArm.add(pistonHead);
 
-      addSculptedArm(rightArm, pal.secondary, pal.dark, pal.chrome, pal.glow, 1, 1.18, 3);
+      addSculptedArm(rightArm, purpleHullMat, pal.dark, pal.chrome, pal.glow, 1, 1.24, 3);
       break;
     }
 

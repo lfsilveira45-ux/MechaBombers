@@ -301,12 +301,29 @@ export function configureThemeLighting(
         rimLight.intensity = 0.40;
         scene.environmentIntensity = 0.24;
       } else if (isFactory) {
-        renderer.toneMappingExposure = 1.04;
-        ambientLight.color.setHex(0x0d1b2e);
-        ambientLight.intensity = 0.26;
-        hemiLight.intensity = 0.56;
-        rimLight.intensity = 1.28;
-        scene.environmentIntensity = 0.48;
+        if (cols > 50) {
+          // Story Mode Fábrica Mecanizada: Cool slate-steel industrial complex depth on Planeta Ômega
+          scene.background = new THREE.Color(0x070d18);
+          scene.fog = new THREE.FogExp2(0x09111f, 0.0028);
+          renderer.toneMappingExposure = 1.06;
+          dirLight.color.setHex(0xfdf4e7);
+          dirLight.intensity = 1.44;
+          ambientLight.color.setHex(0x0d1b2e);
+          ambientLight.intensity = 0.26;
+          hemiLight.color.setHex(0x7dd3fc);
+          hemiLight.groundColor.setHex(0x162032);
+          hemiLight.intensity = 0.62;
+          rimLight.color.setHex(0x38bdf8);
+          rimLight.intensity = 1.38;
+          scene.environmentIntensity = 0.50;
+        } else {
+          renderer.toneMappingExposure = 1.04;
+          ambientLight.color.setHex(0x0d1b2e);
+          ambientLight.intensity = 0.26;
+          hemiLight.intensity = 0.56;
+          rimLight.intensity = 1.28;
+          scene.environmentIntensity = 0.48;
+        }
       } else if (isDesert) {
         renderer.toneMappingExposure = 1.02;
         ambientLight.color.setHex(0x5c3610);
@@ -315,26 +332,77 @@ export function configureThemeLighting(
         rimLight.intensity = 0.92;
         scene.environmentIntensity = 0.32;
       } else if (isIce) {
-        renderer.toneMappingExposure = 1.04;
-        ambientLight.color.setHex(0x1b3a63);
-        ambientLight.intensity = 0.30;
-        hemiLight.intensity = 0.68;
-        rimLight.intensity = 0.92;
-        scene.environmentIntensity = 0.44;
+        if (cols > 50) {
+          // Story Mode Cidadela Glacial: Crisp high-contrast Arctic daylight, slate-vs-ice depth & subtle glacial mist
+          scene.background = new THREE.Color(0x0b1f38);
+          scene.fog = new THREE.FogExp2(0x0c2440, 0.0034);
+          renderer.toneMappingExposure = 1.06;
+          dirLight.color.setHex(0xf2f8ff);
+          dirLight.intensity = 1.48;
+          ambientLight.color.setHex(0x183459);
+          ambientLight.intensity = 0.24;
+          hemiLight.color.setHex(0x93c5fd);
+          hemiLight.groundColor.setHex(0x1d3554);
+          hemiLight.intensity = 0.72;
+          rimLight.color.setHex(0x38bdf8);
+          rimLight.intensity = 1.02;
+          scene.environmentIntensity = 0.42;
+        } else {
+          renderer.toneMappingExposure = 1.04;
+          ambientLight.color.setHex(0x1b3a63);
+          ambientLight.intensity = 0.30;
+          hemiLight.intensity = 0.68;
+          rimLight.intensity = 0.92;
+          scene.environmentIntensity = 0.44;
+        }
       } else if (isGraveyard) {
-        renderer.toneMappingExposure = 0.98;
-        ambientLight.color.setHex(0x0f1a24);
-        ambientLight.intensity = 0.28;
-        hemiLight.intensity = 0.56;
-        rimLight.intensity = 0.72;
-        scene.environmentIntensity = 0.30;
+        if (cols > 50) {
+          // Story Mode Cripta Assombrada: Nocturnal silver-moonlit gothic cemetery with violet spectral haze
+          scene.background = new THREE.Color(0x050814);
+          scene.fog = new THREE.FogExp2(0x080c1c, 0.0044);
+          renderer.toneMappingExposure = 1.04;
+          dirLight.color.setHex(0xcbe4ff);
+          dirLight.intensity = 1.46;
+          ambientLight.color.setHex(0x13162b);
+          ambientLight.intensity = 0.26;
+          hemiLight.color.setHex(0x5c73a8);
+          hemiLight.groundColor.setHex(0x161224);
+          hemiLight.intensity = 0.66;
+          rimLight.color.setHex(0xa855f7);
+          rimLight.intensity = 0.98;
+          scene.environmentIntensity = 0.36;
+        } else {
+          renderer.toneMappingExposure = 0.98;
+          ambientLight.color.setHex(0x0f1a24);
+          ambientLight.intensity = 0.28;
+          hemiLight.intensity = 0.56;
+          rimLight.intensity = 0.72;
+          scene.environmentIntensity = 0.30;
+        }
       } else if (isToxic) {
-        renderer.toneMappingExposure = 1.06;
-        ambientLight.color.setHex(0x0a1c10);
-        ambientLight.intensity = 0.24;
-        hemiLight.intensity = 0.54;
-        rimLight.intensity = 1.18;
-        scene.environmentIntensity = 0.44;
+        if (cols > 50) {
+          // Story Mode Dutos Tóxicos: Deep industrial containment cavern with crisp directional steel highlights & subtle chemical mist
+          scene.background = new THREE.Color(0x030b06);
+          scene.fog = new THREE.FogExp2(0x041008, 0.0044);
+          renderer.toneMappingExposure = 1.08;
+          dirLight.color.setHex(0xdcfce7);
+          dirLight.intensity = 1.44;
+          ambientLight.color.setHex(0x0b1f13);
+          ambientLight.intensity = 0.25;
+          hemiLight.color.setHex(0x86efac);
+          hemiLight.groundColor.setHex(0x08160d);
+          hemiLight.intensity = 0.56;
+          rimLight.color.setHex(0x4ade80);
+          rimLight.intensity = 1.14;
+          scene.environmentIntensity = 0.48;
+        } else {
+          renderer.toneMappingExposure = 1.06;
+          ambientLight.color.setHex(0x0a1c10);
+          ambientLight.intensity = 0.24;
+          hemiLight.intensity = 0.54;
+          rimLight.intensity = 1.18;
+          scene.environmentIntensity = 0.44;
+        }
       } else if (isCandy) {
         if (cols > 50) {
           // Story Mode Mundo Doce: Crisp bright sunlit daytime sky with zero artificial lights
@@ -364,6 +432,30 @@ export function configureThemeLighting(
         hemiLight.intensity = 0.85;
         rimLight.intensity = 0.60;
         scene.environmentIntensity = 0.42;
+      } else if (isLava) {
+        if (cols > 50) {
+          // Story Mode Planície Infernal: Volcanic twilight with glowing magma bounce & distant heat haze
+          scene.background = new THREE.Color(0x140605);
+          scene.fog = new THREE.FogExp2(0x180705, 0.0056);
+          renderer.toneMappingExposure = 1.06;
+          dirLight.color.setHex(0xffd2a6);
+          dirLight.intensity = 1.48;
+          ambientLight.color.setHex(0x260e0b);
+          ambientLight.intensity = 0.26;
+          hemiLight.color.setHex(0xffb48a);
+          hemiLight.groundColor.setHex(0xff4d0a);
+          hemiLight.intensity = 0.68;
+          rimLight.color.setHex(0xff7722);
+          rimLight.intensity = 1.42;
+          scene.environmentIntensity = 0.34;
+        } else {
+          renderer.toneMappingExposure = 1.08;
+          ambientLight.color.setHex(0x1b1626);
+          ambientLight.intensity = 0.24;
+          hemiLight.intensity = 0.52;
+          rimLight.intensity = 1.35;
+          scene.environmentIntensity = 0.38;
+        }
       } else {
         renderer.toneMappingExposure = 1.08;
         ambientLight.color.setHex(0x1b1626);
@@ -377,12 +469,27 @@ export function configureThemeLighting(
       renderer.shadowMap.enabled = false;
       renderer.shadowMap.autoUpdate = false;
       const isSpace = theme === 'space_station';
-      renderer.toneMappingExposure = isSpace ? 1.12 : 1.18;
-      ambientLight.color.setHex(isSpace ? 0x1e1b4b : 0xffffff);
-      ambientLight.intensity = isSpace ? 0.36 : 0.45;
-      hemiLight.intensity = isSpace ? 0.58 : 0.72;
-      rimLight.intensity = isSpace ? 0.96 : 0.82;
-      scene.environmentIntensity = isSpace ? 0.62 : 1.0;
+      if (isSpace && cols > 50) {
+        scene.background = new THREE.Color(0x010006);
+        renderer.toneMappingExposure = 1.10;
+        dirLight.color.setHex(0xe8f2ff);
+        dirLight.intensity = 1.56;
+        ambientLight.color.setHex(0x161438);
+        ambientLight.intensity = 0.34;
+        hemiLight.color.setHex(0x93c5fd);
+        hemiLight.groundColor.setHex(0x151030);
+        hemiLight.intensity = 0.64;
+        rimLight.color.setHex(0xa855f7);
+        rimLight.intensity = 1.18;
+        scene.environmentIntensity = 0.68;
+      } else {
+        renderer.toneMappingExposure = isSpace ? 1.12 : 1.18;
+        ambientLight.color.setHex(isSpace ? 0x1e1b4b : 0xffffff);
+        ambientLight.intensity = isSpace ? 0.36 : 0.45;
+        hemiLight.intensity = isSpace ? 0.58 : 0.72;
+        rimLight.intensity = isSpace ? 0.96 : 0.82;
+        scene.environmentIntensity = isSpace ? 0.62 : 1.0;
+      }
     }
 
     ambientLight.visible = true;

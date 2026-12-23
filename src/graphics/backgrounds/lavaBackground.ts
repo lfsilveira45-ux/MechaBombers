@@ -12,6 +12,374 @@ import {
   type FakeColoredLight,
 } from '../stylizedLighting';
 
+function createStoryLavaOceanBackground(
+  group: THREE.Group,
+  cols: number,
+  rows: number,
+  centerX: number,
+  centerZ: number,
+  options?: BackgroundBuildOptions
+): ArenaBackgroundController {
+  const shadowsEnabled = options?.shadowsEnabled ?? true;
+  const isLowQuality = options?.graphicsPreset === 'performance' || Boolean(options?.isMobile);
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+  const oceanUniforms = { uTime: { value: 0 } };
+
+  // 1. VAST ANIMATED OCEAN OF MAGMA (Y = -0.44 beneath the 7 sculpted volcanic rock islands)
+  const oceanW = cols + 165;
+  const oceanD = rows + 150;
+  const segX = isLowQuality ? 64 : 112;
+  const segZ = isLowQuality ? 48 : 80;
+  const oceanGeom = new THREE.PlaneGeometry(oceanW, oceanD, segX, segZ);
+  oceanGeom.rotateX(-Math.PI / 2);
+  oceanGeom.translate(centerX, -0.44, centerZ);
+  geometries.push(oceanGeom);
+
+  const oceanMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: oceanUniforms.uTime,
+      uCenter: { value: new THREE.Vector2(centerX, centerZ) },
+    },
+    vertexShader: `
+      uniform float uTime;
+      varying vec3 vWorldPos;
+      varying float vWaveH;
+      void main() {
+        vec3 pos = position;
+        float swell = sin(pos.x * 0.24 + uTime * 1.15) * cos(pos.z * 0.21 - uTime * 0.92) * 0.048
+                    + sin((pos.x + pos.z) * 0.42 - uTime * 1.65) * 0.024;
+        pos.y += swell;
+        vWaveH = swell;
+        vec4 worldPos = modelMatrix * vec4(pos, 1.0);
+        vWorldPos = worldPos.xyz;
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec2 uCenter;
+      varying vec3 vWorldPos;
+      varying float vWaveH;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float amp = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += amp * noise2(p);
+          p = p * 2.07 + vec2(13.1, 7.7);
+          amp *= 0.5;
+        }
+        return v;
+      }
+
+      void main() {
+        vec2 wp = vWorldPos.xz;
+        vec2 flow1 = vec2(uTime * 0.12, -uTime * 0.08);
+        vec2 flow2 = vec2(-uTime * 0.07, uTime * 0.11);
+
+        // Domain-warped magma convection & drifting cooled crust plates
+        vec2 warp = vec2(
+          fbm(wp * 0.14 + flow1),
+          fbm(wp * 0.14 + flow2 + vec2(5.2, 1.3))
+        );
+        float magmaCell = fbm(wp * 0.22 + warp * 2.25 + flow1 * 0.65);
+        float crustSignal = fbm(wp * 0.36 - warp * 1.45 + flow2 * 0.5);
+
+        // Sharp incandescent cracks + broad molten rivers around floating basalt crust
+        float crack = smoothstep(0.46, 0.64, magmaCell) + smoothstep(0.60, 0.78, crustSignal) * 0.55;
+        float heat = clamp(crack * 0.85 + vWaveH * 1.8 + 0.12, 0.0, 1.25);
+
+        // Bubbling lava eruption hotspots
+        float bubbleNoise = noise2(wp * 0.65 + vec2(uTime * 0.25, -uTime * 0.2));
+        float bubblePulse = pow(max(0.0, sin(bubbleNoise * 12.0 + uTime * 2.8)), 10.0) * 0.65;
+        heat = clamp(heat + bubblePulse, 0.0, 1.35);
+
+        vec3 darkCrust = vec3(0.10, 0.04, 0.04);
+        vec3 deepCrimson = vec3(0.62, 0.10, 0.02);
+        vec3 moltenOrange = vec3(1.00, 0.36, 0.03);
+        vec3 incandescent = vec3(1.00, 0.86, 0.28);
+
+        vec3 col = mix(darkCrust, deepCrimson, smoothstep(0.15, 0.45, heat));
+        col = mix(col, moltenOrange, smoothstep(0.40, 0.74, heat));
+        col = mix(col, incandescent, smoothstep(0.76, 1.15, heat));
+
+        // Distance haze blending cleanly into dark crimson volcanic horizon
+        float dist = length((wp - uCenter) * vec2(0.72, 1.0));
+        float haze = smoothstep(76.0, 148.0, dist);
+        vec3 horizonCol = vec3(0.12, 0.03, 0.025);
+        col = mix(col, horizonCol, haze * 0.82);
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  materials.push(oceanMat);
+  const oceanMesh = new THREE.Mesh(oceanGeom, oceanMat);
+  oceanMesh.renderOrder = 0;
+  oceanMesh.matrixAutoUpdate = false;
+  oceanMesh.updateMatrix();
+  group.add(oceanMesh);
+
+  // 2. DISTANT JAGGED VOLCANIC MOUNTAIN PEAKS & OUTER SEA STACKS FRAMING THE CALDERA OCEAN
+  const rng = makeRng(88412);
+  const peakMat = createStylizedMaterial('matte', {
+    color: 0x261a1c,
+    roughness: 0.92,
+    metalness: 0.08,
+  });
+  const magmaSpillMat = new THREE.MeshStandardMaterial({
+    color: 0xff6b1a,
+    emissive: 0xff4500,
+    emissiveIntensity: 1.95,
+    roughness: 0.22,
+  });
+  materials.push(peakMat, magmaSpillMat);
+
+  const peakGeoms: THREE.BufferGeometry[] = [];
+  const rimSpillGeoms: THREE.BufferGeometry[] = [];
+  const addOuterMountain = (mx: number, mz: number, radius: number, height: number, hasCraterGlow: boolean) => {
+    const segs = 7;
+    const cone = new THREE.ConeGeometry(radius, height, segs, 3);
+    const pos = cone.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i);
+      const py = pos.getY(i);
+      const pz = pos.getZ(i);
+      const hFrac = (py + height * 0.5) / height;
+      const jitter = 1 + (Math.sin(px * 0.7 + mx) * 0.18 + Math.cos(pz * 0.7 + mz) * 0.18) * (1.1 - hFrac * 0.5);
+      pos.setXYZ(i, px * jitter, py, pz * jitter);
+    }
+    cone.computeVertexNormals();
+    cone.translate(mx, -0.5 + height * 0.45, mz);
+    peakGeoms.push(cone.toNonIndexed());
+    cone.dispose();
+
+    if (hasCraterGlow) {
+      const glowRing = new THREE.CylinderGeometry(radius * 0.22, radius * 0.14, 0.35, 8);
+      glowRing.translate(mx, height * 0.85 - 0.5, mz);
+      rimSpillGeoms.push(glowRing.toNonIndexed());
+      glowRing.dispose();
+    }
+  };
+
+  // Ring of distant volcanic silhouettes & sea stacks outside playable boundaries
+  for (let i = 0; i < 42; i++) {
+    const side = i % 4;
+    let mx = centerX;
+    let mz = centerZ;
+    if (side === 0) {
+      mx = -16 + rng() * (cols + 32);
+      mz = -14 - rng() * 24;
+    } else if (side === 1) {
+      mx = -16 + rng() * (cols + 32);
+      mz = rows + 13 + rng() * 22;
+    } else if (side === 2) {
+      mx = -13 - rng() * 26;
+      mz = -10 + rng() * (rows + 20);
+    } else {
+      mx = cols + 13 + rng() * 26;
+      mz = -10 + rng() * (rows + 20);
+    }
+    const rad = 4.2 + rng() * 5.8;
+    const h = 5.5 + rng() * 9.5;
+    addOuterMountain(mx, mz, rad, h, i % 3 === 0);
+  }
+  if (peakGeoms.length > 0) {
+    const mergedPeaks = BufferGeometryUtils.mergeGeometries(peakGeoms, false);
+    peakGeoms.forEach((g) => g.dispose());
+    geometries.push(mergedPeaks);
+    const peaksMesh = new THREE.Mesh(mergedPeaks, peakMat);
+    peaksMesh.receiveShadow = shadowsEnabled;
+    peaksMesh.matrixAutoUpdate = false;
+    peaksMesh.updateMatrix();
+    group.add(peaksMesh);
+  }
+  if (rimSpillGeoms.length > 0) {
+    const mergedSpills = BufferGeometryUtils.mergeGeometries(rimSpillGeoms, false);
+    rimSpillGeoms.forEach((g) => g.dispose());
+    geometries.push(mergedSpills);
+    const spillMesh = new THREE.Mesh(mergedSpills, magmaSpillMat);
+    spillMesh.matrixAutoUpdate = false;
+    spillMesh.updateMatrix();
+    group.add(spillMesh);
+  }
+
+  // 3. VOLCANIC ASH-EMBER HORIZON SKY BACKDROP
+  const skyTex = createTexture(512, 256, (ctx, w, h) => {
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#0a0406');
+    grad.addColorStop(0.45, '#1e0809');
+    grad.addColorStop(0.82, '#5c1408');
+    grad.addColorStop(1, '#c93a09');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+  }, 'lava_story_sky_v2');
+  const skyGeom = new THREE.PlaneGeometry(cols + 200, 62);
+  geometries.push(skyGeom);
+  const skyMat = new THREE.MeshBasicMaterial({ map: skyTex });
+  materials.push(skyMat);
+  const skyMesh = new THREE.Mesh(skyGeom, skyMat);
+  skyMesh.position.set(centerX, 24, -46);
+  skyMesh.matrixAutoUpdate = false;
+  skyMesh.updateMatrix();
+  group.add(skyMesh);
+
+  // 4. RISING VOLCANIC EMBER SPARKS & BILLOWING CALDERA SMOKE PLUMES
+  const emberDotTex = createTexture(64, 64, (ctx, w, h) => {
+    const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 1, w * 0.5, h * 0.5, w * 0.48);
+    grad.addColorStop(0, 'rgba(255, 252, 210, 1.0)');
+    grad.addColorStop(0.35, 'rgba(255, 155, 38, 0.88)');
+    grad.addColorStop(1, 'rgba(255, 65, 0, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+  }, 'lava_story_ember_dot_v1');
+
+  const emberCount = isLowQuality ? 130 : 260;
+  const emberPos = new Float32Array(emberCount * 3);
+  const emberParams = new Float32Array(emberCount * 3);
+  for (let i = 0; i < emberCount; i++) {
+    emberPos[i * 3] = -6 + rng() * (cols + 12);
+    emberPos[i * 3 + 1] = 0.25 + rng() * 5.2;
+    emberPos[i * 3 + 2] = -6 + rng() * (rows + 12);
+    emberParams[i * 3] = rng() * Math.PI * 2;
+    emberParams[i * 3 + 1] = 0.14 + rng() * 0.26;
+    emberParams[i * 3 + 2] = 0.35 + rng() * 0.65;
+  }
+  const emberGeom = new THREE.BufferGeometry();
+  emberGeom.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
+  emberGeom.setAttribute('aEmber', new THREE.BufferAttribute(emberParams, 3));
+  geometries.push(emberGeom);
+
+  const emberMat = new THREE.PointsMaterial({
+    map: emberDotTex,
+    color: 0xffb340,
+    size: 0.34,
+    transparent: true,
+    opacity: 0.86,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  emberMat.customProgramCacheKey = () => 'lava_story_embers_v1';
+  emberMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = oceanUniforms.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        attribute vec3 aEmber;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float cycle = mod(aEmber.x * 0.17 + uTime * aEmber.y, 1.0);
+        transformed.x += sin(uTime * 1.1 + aEmber.x) * aEmber.z;
+        transformed.y = -0.15 + mod(position.y + cycle * 5.4, 5.8);
+        transformed.z += cos(uTime * 0.85 + aEmber.x) * aEmber.z;`
+      );
+  };
+  materials.push(emberMat);
+  const emberPoints = new THREE.Points(emberGeom, emberMat);
+  emberPoints.frustumCulled = false;
+  group.add(emberPoints);
+
+  // Caldera smoke puffs over volcanoes & NW lava waterfall
+  const smokeTex = createTexture(128, 128, (ctx, w, h) => {
+    const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, 4, w * 0.5, h * 0.5, w * 0.48);
+    grad.addColorStop(0, 'rgba(130, 96, 92, 0.55)');
+    grad.addColorStop(0.5, 'rgba(84, 58, 58, 0.32)');
+    grad.addColorStop(1, 'rgba(42, 26, 26, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+  }, 'lava_story_smoke_v1');
+
+  const smokeAnchors: Array<[number, number, number]> = [
+    [28, 13, 2.2], [42, 14, 3.3], [119, 14, 3.4], [4, 24, 3.0],
+    [5, 82, 3.0], [39, 88, 3.2], [84, 52, 2.4], [167, 81, 3.2],
+  ];
+  const smokeTotal = smokeAnchors.length * 6;
+  const smokePos = new Float32Array(smokeTotal * 3);
+  const smokeAttr = new Float32Array(smokeTotal * 4);
+  let si = 0;
+  for (const [ax, az, baseY] of smokeAnchors) {
+    for (let k = 0; k < 6; k++) {
+      smokePos[si * 3] = ax + (rng() - 0.5) * 1.1;
+      smokePos[si * 3 + 1] = baseY;
+      smokePos[si * 3 + 2] = az + (rng() - 0.5) * 1.1;
+      smokeAttr[si * 4] = k / 6 + rng() * 0.14;
+      smokeAttr[si * 4 + 1] = 0.14 + rng() * 0.08;
+      smokeAttr[si * 4 + 2] = (rng() - 0.5) * 1.6;
+      smokeAttr[si * 4 + 3] = 3.2 + rng() * 2.2;
+      si++;
+    }
+  }
+  const smokeGeom = new THREE.BufferGeometry();
+  smokeGeom.setAttribute('position', new THREE.BufferAttribute(smokePos, 3));
+  smokeGeom.setAttribute('aSmoke', new THREE.BufferAttribute(smokeAttr, 4));
+  geometries.push(smokeGeom);
+
+  const smokeMat = new THREE.PointsMaterial({
+    map: smokeTex,
+    color: 0xb8a3a0,
+    size: 4.2,
+    transparent: true,
+    opacity: 0.36,
+    depthWrite: false,
+  });
+  smokeMat.customProgramCacheKey = () => 'lava_story_smoke_pts_v1';
+  smokeMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = oceanUniforms.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;
+        attribute vec4 aSmoke;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float sC = mod(aSmoke.x + uTime * aSmoke.y, 1.0);
+        transformed.x += aSmoke.z * sC + sin(uTime * 1.2 + aSmoke.x * 6.0) * 0.45 * sC;
+        transformed.y += sC * aSmoke.w;
+        transformed.z += cos(uTime * 0.9 + aSmoke.x * 5.0) * 0.35 * sC;`
+      );
+  };
+  materials.push(smokeMat);
+  const smokePoints = new THREE.Points(smokeGeom, smokeMat);
+  smokePoints.frustumCulled = false;
+  group.add(smokePoints);
+
+  return {
+    group,
+    update: (_deltaTime: number, time: number) => {
+      oceanUniforms.uTime.value = time;
+    },
+    dispose: () => {
+      geometries.forEach((g) => g.dispose());
+      materials.forEach((m) => m.dispose());
+    },
+  };
+}
+
 export function createLavaBackground(
   group: THREE.Group,
   cols: number,
@@ -20,6 +388,9 @@ export function createLavaBackground(
   centerZ: number,
   options?: BackgroundBuildOptions
 ): ArenaBackgroundController {
+  if (options?.isStoryOpenWorld) {
+    return createStoryLavaOceanBackground(group, cols, rows, centerX, centerZ, options);
+  }
   const shadowsEnabled = options?.shadowsEnabled ?? true;
   const isLowQuality = options?.graphicsPreset === 'performance' || Boolean(options?.isMobile);
   const geometries: THREE.BufferGeometry[] = [];

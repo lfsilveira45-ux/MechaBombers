@@ -16,6 +16,21 @@ import { createBomberOneSpaceshipGroup, updateBomberOneVisuals } from './spacesh
 import { createShipInteriorGroup, updateShipInteriorVisuals } from './shipInteriorModel';
 import { StoryPuzzleVisualsManager } from './storyPuzzleVisuals';
 import { StoryBossVfxManager } from './storyBossVfx';
+import { getSculptTextures, type SculptSurfaceKind } from './storySculptKit';
+
+function makeGateMat(
+  kind: SculptSurfaceKind,
+  params: THREE.MeshStandardMaterialParameters,
+  bumpScale = 0.028
+): THREE.MeshStandardMaterial {
+  const tex = getSculptTextures(kind);
+  return new THREE.MeshStandardMaterial({
+    map: tex.map,
+    bumpMap: tex.bumpMap,
+    bumpScale,
+    ...params,
+  });
+}
 
 export class StoryPropsController {
   private readonly group: THREE.Group;
@@ -29,6 +44,7 @@ export class StoryPropsController {
   private beaconDiamond: THREE.Mesh | null = null;
   private beaconMat: THREE.MeshBasicMaterial | null = null;
   private arenaGateGroup: THREE.Group | null = null;
+  private arenaGateTheme = '';
   private arenaGateBarrierGroup: THREE.Group | null = null;
   private arenaGateBarrierMat: THREE.MeshBasicMaterial | null = null;
   private arenaGateBeamMat: THREE.MeshBasicMaterial | null = null;
@@ -127,12 +143,12 @@ export class StoryPropsController {
       side: THREE.DoubleSide,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
+      polygonOffsetFactor: -11,
+      polygonOffsetUnits: -11,
     });
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.42, 36), mat);
     ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.05;
+    ring.position.y = 0.098;
     g.add(ring);
 
     const glow = new THREE.Mesh(
@@ -144,10 +160,13 @@ export class StoryPropsController {
         opacity: 0.45,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -10,
+        polygonOffsetUnits: -10,
       })
     );
     glow.rotation.x = -Math.PI / 2;
-    glow.position.y = 0.036;
+    glow.position.y = 0.09;
     g.add(glow);
 
     this.group.add(g);
@@ -163,8 +182,37 @@ export class StoryPropsController {
     return this.bossVfx;
   }
 
-  private ensureArenaGate(gateX: number, gateMinY: number, gateMaxY: number): void {
-    if (this.arenaGateGroup) return;
+  private ensureArenaGate(gateX: number, gateMinY: number, gateMaxY: number, sectorId: string): void {
+    const gateTheme =
+      sectorId === 'lava'
+        ? 'lava'
+        : sectorId === 'toxic_sewer'
+        ? 'toxic_sewer'
+        : sectorId === 'ice_castle'
+        ? 'ice_castle'
+        : sectorId === 'haunted_graveyard'
+        ? 'haunted_graveyard'
+        : sectorId === 'factory'
+        ? 'factory'
+        : sectorId === 'space_station'
+        ? 'space_station'
+        : 'default';
+    if (this.arenaGateGroup && this.arenaGateTheme === gateTheme) return;
+    if (this.arenaGateGroup) {
+      this.removeAndDispose(this.arenaGateGroup);
+      this.arenaGateGroup = null;
+      this.arenaGateBarrierGroup = null;
+      this.arenaGateBarrierMat = null;
+      this.arenaGateBeamMat = null;
+      this.arenaGateBeaconMat = null;
+    }
+    this.arenaGateTheme = gateTheme;
+    const isLava = gateTheme === 'lava';
+    const isToxic = gateTheme === 'toxic_sewer';
+    const isIce = gateTheme === 'ice_castle';
+    const isGraveyard = gateTheme === 'haunted_graveyard';
+    const isFactory = gateTheme === 'factory';
+    const isSpace = gateTheme === 'space_station';
     const gateSpan = gateMaxY - gateMinY + 1;
     const centerY = (gateMinY + gateMaxY) / 2;
 
@@ -172,59 +220,609 @@ export class StoryPropsController {
     g.name = 'story_arena_gate_group';
     g.position.set(gateX, 0, centerY);
 
-    const pylonMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      metalness: 0.78,
-      roughness: 0.28,
-    });
-    const trimMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      metalness: 0.85,
-      roughness: 0.22,
-    });
     const beaconMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color: isLava ? 0xff7722 : isToxic ? 0x4ade80 : isGraveyard ? 0xc084fc : isSpace ? 0x22d3ee : 0x38bdf8,
     });
-
-    const pylonGeo = new THREE.BoxGeometry(0.62, 2.35, 0.56);
-    const capGeo = new THREE.BoxGeometry(0.76, 0.22, 0.72);
-    const beaconGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.24, 12);
 
     const halfOffset = gateSpan / 2 + 0.18;
-    for (const sign of [-1, 1]) {
-      const pylon = new THREE.Mesh(pylonGeo, pylonMat);
-      pylon.position.set(0, 1.175, sign * halfOffset);
-      pylon.castShadow = true;
-      pylon.receiveShadow = true;
-      g.add(pylon);
+    if (isLava) {
+      // Natural Volcanic Basalt Monolith Gatehouse & Obsidian Crystal Archway
+      const basaltMat = makeGateMat('volcanic_scoria', {
+        color: 0x3b2d2e,
+        roughness: 0.88,
+        metalness: 0.12,
+      }, 0.04);
+      const darkObsidianMat = makeGateMat('dark_slate', {
+        color: 0x261d1f,
+        roughness: 0.56,
+        metalness: 0.22,
+      }, 0.028);
 
-      const cap = new THREE.Mesh(capGeo, trimMat);
-      cap.position.set(0, 2.42, sign * halfOffset);
-      g.add(cap);
+      const plinthGeo = new THREE.CylinderGeometry(0.56, 0.72, 0.42, 7);
+      const monolithGeo = new THREE.CylinderGeometry(0.36, 0.52, 2.18, 7);
+      const crownCrystalGeo = new THREE.ConeGeometry(0.24, 0.72, 5);
+      const sideCrystalGeo = new THREE.ConeGeometry(0.14, 0.44, 5);
 
-      const beacon = new THREE.Mesh(beaconGeo, beaconMat);
-      beacon.position.set(0, 2.62, sign * halfOffset);
-      g.add(beacon);
-    }
+      for (const sign of [-1, 1]) {
+        const plinth = new THREE.Mesh(plinthGeo, basaltMat);
+        plinth.position.set(0, 0.21, sign * halfOffset);
+        plinth.rotation.y = sign * 0.4;
+        plinth.castShadow = true;
+        plinth.receiveShadow = true;
+        g.add(plinth);
 
-    // Overhead lintel crossbar spanning the Battle Arena entrance
-    const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.28, gateSpan + 0.86), trimMat);
-    lintel.position.set(0, 2.32, 0);
-    g.add(lintel);
+        const monolith = new THREE.Mesh(monolithGeo, basaltMat);
+        monolith.position.set(0, 1.38, sign * halfOffset);
+        monolith.rotation.y = sign * 0.25;
+        monolith.castShadow = true;
+        monolith.receiveShadow = true;
+        g.add(monolith);
 
-    // Subtle threshold floor strip so the entrance reads cleanly from afar
-    const threshold = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.92, gateSpan + 0.1),
-      new THREE.MeshBasicMaterial({
+        const capRock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), darkObsidianMat);
+        capRock.position.set(0, 2.48, sign * halfOffset);
+        capRock.scale.set(1.15, 0.68, 1.15);
+        g.add(capRock);
+
+        const beaconMain = new THREE.Mesh(crownCrystalGeo, beaconMat);
+        beaconMain.position.set(0, 2.86, sign * halfOffset);
+        g.add(beaconMain);
+
+        const beaconSide = new THREE.Mesh(sideCrystalGeo, beaconMat);
+        beaconSide.position.set(0.12, 2.66, sign * (halfOffset + 0.14));
+        beaconSide.rotation.z = -0.35;
+        beaconSide.rotation.x = sign * 0.28;
+        g.add(beaconSide);
+      }
+
+      // Rugged volcanic stone arch spans bridging across the overhead gateway
+      const archCount = 5;
+      for (let i = 0; i < archCount; i++) {
+        const t = i / (archCount - 1) - 0.5;
+        const zOff = t * (gateSpan + 0.15);
+        const yOff = 2.42 + (1 - Math.pow(t * 2, 2)) * 0.42;
+        const rockBlock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.56, 0), i % 2 === 0 ? basaltMat : darkObsidianMat);
+        rockBlock.position.set(0, yOff, zOff);
+        rockBlock.scale.set(0.95, 0.65, 1.35);
+        rockBlock.rotation.set(t * 0.25, i * 0.7, t * 0.15);
+        rockBlock.castShadow = true;
+        g.add(rockBlock);
+      }
+
+      const keystone = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), beaconMat);
+      keystone.position.set(0, 2.82, 0);
+      keystone.scale.set(0.85, 1.45, 0.85);
+      g.add(keystone);
+
+      const threshold = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.04, gateSpan + 0.14),
+        new THREE.MeshBasicMaterial({
+          color: 0xff6a00,
+          transparent: true,
+          opacity: 0.26,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -9,
+          polygonOffsetUnits: -9,
+        })
+      );
+      threshold.rotation.x = -Math.PI / 2;
+      threshold.position.set(0, 0.086, 0);
+      g.add(threshold);
+    } else if (isToxic) {
+      // Heavy Industrial Bio-Containment Gatehouse with twin pressure cylinders, overhead manifold pipes & hazard lintel
+      const concreteTowerMat = makeGateMat('rock_stratified', {
+        color: 0x344439,
+        metalness: 0.24,
+        roughness: 0.78,
+      }, 0.032);
+      const armoredSteelMat = makeGateMat('riveted_iron', {
+        color: 0x455a4d,
+        metalness: 0.82,
+        roughness: 0.28,
+      }, 0.026);
+      const hazardAmberMat = makeGateMat('riveted_iron', {
+        color: 0xeab308,
+        metalness: 0.35,
+        roughness: 0.42,
+      }, 0.018);
+      const bronzePipeMat = makeGateMat('gold_carved', {
+        color: 0xc2650e,
+        metalness: 0.86,
+        roughness: 0.24,
+      }, 0.022);
+
+      const baseGeo = new THREE.BoxGeometry(0.92, 0.34, 0.84);
+      const hazardCollarGeo = new THREE.BoxGeometry(0.84, 0.14, 0.78);
+      const towerGeo = new THREE.BoxGeometry(0.68, 2.28, 0.62);
+      const capGeo = new THREE.BoxGeometry(0.88, 0.24, 0.82);
+      const vatGeo = new THREE.CylinderGeometry(0.16, 0.16, 1.32, 10);
+      const beaconGeo = new THREE.CylinderGeometry(0.20, 0.24, 0.30, 12);
+
+      for (const sign of [-1, 1]) {
+        const base = new THREE.Mesh(baseGeo, concreteTowerMat);
+        base.position.set(0, 0.17, sign * halfOffset);
+        base.castShadow = true;
+        base.receiveShadow = true;
+        g.add(base);
+
+        const collar = new THREE.Mesh(hazardCollarGeo, hazardAmberMat);
+        collar.position.set(0, 0.41, sign * halfOffset);
+        g.add(collar);
+
+        const tower = new THREE.Mesh(towerGeo, armoredSteelMat);
+        tower.position.set(0, 1.56, sign * halfOffset);
+        tower.castShadow = true;
+        tower.receiveShadow = true;
+        g.add(tower);
+
+        // External glowing bio-pressure sight gauge on front face of each gate tower
+        const vat = new THREE.Mesh(vatGeo, beaconMat);
+        vat.position.set(-0.34, 1.35, sign * halfOffset);
+        g.add(vat);
+
+        const cap = new THREE.Mesh(capGeo, armoredSteelMat);
+        cap.position.set(0, 2.74, sign * halfOffset);
+        g.add(cap);
+
+        const beacon = new THREE.Mesh(beaconGeo, beaconMat);
+        beacon.position.set(0, 2.98, sign * halfOffset);
+        g.add(beacon);
+      }
+
+      // Twin industrial overhead header beam + pressure conduit pipes bridging the entrance
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.38, gateSpan + 1.05), concreteTowerMat);
+      lintel.position.set(0, 2.52, 0);
+      lintel.castShadow = true;
+      g.add(lintel);
+
+      const hazardStrip = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.11, gateSpan + 0.42), hazardAmberMat);
+      hazardStrip.position.set(0, 2.34, 0);
+      g.add(hazardStrip);
+
+      for (const px of [-0.18, 0.18]) {
+        const pipe = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.11, 0.11, gateSpan + 1.15, 10),
+          bronzePipeMat
+        );
+        pipe.rotation.x = Math.PI / 2;
+        pipe.position.set(px, 2.80, 0);
+        g.add(pipe);
+      }
+
+      const centerGauge = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), beaconMat);
+      centerGauge.position.set(0, 2.84, 0);
+      g.add(centerGauge);
+
+      const threshold = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.12, gateSpan + 0.16),
+        new THREE.MeshBasicMaterial({
+          color: 0x4ade80,
+          transparent: true,
+          opacity: 0.24,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -9,
+          polygonOffsetUnits: -9,
+        })
+      );
+      threshold.rotation.x = -Math.PI / 2;
+      threshold.position.set(0, 0.086, 0);
+      g.add(threshold);
+    } else if (isIce) {
+      // Setor 06 — Monumental Glacial Fortress Arena Gatehouse with twin frost turrets, sculpted ice arch, icicles & snowflake emblem
+      const iceSlateMat = makeGateMat('dark_slate', {
+        color: 0x2d4261,
+        roughness: 0.65,
+        metalness: 0.18,
+      }, 0.032);
+      const iceBlockMat = makeGateMat('ice_crystal', {
+        color: 0x84bff5,
+        roughness: 0.22,
+        metalness: 0.10,
+      }, 0.028);
+      const snowCapMat = makeGateMat('snow_drift', {
+        color: 0xeaf6ff,
+        roughness: 0.56,
+        metalness: 0.02,
+      }, 0.022);
+      const heraldicBlueMat = makeGateMat('fabric_tatter', {
+        color: 0x2563eb,
+        roughness: 0.58,
+        metalness: 0.12,
+      }, 0.018);
+
+      const baseGeo = new THREE.CylinderGeometry(0.56, 0.68, 0.34, 8);
+      const pierGeo = new THREE.CylinderGeometry(0.40, 0.48, 2.26, 8);
+      const spireRoofGeo = new THREE.ConeGeometry(0.58, 1.04, 8);
+      const spireCrystalGeo = new THREE.ConeGeometry(0.18, 0.52, 5);
+
+      for (const sign of [-1, 1]) {
+        const plinth = new THREE.Mesh(baseGeo, iceSlateMat);
+        plinth.position.set(0, 0.17, sign * halfOffset);
+        plinth.castShadow = true;
+        plinth.receiveShadow = true;
+        g.add(plinth);
+
+        const pier = new THREE.Mesh(pierGeo, iceBlockMat);
+        pier.position.set(0, 1.44, sign * halfOffset);
+        pier.castShadow = true;
+        pier.receiveShadow = true;
+        g.add(pier);
+
+        const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.48, 0.14, 8), snowCapMat);
+        collar.position.set(0, 2.52, sign * halfOffset);
+        g.add(collar);
+
+        const roof = new THREE.Mesh(spireRoofGeo, iceSlateMat);
+        roof.position.set(0, 3.08, sign * halfOffset);
+        roof.castShadow = true;
+        g.add(roof);
+
+        const banner = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.02, 0.36), heraldicBlueMat);
+        banner.position.set(-0.44, 1.56, sign * halfOffset);
+        g.add(banner);
+
+        const beacon = new THREE.Mesh(spireCrystalGeo, beaconMat);
+        beacon.position.set(0, 3.74, sign * halfOffset);
+        g.add(beacon);
+      }
+
+      // Sculpted multi-voussoir stone-ice arch & hanging icicles spanning entrance
+      const archCount = 7;
+      for (let i = 0; i < archCount; i++) {
+        const t = i / (archCount - 1) - 0.5;
+        const zOff = t * (gateSpan + 0.18);
+        const yOff = 2.38 + (1 - Math.pow(t * 2, 2)) * 0.46;
+        const stone = new THREE.Mesh(
+          new THREE.BoxGeometry(0.68, 0.38, 0.72),
+          i % 2 === 0 ? iceBlockMat : snowCapMat
+        );
+        stone.position.set(0, yOff, zOff);
+        stone.rotation.x = t * 0.55;
+        stone.castShadow = true;
+        g.add(stone);
+
+        if (i > 0 && i < archCount - 1 && i % 2 === 1) {
+          const icicle = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.36, 5), iceBlockMat);
+          icicle.position.set(0, yOff - 0.32, zOff);
+          icicle.rotation.x = Math.PI;
+          g.add(icicle);
+        }
+      }
+
+      // Glowing 3D 6-Arm Snowflake Crest Keystone above Arena Gate
+      const emblemRing = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.055, 6, 16), snowCapMat);
+      emblemRing.rotation.y = Math.PI / 2;
+      emblemRing.position.set(-0.36, 2.86, 0);
+      g.add(emblemRing);
+      for (let a = 0; a < 3; a++) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 0.08), beaconMat);
+        arm.position.set(-0.38, 2.86, 0);
+        arm.rotation.x = (a / 3) * Math.PI;
+        g.add(arm);
+      }
+
+      const threshold = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.10, gateSpan + 0.14),
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.28,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -9,
+          polygonOffsetUnits: -9,
+        })
+      );
+      threshold.rotation.x = -Math.PI / 2;
+      threshold.position.set(0, 0.086, 0);
+      g.add(threshold);
+    } else if (isGraveyard) {
+      // Setor 08 — Gothic Cemetery Arena Gatehouse: weathered ashlar piers, wrought-iron lancet arch, skull keystone & violet beacons
+      const ashlarMat = makeGateMat('rock_stratified', {
+        color: 0x4b566a,
+        roughness: 0.80,
+        metalness: 0.10,
+      }, 0.036);
+      const darkSlateMat = makeGateMat('dark_slate', {
+        color: 0x32394a,
+        roughness: 0.84,
+        metalness: 0.12,
+      }, 0.03);
+      const wroughtIronMat = makeGateMat('riveted_iron', {
+        color: 0x262c3b,
+        roughness: 0.42,
+        metalness: 0.82,
+      }, 0.024);
+
+      const baseGeo = new THREE.BoxGeometry(0.96, 0.36, 0.92);
+      const pierGeo = new THREE.BoxGeometry(0.72, 2.28, 0.68);
+      const capGeo = new THREE.BoxGeometry(0.90, 0.22, 0.86);
+      const roofSpireGeo = new THREE.ConeGeometry(0.56, 0.98, 4);
+
+      for (const sign of [-1, 1]) {
+        const plinth = new THREE.Mesh(baseGeo, darkSlateMat);
+        plinth.position.set(0, 0.18, sign * halfOffset);
+        plinth.castShadow = true;
+        plinth.receiveShadow = true;
+        g.add(plinth);
+
+        const pier = new THREE.Mesh(pierGeo, ashlarMat);
+        pier.position.set(0, 1.48, sign * halfOffset);
+        pier.castShadow = true;
+        pier.receiveShadow = true;
+        g.add(pier);
+
+        const cap = new THREE.Mesh(capGeo, darkSlateMat);
+        cap.position.set(0, 2.68, sign * halfOffset);
+        g.add(cap);
+
+        const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.32), beaconMat);
+        lantern.position.set(0, 2.98, sign * halfOffset);
+        g.add(lantern);
+
+        const spire = new THREE.Mesh(roofSpireGeo, wroughtIronMat);
+        spire.rotation.y = Math.PI / 4;
+        spire.position.set(0, 3.62, sign * halfOffset);
+        g.add(spire);
+      }
+
+      // Pointed gothic stone arch voussoirs + spiked iron finials bridging entrance
+      const archCount = 7;
+      for (let i = 0; i < archCount; i++) {
+        const t = i / (archCount - 1) - 0.5;
+        const zOff = t * (gateSpan + 0.14);
+        const yOff = 2.38 + (1 - Math.abs(t * 2)) * 0.58;
+        const stone = new THREE.Mesh(
+          new THREE.BoxGeometry(0.62, 0.36, 0.72),
+          i % 2 === 0 ? ashlarMat : darkSlateMat
+        );
+        stone.position.set(0, yOff, zOff);
+        stone.rotation.x = t * 0.42;
+        stone.castShadow = true;
+        g.add(stone);
+
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.28, 4), wroughtIronMat);
+        spike.position.set(0, yOff + 0.30, zOff);
+        g.add(spike);
+      }
+
+      // Central gothic cross & violet crystal keystone
+      const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), beaconMat);
+      crest.position.set(-0.34, 2.96, 0);
+      g.add(crest);
+
+      const threshold = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.08, gateSpan + 0.14),
+        new THREE.MeshBasicMaterial({
+          color: 0xa855f7,
+          transparent: true,
+          opacity: 0.26,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -9,
+          polygonOffsetUnits: -9,
+        })
+      );
+      threshold.rotation.x = -Math.PI / 2;
+      threshold.position.set(0, 0.086, 0);
+      g.add(threshold);
+    } else if (isFactory) {
+      // Heavy Steel Industrial Blast Gatehouse (Setor 05 Fábrica Mecanizada)
+      const steelTowerMat = makeGateMat('imperial_alloy', {
+        color: 0x384961,
+        metalness: 0.84,
+        roughness: 0.28,
+      }, 0.024);
+      const darkChassisMat = makeGateMat('riveted_iron', {
+        color: 0x253247,
+        metalness: 0.78,
+        roughness: 0.38,
+      }, 0.024);
+      const amberCuffMat = makeGateMat('riveted_iron', {
+        color: 0xf59e0b,
+        metalness: 0.45,
+        roughness: 0.36,
+      }, 0.018);
+      const cyanStripMat = new THREE.MeshStandardMaterial({
         color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.22,
-        depthWrite: false,
-      })
-    );
-    threshold.rotation.x = -Math.PI / 2;
-    threshold.position.set(0, 0.02, 0);
-    g.add(threshold);
+        emissive: new THREE.Color(0x0284c7),
+        emissiveIntensity: 0.9,
+        roughness: 0.22,
+      });
+
+      for (const sign of [-1, 1]) {
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.28, 0.92), darkChassisMat);
+        plinth.position.set(0, 0.14, sign * halfOffset);
+        plinth.castShadow = true;
+        plinth.receiveShadow = true;
+        g.add(plinth);
+
+        const collar = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.14, 0.80), amberCuffMat);
+        collar.position.set(0, 0.34, sign * halfOffset);
+        g.add(collar);
+
+        const tower = new THREE.Mesh(new THREE.BoxGeometry(0.72, 2.28, 0.68), steelTowerMat);
+        tower.position.set(0, 1.48, sign * halfOffset);
+        tower.castShadow = true;
+        tower.receiveShadow = true;
+        g.add(tower);
+
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.82, 1.72, 0.14), cyanStripMat);
+        fin.position.set(0, 1.42, sign * halfOffset);
+        g.add(fin);
+
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.24, 0.84), darkChassisMat);
+        cap.position.set(0, 2.68, sign * halfOffset);
+        g.add(cap);
+
+        const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.26, 12), beaconMat);
+        beacon.position.set(0, 2.90, sign * halfOffset);
+        g.add(beacon);
+      }
+
+      const mainBeam = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.38, gateSpan + 1.12), steelTowerMat);
+      mainBeam.position.set(0, 2.52, 0);
+      mainBeam.castShadow = true;
+      g.add(mainBeam);
+
+      const ledBar = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.10, gateSpan + 0.32), cyanStripMat);
+      ledBar.position.set(0, 2.34, 0);
+      g.add(ledBar);
+
+      const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, gateSpan + 0.84), amberCuffMat);
+      topRail.position.set(0, 2.78, 0);
+      g.add(topRail);
+
+      const threshold = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.12, gateSpan + 0.16),
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.28,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -9,
+          polygonOffsetUnits: -9,
+        })
+      );
+      threshold.rotation.x = -Math.PI / 2;
+      threshold.position.set(0, 0.086, 0);
+      g.add(threshold);
+    } else if (isSpace) {
+      const titaniumMat = makeGateMat('imperial_alloy', {
+        color: 0x475569,
+        metalness: 0.85,
+        roughness: 0.24,
+      }, 0.024);
+      const darkAlloyMat = makeGateMat('cyber_carbon', {
+        color: 0x243044,
+        metalness: 0.82,
+        roughness: 0.34,
+      }, 0.022);
+      const cyanTrimMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: new THREE.Color(0x0ea5e9),
+        emissiveIntensity: 1.4,
+        roughness: 0.16,
+      });
+      const violetTrimMat = new THREE.MeshStandardMaterial({
+        color: 0xd8b4fe,
+        emissive: new THREE.Color(0x9333ea),
+        emissiveIntensity: 1.35,
+        roughness: 0.18,
+      });
+
+      for (const sign of [-1, 1]) {
+        const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.78, 0.36, 8), darkAlloyMat);
+        plinth.position.set(0, 0.18, sign * halfOffset);
+        plinth.castShadow = true;
+        plinth.receiveShadow = true;
+        g.add(plinth);
+
+        const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.48, 2.38, 8), titaniumMat);
+        pylon.position.set(0, 1.5, sign * halfOffset);
+        pylon.castShadow = true;
+        g.add(pylon);
+
+        const collar = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.065, 6, 16), cyanTrimMat);
+        collar.rotation.x = Math.PI / 2;
+        collar.position.set(0, 2.0, sign * halfOffset);
+        g.add(collar);
+
+        const orb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 8), beaconMat);
+        orb.position.set(0, 2.86, sign * halfOffset);
+        g.add(orb);
+      }
+
+      const archRing = new THREE.Mesh(
+        new THREE.TorusGeometry(halfOffset, 0.28, 8, 28, Math.PI),
+        titaniumMat
+      );
+      archRing.rotation.y = Math.PI / 2;
+      archRing.position.set(0, 1.15, 0);
+      archRing.scale.set(1, 0.65, 1);
+      archRing.castShadow = true;
+      g.add(archRing);
+
+      const archGlow = new THREE.Mesh(
+        new THREE.TorusGeometry(halfOffset - 0.16, 0.075, 6, 28, Math.PI),
+        violetTrimMat
+      );
+      archGlow.rotation.y = Math.PI / 2;
+      archGlow.position.set(0, 1.15, 0);
+      archGlow.scale.set(1, 0.65, 1);
+      g.add(archGlow);
+
+      const threshold = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.18, gateSpan + 0.18),
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.3,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -9,
+          polygonOffsetUnits: -9,
+        })
+      );
+      threshold.rotation.x = -Math.PI / 2;
+      threshold.position.set(0, 0.086, 0);
+      g.add(threshold);
+    } else {
+      const pylonMat = makeGateMat('imperial_alloy', {
+        color: 0x334155,
+        metalness: 0.78,
+        roughness: 0.28,
+      }, 0.026);
+      const trimMat = makeGateMat('riveted_iron', {
+        color: 0x475569,
+        metalness: 0.85,
+        roughness: 0.22,
+      }, 0.024);
+
+      const pylonGeo = new THREE.BoxGeometry(0.62, 2.35, 0.56);
+      const capGeo = new THREE.BoxGeometry(0.76, 0.22, 0.72);
+      const beaconGeo = new THREE.CylinderGeometry(0.18, 0.18, 0.24, 12);
+
+      for (const sign of [-1, 1]) {
+        const pylon = new THREE.Mesh(pylonGeo, pylonMat);
+        pylon.position.set(0, 1.175, sign * halfOffset);
+        pylon.castShadow = true;
+        pylon.receiveShadow = true;
+        g.add(pylon);
+
+        const cap = new THREE.Mesh(capGeo, trimMat);
+        cap.position.set(0, 2.42, sign * halfOffset);
+        g.add(cap);
+
+        const beacon = new THREE.Mesh(beaconGeo, beaconMat);
+        beacon.position.set(0, 2.62, sign * halfOffset);
+        g.add(beacon);
+      }
+
+      // Overhead lintel crossbar spanning the Battle Arena entrance
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.28, gateSpan + 0.86), trimMat);
+      lintel.position.set(0, 2.32, 0);
+      g.add(lintel);
+
+      // Subtle threshold floor strip so the entrance reads cleanly from afar
+      const threshold = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.92, gateSpan + 0.1),
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.22,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -9,
+          polygonOffsetUnits: -9,
+        })
+      );
+      threshold.rotation.x = -Math.PI / 2;
+      threshold.position.set(0, 0.086, 0);
+      g.add(threshold);
+    }
 
     // Energy Laser Barrier Group (visible ONLY when arenaGateLocked = true)
     const barrierGroup = new THREE.Group();
@@ -276,11 +874,11 @@ export class StoryPropsController {
     const group = new THREE.Group();
     group.name = 'story_bot_portals_group';
     const arena = story.arenaBounds;
-    const frameMat = new THREE.MeshStandardMaterial({
-      color: 0x0f172a,
+    const frameMat = makeGateMat('cyber_carbon', {
+      color: 0x243044,
       metalness: 0.85,
       roughness: 0.25,
-    });
+    }, 0.022);
     const ringGeo = new THREE.TorusGeometry(0.72, 0.11, 12, 24);
     const coreGeo = new THREE.CircleGeometry(0.64, 24);
     const haloGeo = new THREE.RingGeometry(0.45, 0.96, 24);
@@ -498,7 +1096,7 @@ export class StoryPropsController {
     // 2. Enclosed Battle Arena Entrance Arch & Laser Energy Barrier
     const arena = story.arenaBounds;
     if (arena) {
-      this.ensureArenaGate(arena.gateX, arena.gateMinY, arena.gateMaxY);
+      this.ensureArenaGate(arena.gateX, arena.gateMinY, arena.gateMaxY, story.sectorId);
       if (this.arenaGateGroup && this.arenaGateBarrierGroup && this.arenaGateBeaconMat) {
         this.arenaGateGroup.visible = true;
         this.arenaGateGroup.position.set(arena.gateX, 0, (arena.gateMinY + arena.gateMaxY) / 2);
@@ -721,6 +1319,7 @@ export class StoryPropsController {
     this.beaconMat = null;
     this.removeAndDispose(this.arenaGateGroup);
     this.arenaGateGroup = null;
+    this.arenaGateTheme = '';
     this.arenaGateBarrierGroup = null;
     this.arenaGateBarrierMat = null;
     this.arenaGateBeamMat = null;

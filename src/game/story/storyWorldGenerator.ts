@@ -266,11 +266,7 @@ export function generateStorySectorGrid(sector: StorySectorDef): GridCell[][] {
   };
 
   // Reserve Bomber-One landing strip & starter plaza
-  reserveRect(4, 45, 25, 59);
-  // Reserve main west-to-east exploration highway (ship ramp -> central puzzle -> arena gate)
-  reserveRect(16, 49, 134, 55);
-  // Reserve north-south cross boulevard at x = 84
-  reserveRect(81, 16, 87, 88);
+  reserveRect(4, 44, 24, 60);
   // Reserve Battle Arena interior + surrounding walkway ring
   const { minX, maxX, minY, maxY, gateX, gateMinY, gateMaxY } = STORY_ARENA_BOUNDS;
   reserveRect(minX - 3, minY - 3, maxX + 3, maxY + 3);
@@ -422,18 +418,33 @@ export function generateStorySectorGrid(sector: StorySectorDef): GridCell[][] {
   const plots = worldLayout.organizedPlots;
   const targetSoft = 205;
 
-  // Phase A: Anchor neat pockets inside biome organizedPlots (yards, plazas, clearings)
-  for (let pi = 0; pi < plots.length && placedSoft < 120; pi++) {
+  // Phase A: Anchor neat pockets inside biome organizedPlots (forest groves, yards, plazas, caldera fields)
+  const structuredOnly =
+    sector.theme === 'meadow' ||
+    sector.theme === 'desert' ||
+    sector.theme === 'candy_park' ||
+    sector.theme === 'lava' ||
+    sector.theme === 'factory' ||
+    sector.theme === 'toxic_sewer' ||
+    sector.theme === 'ice_castle' ||
+    sector.theme === 'haunted_graveyard' ||
+    sector.theme === 'cyberpunk' ||
+    sector.theme === 'space_station';
+  const phaseACap = structuredOnly ? 175 : 120;
+  for (let pi = 0; pi < plots.length && placedSoft < phaseACap; pi++) {
     const plot = plots[pi];
+    if (sector.theme === 'desert' && plot.kind === 'oasis_ward') continue;
     const pw = Math.max(2, plot.x1 - plot.x0);
     const pd = Math.max(2, plot.z1 - plot.z0);
-    const pockets = Math.min(3, Math.max(1, Math.floor((pw * pd) / 85)));
-    for (let k = 0; k < pockets && placedSoft < 120; k++) {
+    const pockets = structuredOnly
+      ? Math.min(5, Math.max(2, Math.floor((pw * pd) / 52)))
+      : Math.min(3, Math.max(1, Math.floor((pw * pd) / 85)));
+    for (let k = 0; k < pockets && placedSoft < phaseACap; k++) {
       const centerX = plot.x0 + 1 + Math.floor(rng() * Math.max(1, pw - 2));
       const centerY = plot.z0 + 1 + Math.floor(rng() * Math.max(1, pd - 2));
       if (reserved[centerY * cols + centerX]) continue;
       const clusterSize = 3 + Math.floor(rng() * 3);
-      for (let m = 0; m < clusterSize && placedSoft < 120; m++) {
+      for (let m = 0; m < clusterSize && placedSoft < phaseACap; m++) {
         const px = centerX + Math.round((rng() - 0.5) * 4);
         const py = centerY + Math.round((rng() - 0.5) * 4);
         if (px < plot.x0 || px > plot.x1 || py < plot.z0 || py > plot.z1) continue;
@@ -449,8 +460,8 @@ export function generateStorySectorGrid(sector: StorySectorDef): GridCell[][] {
     }
   }
 
-  // Phase B: Fill remaining clusters in unoccupied outer margins
-  const targetClusters = 32;
+  // Phase B: Fill remaining clusters in unoccupied outer margins (skipped for meadow/desert so open sightlines stay true to blueprint)
+  const targetClusters = structuredOnly ? 0 : 32;
   for (let c = 0; c < targetClusters && placedSoft < targetSoft; c++) {
     const centerX = 8 + Math.floor(rng() * (cols - 16));
     const centerY = 6 + Math.floor(rng() * (rows - 12));

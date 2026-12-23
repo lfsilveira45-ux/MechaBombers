@@ -1946,7 +1946,13 @@ export function createGlacialBackground(
   // ============================================================================
   // 11. GENTLE ANIMATED SNOWFALL PARTICLES
   // ============================================================================
-  const flakeCount = isLowQuality ? 145 : 220;
+  const flakeCount = options?.isStoryOpenWorld
+    ? isLowQuality
+      ? 420
+      : 780
+    : isLowQuality
+    ? 145
+    : 220;
   const flakePositions = new Float32Array(flakeCount * 3);
   const flakeDataAttr = new Float32Array(flakeCount * 2);
   const flakeSeed = makeRng(9931);

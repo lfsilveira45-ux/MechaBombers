@@ -181,8 +181,8 @@ export const AUDIO_ENVIRONMENTS: AudioEnvironmentMeta[] = [
   },
   {
     id: 'lava',
-    labelPt: 'Fundição Vulcânica',
-    labelEn: 'Volcanic Foundry',
+    labelPt: 'Planície Infernal',
+    labelEn: 'Infernal Plain',
     musicIds: ['bgm_lava'],
     scenarioIds: [
       'ambient_lava',
@@ -849,8 +849,8 @@ export const DEFAULT_SOUND_CONFIGS: SoundEventConfig[] = [
   },
   {
     id: 'bgm_lava',
-    namePt: 'Música: Fundição Vulcânica',
-    nameEn: 'Music: Volcanic Foundry',
+    namePt: 'Música: Planície Infernal',
+    nameEn: 'Music: Infernal Plain',
     category: 'environments',
     environmentId: 'lava',
     slotKind: 'music',
@@ -985,8 +985,8 @@ export const DEFAULT_SOUND_CONFIGS: SoundEventConfig[] = [
   },
   {
     id: 'ambient_lava',
-    namePt: 'Ambiente Base: Fundição Vulcânica',
-    nameEn: 'Base Ambience: Volcanic Foundry',
+    namePt: 'Ambiente Base: Planície Infernal',
+    nameEn: 'Base Ambience: Infernal Plain',
     category: 'environments',
     environmentId: 'lava',
     slotKind: 'scenario',
@@ -997,8 +997,8 @@ export const DEFAULT_SOUND_CONFIGS: SoundEventConfig[] = [
   },
   {
     id: 'scenario_volcano_eruption',
-    namePt: 'Elemento: Vulcões da Forja Vulcanizada',
-    nameEn: 'Element: Volcanic Forge Eruption',
+    namePt: 'Elemento: Vulcões da Planície Infernal',
+    nameEn: 'Element: Infernal Plain Eruption',
     category: 'environments',
     environmentId: 'lava',
     slotKind: 'scenario',
